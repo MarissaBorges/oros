@@ -1,0 +1,2239 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-oros-mode="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OROS UI Kits Showcase v4.0</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link id="oros-dynamic-fonts" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cascadia+Code:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+
+    <style>
+        :root {
+            --bg-base: #060913;
+            --bg-surface: #0c1222;
+            --bg-elevated: #131c33;
+            --border-subtle: rgba(0, 240, 255, 0.14);
+            --border-strong: rgba(0, 240, 255, 0.45);
+            --text-primary: #e6f1ff;
+            --text-secondary: #8892b0;
+            --text-muted: #495670;
+            --accent-primary: #00f0ff;
+            --accent-secondary: #7000ff;
+            --accent-glow: rgba(0, 240, 255, 0.28);
+            --status-success: #00e676;
+            --status-warning: #ffab00;
+            --status-danger: #ff3d71;
+
+            --font-boot: 'JetBrains Mono', monospace;
+            --font-ui: 'Inter', system-ui, sans-serif;
+            --font-heading: 'Inter', system-ui, sans-serif;
+            --font-body: 'Inter', system-ui, sans-serif;
+            --font-code: 'Cascadia Code', monospace;
+            --font-hud: 'JetBrains Mono', monospace;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-base);
+            color: var(--text-primary);
+            font-family: var(--font-ui);
+            overflow-x: hidden;
+            min-height: 100vh;
+            transition: background-color 0.35s ease, color 0.3s ease;
+        }
+
+        .role-boot { font-family: var(--font-boot); }
+        .role-ui { font-family: var(--font-ui); }
+        .role-heading { font-family: var(--font-heading); }
+        .role-body { font-family: var(--font-body); }
+        .role-code { font-family: var(--font-code); }
+        .role-hud { font-family: var(--font-hud); }
+
+        .oros-glass {
+            background-color: color-mix(in srgb, var(--bg-surface) 80%, transparent);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid var(--border-subtle);
+            transition: border-color 0.25s ease, background-color 0.25s ease, box-shadow 0.25s ease;
+        }
+
+        .oros-card {
+            background-color: color-mix(in srgb, var(--bg-elevated) 84%, transparent);
+            border: 1px solid var(--border-subtle);
+            transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .oros-card:hover {
+            border-color: var(--border-strong);
+            transform: translateY(-1px);
+        }
+
+        .oros-card-active {
+            border-color: var(--accent-primary) !important;
+            box-shadow: 0 0 24px -4px var(--accent-glow), inset 0 0 12px -4px var(--accent-glow);
+            background-color: color-mix(in srgb, var(--accent-primary) 14%, var(--bg-elevated)) !important;
+        }
+
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; }
+
+        #bg-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 0;
+            cursor: crosshair;
+        }
+
+        #fullscreen-boot-overlay {
+            background-color: color-mix(in srgb, var(--bg-base) 96%, transparent);
+            backdrop-filter: blur(22px);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- =====================================================================
+         CANVAS DE FUNDO INTERATIVO 60FPS (REAGE A MOVIMENTO E CLIQUE)
+         ===================================================================== -->
+    <canvas id="bg-canvas"></canvas>
+
+    <!-- =====================================================================
+         MODAL DE BOOT EM TELA CHEIA
+         ===================================================================== -->
+    <div id="fullscreen-boot-overlay" class="hidden fixed inset-0 z-50 flex flex-col items-center justify-center p-4 md:p-8">
+        <div class="w-full max-w-4xl flex items-center justify-between mb-3">
+            <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full animate-ping" style="background: var(--accent-primary);"></span>
+                <span id="fs-boot-label" class="role-hud text-xs uppercase tracking-widest" style="color: var(--accent-primary);">BOOT SEQUENCE // FULLSCREEN</span>
+            </div>
+            <span class="role-hud text-[11px]" style="color: var(--text-secondary);">Pressione ESC para sair</span>
+        </div>
+        <div id="fullscreen-boot-stage" class="w-full max-w-4xl h-[62vh] rounded-2xl oros-glass relative overflow-hidden flex items-center justify-center" style="border-color: var(--border-strong); box-shadow: 0 0 50px -10px var(--accent-glow);"></div>
+        <div class="mt-4 flex items-center gap-3">
+            <button onclick="replayBoot()" class="px-5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shadow-lg" style="background: var(--accent-primary); color: var(--bg-base);">
+                <i data-lucide="rotate-ccw" class="w-4 h-4"></i> Reiniciar Sequência
+            </button>
+            <button onclick="closeFullscreenBoot()" class="px-5 py-2.5 rounded-xl text-xs font-semibold oros-glass hover:opacity-90 cursor-pointer">
+                Fechar Tela Cheia [ESC]
+            </button>
+        </div>
+    </div>
+
+    <!-- =====================================================================
+         BOTÃO FLUTUANTE NO MODO "ADMIRAR FUNDO"
+         ===================================================================== -->
+    <div id="restore-ui-bar" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 oros-glass px-4 py-2 rounded-full shadow-2xl" style="border-color: var(--border-strong);">
+        <span class="role-hud text-[11px] px-2" style="color: var(--accent-primary);">Mova & Clique no Canvas para interagir</span>
+        <button onclick="cycleBackground(1)" class="px-3 py-1.5 rounded-full text-xs oros-card cursor-pointer flex items-center gap-1">
+            <i data-lucide="skip-forward" class="w-3.5 h-3.5"></i> Próximo Fundo
+        </button>
+        <button onclick="togglePureCanvasMode()" class="px-4 py-1.5 rounded-full text-xs font-bold cursor-pointer flex items-center gap-1.5" style="background: var(--accent-primary); color: var(--bg-base);">
+            <i data-lucide="layout" class="w-3.5 h-3.5"></i> Restaurar UI
+        </button>
+    </div>
+
+    <!-- =====================================================================
+         INTERFACE PRINCIPAL DO SHOWCASE v3.0
+         ===================================================================== -->
+    <div id="main-ui-wrapper" class="relative z-10 min-h-screen flex flex-col pointer-events-none">
+
+        <!-- TOPBAR FLUTUANTE -->
+        <header class="oros-glass sticky top-0 z-30 px-4 md:px-6 py-3 flex flex-wrap items-center justify-between gap-3 pointer-events-auto border-b" style="border-color: var(--border-subtle);">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl flex items-center justify-center relative" style="background: color-mix(in srgb, var(--accent-primary) 16%, transparent); border: 1px solid var(--border-strong);">
+                    <i data-lucide="cpu" class="w-5 h-5" style="color: var(--accent-primary);"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <h1 class="role-boot font-bold text-sm md:text-base tracking-wider uppercase">OROS UI Kits Showcase v4.0</h1>
+                        <span class="role-hud text-[10px] px-2 py-0.5 rounded-full font-semibold" style="background: color-mix(in srgb, var(--accent-primary) 16%, transparent); color: var(--accent-primary); border: 1px solid var(--border-strong);">ORGANIC + KINETIC STUDIO</span>
+                    </div>
+                    <p class="text-[11px]" style="color: var(--text-secondary);">10 Temas • 10 Fundos Diversificados (Natureza, Óptica, Cartografia & Física) • 10 Fontes UX • 10 Boots</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 flex-wrap">
+                <button onclick="togglePureCanvasMode()" class="px-3 py-2 rounded-xl text-xs font-medium oros-card flex items-center gap-1.5 cursor-pointer" title="Oculta a UI para testar a física do fundo livremente">
+                    <i data-lucide="sparkles" class="w-3.5 h-3.5" style="color: var(--accent-primary);"></i>
+                    <span>Admirar Fundo</span>
+                </button>
+                <button onclick="randomizeCombo()" class="px-3 py-2 rounded-xl text-xs font-medium oros-card flex items-center gap-1.5 cursor-pointer" style="border-color: var(--border-strong);">
+                    <i data-lucide="shuffle" class="w-3.5 h-3.5" style="color: var(--accent-secondary);"></i>
+                    <span>Randomizar Combo</span>
+                </button>
+                <button onclick="openFullscreenBoot()" class="px-3 py-2 rounded-xl text-xs font-medium oros-card flex items-center gap-1.5 cursor-pointer" style="border-color: var(--border-strong);">
+                    <i data-lucide="maximize-2" class="w-3.5 h-3.5" style="color: var(--accent-primary);"></i>
+                    <span>Tela Cheia (Boot)</span>
+                </button>
+                <button onclick="copyPresetCode()" class="px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg" style="background: var(--accent-primary); color: var(--bg-base);">
+                    <i data-lucide="code-2" class="w-3.5 h-3.5"></i>
+                    <span>Copiar Preset JS</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- GRID PRINCIPAL -->
+        <main id="showcase-grid" class="flex-1 max-w-[1640px] w-full mx-auto p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- COLUNA ESQUERDA (5 COLS): SELETOR DE MÓDULOS -->
+            <section class="lg:col-span-5 oros-glass rounded-2xl p-4 space-y-4 pointer-events-auto shadow-2xl">
+                <!-- Navegação das 4 Categorias -->
+                <div class="grid grid-cols-4 gap-1.5 p-1 rounded-xl" style="background: var(--bg-base); border: 1px solid var(--border-subtle);">
+                    <button onclick="switchCatalogTab('backgrounds')" data-cat="backgrounds" class="cat-tab py-2.5 px-2 rounded-lg text-[11px] font-bold flex flex-col items-center gap-1 transition cursor-pointer">
+                        <i data-lucide="atom" class="w-4 h-4"></i>
+                        <span>10 Fundos</span>
+                    </button>
+                    <button onclick="switchCatalogTab('boots')" data-cat="boots" class="cat-tab py-2.5 px-2 rounded-lg text-[11px] font-bold flex flex-col items-center gap-1 transition cursor-pointer">
+                        <i data-lucide="zap" class="w-4 h-4"></i>
+                        <span>10 Boots</span>
+                    </button>
+                    <button onclick="switchCatalogTab('themes')" data-cat="themes" class="cat-tab py-2.5 px-2 rounded-lg text-[11px] font-bold flex flex-col items-center gap-1 transition cursor-pointer">
+                        <i data-lucide="palette" class="w-4 h-4"></i>
+                        <span>10 Temas</span>
+                    </button>
+                    <button onclick="switchCatalogTab('fonts')" data-cat="fonts" class="cat-tab py-2.5 px-2 rounded-lg text-[11px] font-bold flex flex-col items-center gap-1 transition cursor-pointer">
+                        <i data-lucide="type" class="w-4 h-4"></i>
+                        <span>10 Fontes</span>
+                    </button>
+                </div>
+
+                <!-- Dica Contextual de Interação -->
+                <div id="catalog-hint" class="px-3 py-2 rounded-xl text-[11px] flex items-center justify-between gap-2" style="background: color-mix(in srgb, var(--accent-primary) 10%, var(--bg-base)); border: 1px solid var(--border-subtle); color: var(--text-secondary);">
+                    <span id="catalog-hint-text">💡 Clique e arraste no fundo da tela para interagir com a física!</span>
+                    <span id="catalog-counter" class="role-hud text-[10px] font-bold shrink-0" style="color: var(--accent-primary);">01 / 10</span>
+                </div>
+
+                <!-- Lista dos 10 Itens -->
+                <div id="catalog-list" class="space-y-2 max-h-[64vh] overflow-y-auto pr-1"></div>
+            </section>
+
+            <!-- COLUNA DIREITA (7 COLS): PALCO DE BOOT + PREVIEW TIPOGRÁFICO -->
+            <section class="lg:col-span-7 space-y-6 pointer-events-auto">
+
+                <!-- 1. PALCO DE BOOT CINEMATOGRÁFICO (CANVAS + DOM) -->
+                <div class="oros-glass rounded-2xl p-4 md:p-5 space-y-3 shadow-2xl">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="role-hud text-[10px] uppercase tracking-widest px-2 py-0.5 rounded font-bold" style="background: color-mix(in srgb, var(--accent-secondary) 22%, transparent); color: var(--accent-primary);">KINETIC BOOT STAGE</span>
+                                <h2 id="active-boot-title" class="font-bold text-sm md:text-base">01 // Decriptação Quântica de Matriz</h2>
+                            </div>
+                            <p id="active-boot-desc" class="text-xs mt-0.5" style="color: var(--text-secondary);">Matriz criptográfica SHA-256 resolvendo caractere por caractere para OROS.</p>
+                        </div>
+
+                        <div class="flex items-center gap-2">
+                            <button onclick="replayBoot()" class="px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow" style="background: var(--accent-primary); color: var(--bg-base);">
+                                <i data-lucide="play" class="w-3.5 h-3.5"></i> Replay
+                            </button>
+                            <button onclick="openFullscreenBoot()" class="px-3.5 py-2 rounded-xl text-xs font-semibold oros-card flex items-center gap-1.5 cursor-pointer" style="border-color: var(--border-strong);">
+                                <i data-lucide="maximize-2" class="w-3.5 h-3.5" style="color: var(--accent-primary);"></i> Tela Cheia (Boot)
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Palco Interativo de Boot -->
+                    <div id="boot-stage" class="w-full h-64 rounded-xl relative overflow-hidden flex items-center justify-center" style="background: var(--bg-base); border: 1px solid var(--border-strong);"></div>
+                </div>
+
+                <!-- 2. INSPECTOR DE TIPOGRAFIA UX & WORKSPACE PREVIEW -->
+                <div class="oros-glass rounded-2xl p-4 md:p-5 space-y-4 shadow-2xl">
+                    <div class="flex flex-wrap items-start justify-between gap-2 pb-3 border-b" style="border-color: var(--border-subtle);">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="role-hud text-[10px] uppercase tracking-widest px-2 py-0.5 rounded font-bold" style="background: color-mix(in srgb, var(--accent-primary) 16%, transparent); color: var(--accent-primary);">TYPOGRAPHY & THEME MATRIX</span>
+                                <h2 id="active-font-title" class="font-bold text-sm md:text-base">Arch Precision</h2>
+                            </div>
+                            <p id="active-font-rationale" class="text-xs mt-1 leading-relaxed" style="color: var(--text-secondary);"></p>
+                        </div>
+                    </div>
+
+                    <!-- 6 Papéis Tipográficos Semânticos -->
+                    <div id="font-roles-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]"></div>
+
+                    <!-- Cartão Realista de Nota + Código + Telemetria -->
+                    <div class="rounded-xl p-4 md:p-5 space-y-3.5" style="background: var(--bg-base); border: 1px solid var(--border-subtle);">
+                        <div class="role-ui flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b text-xs" style="border-color: var(--border-subtle);">
+                            <div class="flex items-center gap-2">
+                                <span class="px-2 py-0.5 rounded font-semibold" style="background: var(--bg-elevated); color: var(--accent-primary);">Vault // Arquitetura</span>
+                                <span style="color: var(--text-muted);">/</span>
+                                <span class="font-semibold">OROS_Core_Engine.md</span>
+                            </div>
+                            <div class="role-hud flex items-center gap-2 text-[10px]">
+                                <span class="px-2 py-0.5 rounded-full font-bold" style="background: color-mix(in srgb, var(--accent-primary) 16%, transparent); color: var(--accent-primary);">60 FPS LOCKED</span>
+                                <span class="px-2 py-0.5 rounded-full font-bold" style="background: color-mix(in srgb, var(--accent-secondary) 20%, transparent); color: var(--text-primary);">MCP ACTIVE</span>
+                            </div>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <h3 class="role-heading text-lg md:text-xl font-bold tracking-tight">
+                                Orquestração Autônoma & Síntese de Conhecimento
+                            </h3>
+                            <p class="role-body text-xs md:text-sm leading-relaxed" style="color: var(--text-secondary);">
+                                Cada família tipográfica é isolada por função cognitiva: fontes técnicas de alta densidade nos cabeçalhos e telemetria, enquanto o corpo de leitura e os blocos de código priorizam conforto visual prolongado.
+                            </p>
+                        </div>
+
+                        <div class="rounded-xl overflow-hidden" style="background: var(--bg-surface); border: 1px solid var(--border-subtle);">
+                            <div class="px-3 py-1.5 flex items-center justify-between text-[10px] border-b" style="border-color: var(--border-subtle); color: var(--text-muted);">
+                                <span class="role-hud">kernel_bridge.rs // Ligatures: => :: != >= <=</span>
+                                <span class="role-boot font-bold" style="color: var(--accent-primary);">RUST 1.84</span>
+                            </div>
+                            <pre class="role-code p-3.5 text-xs overflow-x-auto leading-relaxed m-0"><code>pub async fn dispatch_neural_Directive(ctx: &amp;OrosContext) -&gt; Result&lt;Telemetry, Error&gt; {
+    let field = QuantumField::solve_attractor(ctx.entropy, 0.016)?;
+    Ok(field.project_to_viewport(ctx.cursor_pos))
+}</code></pre>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. TELEMETRIA DO PRESET ATIVO -->
+                <div class="oros-glass rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div class="flex flex-wrap items-center gap-2.5 role-hud text-[11px]">
+                        <span class="px-2 py-1 rounded-lg oros-card">🎨 <strong id="sum-theme">quantum_cyan</strong></span>
+                        <span class="px-2 py-1 rounded-lg oros-card">🌌 <strong id="sum-bg">synaptic_constellation_3d</strong></span>
+                        <span class="px-2 py-1 rounded-lg oros-card">🚀 <strong id="sum-boot">quantum_matrix_decryption</strong></span>
+                        <span class="px-2 py-1 rounded-lg oros-card">🔤 <strong id="sum-font">arch_precision</strong></span>
+                    </div>
+                    <button onclick="copyPresetCode()" class="role-hud text-[11px] font-bold underline underline-offset-4 cursor-pointer" style="color: var(--accent-primary);">
+                        Exportar OROS_UI_LIBRARY Config →
+                    </button>
+                </div>
+
+            </section>
+        </main>
+    </div>
+
+    <!-- TOAST -->
+    <div id="toast" class="hidden fixed bottom-5 right-5 z-50 oros-glass px-4 py-3 rounded-xl text-xs role-hud shadow-2xl flex items-center gap-2.5" style="border-color: var(--accent-primary);">
+        <span class="w-2.5 h-2.5 rounded-full animate-ping" style="background: var(--accent-primary);"></span>
+        <span id="toast-msg">Preset copiado!</span>
+    </div>
+
+    <script>
+        /* =====================================================================
+           BIBLIOTECA MODULAR OROS_UI_LIBRARY v4.0
+           ===================================================================== */
+        const OROS_UI_LIBRARY = {
+            themes: {
+                quantum_cyan: {
+                    id: "quantum_cyan",
+                    name: "01 // Quantum Cyan",
+                    mode: "dark",
+                    desc: "Ciano quântico de alta precisão com azul abissal e violeta secundário.",
+                    tokens: {
+                        "--bg-base": "#060913",
+                        "--bg-surface": "#0c1222",
+                        "--bg-elevated": "#131c33",
+                        "--border-subtle": "rgba(0, 240, 255, 0.14)",
+                        "--border-strong": "rgba(0, 240, 255, 0.45)",
+                        "--text-primary": "#e6f1ff",
+                        "--text-secondary": "#8892b0",
+                        "--text-muted": "#495670",
+                        "--accent-primary": "#00f0ff",
+                        "--accent-secondary": "#7000ff",
+                        "--accent-glow": "rgba(0, 240, 255, 0.28)",
+                        "--status-success": "#00e676",
+                        "--status-warning": "#ffab00",
+                        "--status-danger": "#ff3d71",
+                    },
+                },
+                arch_abyss: {
+                    id: "arch_abyss",
+                    name: "02 // Arch Linux Deep Abyss",
+                    mode: "dark",
+                    desc: "Azul oficial Arch Linux (#1793D1) sobre ardósia escura Wayland.",
+                    tokens: {
+                        "--bg-base": "#070a0f",
+                        "--bg-surface": "#0e131c",
+                        "--bg-elevated": "#161e2c",
+                        "--border-subtle": "rgba(23, 147, 209, 0.16)",
+                        "--border-strong": "rgba(23, 147, 209, 0.48)",
+                        "--text-primary": "#f0f4f8",
+                        "--text-secondary": "#9fb3c8",
+                        "--text-muted": "#627d98",
+                        "--accent-primary": "#1793d1",
+                        "--accent-secondary": "#38bdf8",
+                        "--accent-glow": "rgba(23, 147, 209, 0.3)",
+                        "--status-success": "#22c55e",
+                        "--status-warning": "#eab308",
+                        "--status-danger": "#ef4444",
+                    },
+                },
+                obsidian_void: {
+                    id: "obsidian_void",
+                    name: "03 // Obsidian Neural Void",
+                    mode: "dark",
+                    desc: "Preto OLED absoluto com sinapses ultravioleta e magenta.",
+                    tokens: {
+                        "--bg-base": "#050507",
+                        "--bg-surface": "#0d0d12",
+                        "--bg-elevated": "#161621",
+                        "--border-subtle": "rgba(168, 85, 247, 0.16)",
+                        "--border-strong": "rgba(168, 85, 247, 0.48)",
+                        "--text-primary": "#f4f4f6",
+                        "--text-secondary": "#a1a1aa",
+                        "--text-muted": "#52525b",
+                        "--accent-primary": "#a855f7",
+                        "--accent-secondary": "#ec4899",
+                        "--accent-glow": "rgba(168, 85, 247, 0.28)",
+                        "--status-success": "#10b981",
+                        "--status-warning": "#f59e0b",
+                        "--status-danger": "#f43f5e",
+                    },
+                },
+                solaris_mk85: {
+                    id: "solaris_mk85",
+                    name: "04 // Solaris Mark LXXXV",
+                    mode: "dark",
+                    desc: "Ouro reator Arc, âmbar tático e titânio escovado escuro.",
+                    tokens: {
+                        "--bg-base": "#0b0907",
+                        "--bg-surface": "#15110e",
+                        "--bg-elevated": "#211b16",
+                        "--border-subtle": "rgba(245, 158, 11, 0.18)",
+                        "--border-strong": "rgba(245, 158, 11, 0.48)",
+                        "--text-primary": "#faf5f0",
+                        "--text-secondary": "#b8aba0",
+                        "--text-muted": "#6e6259",
+                        "--accent-primary": "#f59e0b",
+                        "--accent-secondary": "#ef4444",
+                        "--accent-glow": "rgba(245, 158, 11, 0.28)",
+                        "--status-success": "#4ade80",
+                        "--status-warning": "#fbbf24",
+                        "--status-danger": "#ef4444",
+                    },
+                },
+                phosphor_crt: {
+                    id: "phosphor_crt",
+                    name: "05 // Phosphor CRT P31",
+                    mode: "dark",
+                    desc: "Fósforo verde P31 calibrado para longas sessões de engenharia.",
+                    tokens: {
+                        "--bg-base": "#040a07",
+                        "--bg-surface": "#08140e",
+                        "--bg-elevated": "#0f2218",
+                        "--border-subtle": "rgba(16, 185, 129, 0.16)",
+                        "--border-strong": "rgba(16, 185, 129, 0.48)",
+                        "--text-primary": "#ecfdf5",
+                        "--text-secondary": "#6ee7b7",
+                        "--text-muted": "#34745c",
+                        "--accent-primary": "#10b981",
+                        "--accent-secondary": "#06b6d4",
+                        "--accent-glow": "rgba(16, 185, 129, 0.26)",
+                        "--status-success": "#34d399",
+                        "--status-warning": "#facc15",
+                        "--status-danger": "#fb7185",
+                    },
+                },
+                nordic_cryo: {
+                    id: "nordic_cryo",
+                    name: "06 // Nordic Cryo Slate",
+                    mode: "dark",
+                    desc: "Tons árticos dessaturados de baixíssima fadiga ocular.",
+                    tokens: {
+                        "--bg-base": "#181c24",
+                        "--bg-surface": "#212631",
+                        "--bg-elevated": "#2b3240",
+                        "--border-subtle": "rgba(136, 192, 208, 0.16)",
+                        "--border-strong": "rgba(136, 192, 208, 0.42)",
+                        "--text-primary": "#eceff4",
+                        "--text-secondary": "#d8dee9",
+                        "--text-muted": "#7b88a1",
+                        "--accent-primary": "#88c0d0",
+                        "--accent-secondary": "#81a1c1",
+                        "--accent-glow": "rgba(136, 192, 208, 0.22)",
+                        "--status-success": "#a3be8c",
+                        "--status-warning": "#ebcb8b",
+                        "--status-danger": "#bf616a",
+                    },
+                },
+                crimson_panic: {
+                    id: "crimson_panic",
+                    name: "07 // Crimson Kernel Panic",
+                    mode: "dark",
+                    desc: "Carmesim tático e grafite profundo para modo de alta alerta.",
+                    tokens: {
+                        "--bg-base": "#0a0507",
+                        "--bg-surface": "#140a0e",
+                        "--bg-elevated": "#201016",
+                        "--border-subtle": "rgba(244, 63, 94, 0.18)",
+                        "--border-strong": "rgba(244, 63, 94, 0.5)",
+                        "--text-primary": "#fff1f2",
+                        "--text-secondary": "#fda4af",
+                        "--text-muted": "#884350",
+                        "--accent-primary": "#f43f5e",
+                        "--accent-secondary": "#fb923c",
+                        "--accent-glow": "rgba(244, 63, 94, 0.3)",
+                        "--status-success": "#2dd4bf",
+                        "--status-warning": "#fbbf24",
+                        "--status-danger": "#ff1e42",
+                    },
+                },
+                tokyo_storm: {
+                    id: "tokyo_storm",
+                    name: "08 // Tokyo Storm Indigo",
+                    mode: "dark",
+                    desc: "Índigo noturno equilibrado com azul safira e lavanda.",
+                    tokens: {
+                        "--bg-base": "#12131c",
+                        "--bg-surface": "#191b27",
+                        "--bg-elevated": "#23273a",
+                        "--border-subtle": "rgba(122, 162, 247, 0.16)",
+                        "--border-strong": "rgba(122, 162, 247, 0.45)",
+                        "--text-primary": "#c0caf5",
+                        "--text-secondary": "#9aa5ce",
+                        "--text-muted": "#565f89",
+                        "--accent-primary": "#7aa2f7",
+                        "--accent-secondary": "#bb9af7",
+                        "--accent-glow": "rgba(122, 162, 247, 0.25)",
+                        "--status-success": "#9ece6a",
+                        "--status-warning": "#e0af68",
+                        "--status-danger": "#f7768e",
+                    },
+                },
+                hyperion_synth: {
+                    id: "hyperion_synth",
+                    name: "09 // Hyperion Synthwave",
+                    mode: "dark",
+                    desc: "Púrpura profundo com magenta elétrico e ciano neon.",
+                    tokens: {
+                        "--bg-base": "#0c0716",
+                        "--bg-surface": "#150d25",
+                        "--bg-elevated": "#201438",
+                        "--border-subtle": "rgba(232, 121, 249, 0.18)",
+                        "--border-strong": "rgba(232, 121, 249, 0.48)",
+                        "--text-primary": "#fdf4ff",
+                        "--text-secondary": "#d8b4fe",
+                        "--text-muted": "#7e5bef",
+                        "--accent-primary": "#e879f9",
+                        "--accent-secondary": "#22d3ee",
+                        "--accent-glow": "rgba(232, 121, 249, 0.3)",
+                        "--status-success": "#34d399",
+                        "--status-warning": "#fde047",
+                        "--status-danger": "#fb7185",
+                    },
+                },
+                cern_alabaster: {
+                    id: "cern_alabaster",
+                    name: "10 // CERN Alabaster Lab (Light)",
+                    mode: "light",
+                    desc: "Modo claro científico inspirado em laboratórios de física e papel técnico.",
+                    tokens: {
+                        "--bg-base": "#f1f5f9",
+                        "--bg-surface": "#ffffff",
+                        "--bg-elevated": "#e2e8f0",
+                        "--border-subtle": "rgba(15, 23, 42, 0.1)",
+                        "--border-strong": "rgba(2, 132, 199, 0.4)",
+                        "--text-primary": "#0f172a",
+                        "--text-secondary": "#475569",
+                        "--text-muted": "#94a3b8",
+                        "--accent-primary": "#0284c7",
+                        "--accent-secondary": "#4f46e5",
+                        "--accent-glow": "rgba(2, 132, 199, 0.18)",
+                        "--status-success": "#059669",
+                        "--status-warning": "#d97706",
+                        "--status-danger": "#e11d48",
+                    },
+                },
+            },
+
+            fontPacks: {
+                arch_precision: {
+                    id: "arch_precision",
+                    name: "01 // Arch Precision (Recomendado)",
+                    rationale: "JetBrains Mono nos títulos de Boot e HUD, Inter limpa na navegação e leitura de notas, e Cascadia Code nos blocos de código.",
+                    url: "https://fonts.googleapis.com/css2?family=Cascadia+Code:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap",
+                    roles: {
+                        bootAndTerminal: "'JetBrains Mono', monospace",
+                        uiAndNavigation: "'Inter', system-ui, sans-serif",
+                        markdownHeadings: "'Inter', system-ui, sans-serif",
+                        markdownBody: "'Inter', system-ui, sans-serif",
+                        codeBlocks: "'Cascadia Code', monospace",
+                        hudMetrics: "'JetBrains Mono', monospace",
+                    },
+                },
+                cybernetic_hud: {
+                    id: "cybernetic_hud",
+                    name: "02 // Cybernetic HUD",
+                    rationale: "Orbitron geométrica nos cabeçalhos e telemetria estilo JARVIS, Space Grotesk na UI e Fira Code com ligaduras no código.",
+                    url: "https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=Orbitron:wght@600;800&family=Space+Grotesk:wght@400;500;600;700&display=swap",
+                    roles: {
+                        bootAndTerminal: "'Orbitron', sans-serif",
+                        uiAndNavigation: "'Space Grotesk', sans-serif",
+                        markdownHeadings: "'Orbitron', sans-serif",
+                        markdownBody: "'Space Grotesk', sans-serif",
+                        codeBlocks: "'Fira Code', monospace",
+                        hudMetrics: "'Orbitron', monospace",
+                    },
+                },
+                editorial_researcher: {
+                    id: "editorial_researcher",
+                    name: "03 // Editorial Researcher",
+                    rationale: "Newsreader editorial nos títulos das notas do Vault, Plus Jakarta Sans na interface e IBM Plex Mono no código e terminal.",
+                    url: "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,600;6..72,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap",
+                    roles: {
+                        bootAndTerminal: "'IBM Plex Mono', monospace",
+                        uiAndNavigation: "'Plus Jakarta Sans', sans-serif",
+                        markdownHeadings: "'Newsreader', Georgia, serif",
+                        markdownBody: "'Plus Jakarta Sans', sans-serif",
+                        codeBlocks: "'IBM Plex Mono', monospace",
+                        hudMetrics: "'IBM Plex Mono', monospace",
+                    },
+                },
+                swiss_grid: {
+                    id: "swiss_grid",
+                    name: "04 // Swiss Minimalist Grid",
+                    rationale: "Geist Sans e Geist Mono da Vercel/Linear: contraste cirúrgico e alinhamento tabular perfeito.",
+                    url: "https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;600;700&family=Geist:wght@400;500;600;700&display=swap",
+                    roles: {
+                        bootAndTerminal: "'Geist Mono', monospace",
+                        uiAndNavigation: "'Geist', sans-serif",
+                        markdownHeadings: "'Geist', sans-serif",
+                        markdownBody: "'Geist', sans-serif",
+                        codeBlocks: "'Geist Mono', monospace",
+                        hudMetrics: "'Geist Mono', monospace",
+                    },
+                },
+                tactical_aerospace: {
+                    id: "tactical_aerospace",
+                    name: "05 // Tactical Aerospace",
+                    rationale: "Rajdhani condensada nos painéis e HUD com Atkinson Hyperlegible no texto corrido para zero ambiguidade de leitura.",
+                    url: "https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Rajdhani:wght@600;700&family=Source+Code+Pro:wght@400;600&display=swap",
+                    roles: {
+                        bootAndTerminal: "'Rajdhani', sans-serif",
+                        uiAndNavigation: "'Rajdhani', sans-serif",
+                        markdownHeadings: "'Rajdhani', sans-serif",
+                        markdownBody: "'Atkinson Hyperlegible', sans-serif",
+                        codeBlocks: "'Source Code Pro', monospace",
+                        hudMetrics: "'Rajdhani', monospace",
+                    },
+                },
+                unix_suckless: {
+                    id: "unix_suckless",
+                    name: "06 // Unix & Suckless Philosophy",
+                    rationale: "Victor Mono com itálicos cursivos no código e boot, combinada com IBM Plex Sans ergonômica na UI.",
+                    url: "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Victor+Mono:ital,wght@0,400;0,600;1,400&display=swap",
+                    roles: {
+                        bootAndTerminal: "'Victor Mono', monospace",
+                        uiAndNavigation: "'IBM Plex Sans', sans-serif",
+                        markdownHeadings: "'IBM Plex Sans', sans-serif",
+                        markdownBody: "'IBM Plex Sans', sans-serif",
+                        codeBlocks: "'Victor Mono', monospace",
+                        hudMetrics: "'Victor Mono', monospace",
+                    },
+                },
+                quantum_paper: {
+                    id: "quantum_paper",
+                    name: "07 // Quantum Physics Paper",
+                    rationale: "Syne vanguardista nos títulos e boot, DM Sans neutra na interface e Inconsolata compacta no código.",
+                    url: "https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Inconsolata:wght@400;600&family=Syne:wght@700;800&display=swap",
+                    roles: {
+                        bootAndTerminal: "'Syne', sans-serif",
+                        uiAndNavigation: "'DM Sans', sans-serif",
+                        markdownHeadings: "'Syne', sans-serif",
+                        markdownBody: "'DM Sans', sans-serif",
+                        codeBlocks: "'Inconsolata', monospace",
+                        hudMetrics: "'Inconsolata', monospace",
+                    },
+                },
+                mainframe_hybrid: {
+                    id: "mainframe_hybrid",
+                    name: "08 // 1984 Mainframe Hybrid",
+                    rationale: "Share Tech Mono exclusivamente no boot e métricas HUD, mudando para Rubik suave na interface diária.",
+                    url: "https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Rubik:wght@400;500;600&family=Share+Tech+Mono&display=swap",
+                    roles: {
+                        bootAndTerminal: "'Share Tech Mono', monospace",
+                        uiAndNavigation: "'Rubik', sans-serif",
+                        markdownHeadings: "'Share Tech Mono', monospace",
+                        markdownBody: "'Rubik', sans-serif",
+                        codeBlocks: "'Fira Code', monospace",
+                        hudMetrics: "'Share Tech Mono', monospace",
+                    },
+                },
+                zettelkasten_deep: {
+                    id: "zettelkasten_deep",
+                    name: "09 // Deep Focus Zettelkasten",
+                    rationale: "Literata serifada para imersão na escrita de notas longas, Manrope nos menus e JetBrains Mono no código.",
+                    url: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Literata:opsz,wght@7..72,400;7..72,600&family=Manrope:wght@400;500;600;700&display=swap",
+                    roles: {
+                        bootAndTerminal: "'JetBrains Mono', monospace",
+                        uiAndNavigation: "'Manrope', sans-serif",
+                        markdownHeadings: "'Manrope', sans-serif",
+                        markdownBody: "'Literata', Georgia, serif",
+                        codeBlocks: "'JetBrains Mono', monospace",
+                        hudMetrics: "'JetBrains Mono', monospace",
+                    },
+                },
+                brutalist_engineer: {
+                    id: "brutalist_engineer",
+                    name: "10 // Neo-Brutalist Engineer",
+                    rationale: "Archivo pesada nos títulos, Space Mono no boot/código e Work Sans para clareza estrutural.",
+                    url: "https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Space+Mono:wght@400;700&family=Work+Sans:wght@400;500;600&display=swap",
+                    roles: {
+                        bootAndTerminal: "'Space Mono', monospace",
+                        uiAndNavigation: "'Work Sans', sans-serif",
+                        markdownHeadings: "'Archivo', sans-serif",
+                        markdownBody: "'Work Sans', sans-serif",
+                        codeBlocks: "'Space Mono', monospace",
+                        hudMetrics: "'Space Mono', monospace",
+                    },
+                },
+            },
+
+            animatedBackgrounds: {
+                synaptic_constellation_3d: {
+                    id: "synaptic_constellation_3d",
+                    name: "01 // Constelação Sináptica 3D",
+                    categoryTag: "NEURAL GRAPH",
+                    desc: "Grafo neural tridimensional com pacotes elétricos viajando pelas arestas, atração ao cursor e onda de choque ao clicar.",
+                    init: (w, h) => ({
+                        nodes: Array.from({ length: 78 }, () => ({
+                            x: (Math.random() - 0.5) * w * 1.1,
+                            y: (Math.random() - 0.5) * h * 1.1,
+                            z: (Math.random() - 0.5) * 600,
+                            vx: (Math.random() - 0.5) * 0.5,
+                            vy: (Math.random() - 0.5) * 0.5,
+                            vz: (Math.random() - 0.5) * 0.5,
+                            charge: 0,
+                        })),
+                        pulses: [],
+                        shockwaves: [],
+                    }),
+                    onClick: (x, y, state) => {
+                        state.shockwaves.push({ x, y, r: 10, alpha: 1 });
+                    },
+                    render: (ctx, w, h, _t, accent, secondary, mouse, state) => {
+                        ctx.clearRect(0, 0, w, h);
+                        const cx = w / 2, cy = h / 2, fov = 550;
+                        const rotY = ((mouse.x - cx) / w) * 0.008;
+                        const rotX = ((mouse.y - cy) / h) * 0.008;
+
+                        const projected = state.nodes.map((n) => {
+                            n.x += n.vx; n.y += n.vy; n.z += n.vz;
+                            if (Math.abs(n.x) > w * 0.6) n.vx *= -1;
+                            if (Math.abs(n.y) > h * 0.6) n.vy *= -1;
+                            if (Math.abs(n.z) > 320) n.vz *= -1;
+
+                            const cosY = Math.cos(rotY + 0.0015), sinY = Math.sin(rotY + 0.0015);
+                            const x1 = n.x * cosY - n.z * sinY;
+                            const z1 = n.z * cosY + n.x * sinY;
+                            const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+                            const y1 = n.y * cosX - z1 * sinX;
+                            const z2 = z1 * cosX + n.y * sinX;
+                            n.x = x1; n.y = y1; n.z = z2;
+
+                            const scale = fov / (fov + n.z + 350);
+                            const sx = cx + n.x * scale;
+                            const sy = cy + n.y * scale;
+                            n.charge = Math.max(0, n.charge - 0.02);
+
+                            state.shockwaves.forEach((sw) => {
+                                const d = Math.hypot(sx - sw.x, sy - sw.y);
+                                if (Math.abs(d - sw.r) < 35) n.charge = 1;
+                            });
+
+                            const md = Math.hypot(sx - mouse.x, sy - mouse.y);
+                            if (md < 180) {
+                                n.charge = Math.max(n.charge, (1 - md / 180) * 0.8);
+                            }
+                            return { sx, sy, scale, node: n };
+                        });
+
+                        for (let i = 0; i < projected.length; i++) {
+                            for (let j = i + 1; j < projected.length; j++) {
+                                const a = projected[i], b = projected[j];
+                                const dist = Math.hypot(a.sx - b.sx, a.sy - b.sy);
+                                if (dist < 135) {
+                                    const boost = Math.max(a.node.charge, b.node.charge);
+                                    ctx.strokeStyle = boost > 0.4 ? accent : secondary;
+                                    ctx.globalAlpha = (1 - dist / 135) * (0.18 + boost * 0.55);
+                                    ctx.lineWidth = 0.7 + boost * 1.2;
+                                    ctx.beginPath();
+                                    ctx.moveTo(a.sx, a.sy);
+                                    ctx.lineTo(b.sx, b.sy);
+                                    ctx.stroke();
+
+                                    if (Math.random() < 0.0008 && state.pulses.length < 35) {
+                                        state.pulses.push({ a: i, b: j, p: 0, speed: 0.02 + Math.random() * 0.02 });
+                                    }
+                                }
+                            }
+                        }
+
+                        state.pulses = state.pulses.filter((pulse) => {
+                            pulse.p += pulse.speed;
+                            if (pulse.p >= 1) {
+                                projected[pulse.b].node.charge = 1;
+                                return false;
+                            }
+                            const a = projected[pulse.a], b = projected[pulse.b];
+                            const px = a.sx + (b.sx - a.sx) * pulse.p;
+                            const py = a.sy + (b.sy - a.sy) * pulse.p;
+                            ctx.fillStyle = accent;
+                            ctx.globalAlpha = 0.95;
+                            ctx.beginPath();
+                            ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+                            ctx.fill();
+                            return true;
+                        });
+
+                        projected.forEach((p) => {
+                            ctx.fillStyle = p.node.charge > 0.3 ? accent : secondary;
+                            ctx.globalAlpha = 0.4 + p.scale * 0.4 + p.node.charge * 0.4;
+                            ctx.beginPath();
+                            ctx.arc(p.sx, p.sy, (1.6 + p.node.charge * 2.5) * p.scale, 0, Math.PI * 2);
+                            ctx.fill();
+                        });
+
+                        state.shockwaves = state.shockwaves.filter((sw) => {
+                            sw.r += 9;
+                            sw.alpha -= 0.022;
+                            if (sw.alpha <= 0) return false;
+                            ctx.strokeStyle = accent;
+                            ctx.globalAlpha = sw.alpha * 0.55;
+                            ctx.lineWidth = 1.5;
+                            ctx.beginPath();
+                            ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+                            ctx.stroke();
+                            return true;
+                        });
+                        ctx.globalAlpha = 1;
+                    },
+                },
+
+                warp_drive_tunnel: {
+                    id: "warp_drive_tunnel",
+                    name: "02 // Motor de Dobra Warp (Interativo)",
+                    categoryTag: "RELATIVISTIC",
+                    desc: "Túnel estelar 3D promovido de boot a fundo: o cursor inclina o vetor de dobra e o clique dispara o salto hiperespacial.",
+                    init: (w, h) => ({
+                        stars: Array.from({ length: 280 }, () => ({
+                            x: (Math.random() - 0.5) * w * 2.2,
+                            y: (Math.random() - 0.5) * h * 2.2,
+                            z: Math.random() * 1100 + 20,
+                        })),
+                        jumpBoost: 0,
+                    }),
+                    onClick: (_x, _y, state) => {
+                        state.jumpBoost = 42;
+                    },
+                    render: (ctx, w, h, _t, accent, secondary, mouse, state, bgBase) => {
+                        ctx.fillStyle = bgBase;
+                        ctx.globalAlpha = state.jumpBoost > 5 ? 0.16 : 0.35;
+                        ctx.fillRect(0, 0, w, h);
+
+                        state.jumpBoost *= 0.93;
+                        const speed = 4.5 + state.jumpBoost;
+                        const vpX = mouse.x > 0 ? w * 0.5 + (mouse.x - w * 0.5) * 0.35 : w * 0.5;
+                        const vpY = mouse.y > 0 ? h * 0.5 + (mouse.y - h * 0.5) * 0.35 : h * 0.5;
+
+                        state.stars.forEach((s, i) => {
+                            const prevZ = s.z;
+                            s.z -= speed;
+                            if (s.z <= 12) {
+                                s.x = (Math.random() - 0.5) * w * 2.2;
+                                s.y = (Math.random() - 0.5) * h * 2.2;
+                                s.z = 1100;
+                                return;
+                            }
+                            const sx1 = (s.x / prevZ) * 320 + vpX;
+                            const sy1 = (s.y / prevZ) * 320 + vpY;
+                            const sx2 = (s.x / s.z) * 320 + vpX;
+                            const sy2 = (s.y / s.z) * 320 + vpY;
+
+                            ctx.strokeStyle = i % 4 === 0 ? secondary : accent;
+                            ctx.globalAlpha = Math.min(0.95, (1 - s.z / 1100) * 1.15);
+                            ctx.lineWidth = (1 - s.z / 1100) * (2.2 + state.jumpBoost * 0.04);
+                            ctx.beginPath();
+                            ctx.moveTo(sx1, sy1);
+                            ctx.lineTo(sx2, sy2);
+                            ctx.stroke();
+                        });
+                        ctx.globalAlpha = 1;
+                    },
+                },
+
+                abyssal_bioluminescence: {
+                    id: "abyssal_bioluminescence",
+                    name: "03 // Bioluminescência Abissal",
+                    categoryTag: "NATUREZA",
+                    desc: "Organismos e esporos submarinos flutuando em correntes oceânicas, reagindo à lanterna do cursor e dispersando ao clique.",
+                    init: (w, h) => ({
+                        organisms: Array.from({ length: 85 }, () => ({
+                            x: Math.random() * w,
+                            y: Math.random() * h,
+                            vx: (Math.random() - 0.5) * 0.6,
+                            vy: -0.15 - Math.random() * 0.45,
+                            radius: 2 + Math.random() * 5,
+                            phase: Math.random() * Math.PI * 2,
+                            tentacles: Math.random() > 0.65,
+                        })),
+                    }),
+                    onClick: (x, y, state) => {
+                        state.organisms.forEach((o) => {
+                            const dx = o.x - x, dy = o.y - y;
+                            const d = Math.max(10, Math.hypot(dx, dy));
+                            if (d < 260) {
+                                const force = (1 - d / 260) * 6;
+                                o.vx += (dx / d) * force;
+                                o.vy += (dy / d) * force;
+                            }
+                        });
+                    },
+                    render: (ctx, w, h, t, accent, secondary, mouse, state) => {
+                        ctx.clearRect(0, 0, w, h);
+
+                        if (mouse.x > 0) {
+                            const lantern = ctx.createRadialGradient(mouse.x, mouse.y, 5, mouse.x, mouse.y, 240);
+                            lantern.addColorStop(0, accent);
+                            lantern.addColorStop(1, "transparent");
+                            ctx.globalAlpha = 0.09;
+                            ctx.fillStyle = lantern;
+                            ctx.beginPath();
+                            ctx.arc(mouse.x, mouse.y, 240, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+
+                        state.organisms.forEach((o, i) => {
+                            o.vx = o.vx * 0.96 + Math.sin(t * 0.8 + o.phase) * 0.025;
+                            o.vy = o.vy * 0.96 - 0.012 + Math.cos(t * 0.7 + o.phase) * 0.015;
+
+                            if (mouse.x > 0) {
+                                const dx = mouse.x - o.x, dy = mouse.y - o.y;
+                                const d = Math.hypot(dx, dy);
+                                if (d < 220 && d > 25) {
+                                    o.vx += (dx / d) * 0.03;
+                                    o.vy += (dy / d) * 0.03;
+                                }
+                            }
+
+                            o.x = (o.x + o.vx + w) % w;
+                            o.y = (o.y + o.vy + h) % h;
+
+                            const glow = 0.35 + Math.sin(t * 2.2 + o.phase) * 0.25;
+                            const color = i % 3 === 0 ? secondary : accent;
+
+                            const halo = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, o.radius * 5);
+                            halo.addColorStop(0, color);
+                            halo.addColorStop(1, "transparent");
+                            ctx.globalAlpha = glow * 0.55;
+                            ctx.fillStyle = halo;
+                            ctx.beginPath();
+                            ctx.arc(o.x, o.y, o.radius * 5, 0, Math.PI * 2);
+                            ctx.fill();
+
+                            ctx.globalAlpha = glow + 0.3;
+                            ctx.fillStyle = color;
+                            ctx.beginPath();
+                            ctx.arc(o.x, o.y, o.radius * 0.55, 0, Math.PI * 2);
+                            ctx.fill();
+
+                            if (o.tentacles) {
+                                ctx.strokeStyle = color;
+                                ctx.lineWidth = 0.8;
+                                ctx.beginPath();
+                                ctx.moveTo(o.x, o.y);
+                                ctx.quadraticCurveTo(
+                                    o.x + Math.sin(t * 3 + o.phase) * 8,
+                                    o.y + o.radius * 2.5,
+                                    o.x + Math.cos(t * 2 + o.phase) * 5,
+                                    o.y + o.radius * 4.5
+                                );
+                                ctx.stroke();
+                            }
+                        });
+                        ctx.globalAlpha = 1;
+                    },
+                },
+
+                topographic_contour_map: {
+                    id: "topographic_contour_map",
+                    name: "04 // Relevo Topográfico & Isolinhas",
+                    categoryTag: "CARTOGRAFIA",
+                    desc: "Curvas de nível geográficas contínuas onde o cursor eleva montanhas no terreno e o clique dispara ondas sísmicas.",
+                    init: () => ({ ripples: [] }),
+                    onClick: (x, y, state) => {
+                        state.ripples.push({ x, y, birth: performance.now() * 0.001 });
+                        if (state.ripples.length > 4) state.ripples.shift();
+                    },
+                    render: (ctx, w, h, t, accent, secondary, mouse, state) => {
+                        ctx.clearRect(0, 0, w, h);
+                        const step = 28;
+                        const cols = Math.ceil(w / step) + 1;
+                        const rows = Math.ceil(h / step) + 1;
+                        const field = [];
+
+                        for (let r = 0; r < rows; r++) {
+                            field[r] = [];
+                            for (let c = 0; c < cols; c++) {
+                                const x = c * step, y = r * step;
+                                let elev =
+                                    Math.sin(x * 0.004 + t * 0.22) * Math.cos(y * 0.004 - t * 0.18) * 1.4 +
+                                    Math.sin((x + y) * 0.0025 + t * 0.12) * 0.9;
+
+                                if (mouse.x > 0) {
+                                    const d = Math.hypot(x - mouse.x, y - mouse.y);
+                                    elev += Math.exp(-(d * d) / 26000) * 2.2;
+                                }
+
+                                state.ripples.forEach((rp) => {
+                                    const age = t - rp.birth;
+                                    const d = Math.hypot(x - rp.x, y - rp.y);
+                                    elev += Math.sin(d * 0.04 - age * 6) * Math.exp(-age * 0.7) * Math.exp(-d / 450) * 1.4;
+                                });
+                                field[r][c] = elev;
+                            }
+                        }
+
+                        const levels = [-1.4, -0.8, -0.2, 0.4, 1.0, 1.6, 2.2];
+                        levels.forEach((iso, lIdx) => {
+                            ctx.strokeStyle = lIdx % 2 === 0 ? accent : secondary;
+                            ctx.globalAlpha = 0.22 + (lIdx / levels.length) * 0.24;
+                            ctx.lineWidth = lIdx === 3 ? 1.5 : 0.9;
+                            ctx.beginPath();
+
+                            for (let r = 0; r < rows - 1; r++) {
+                                for (let c = 0; c < cols - 1; c++) {
+                                    const v0 = field[r][c], v1 = field[r][c + 1];
+                                    const v2 = field[r + 1][c + 1], v3 = field[r + 1][c];
+                                    const x = c * step, y = r * step;
+
+                                    const pts = [];
+                                    if ((v0 < iso) !== (v1 < iso)) pts.push([x + ((iso - v0) / (v1 - v0)) * step, y]);
+                                    if ((v1 < iso) !== (v2 < iso)) pts.push([x + step, y + ((iso - v1) / (v2 - v1)) * step]);
+                                    if ((v3 < iso) !== (v2 < iso)) pts.push([x + ((iso - v3) / (v2 - v3)) * step, y + step]);
+                                    if ((v0 < iso) !== (v3 < iso)) pts.push([x, y + ((iso - v0) / (v3 - v0)) * step]);
+
+                                    if (pts.length >= 2) {
+                                        ctx.moveTo(pts[0][0], pts[0][1]);
+                                        ctx.lineTo(pts[1][0], pts[1][1]);
+                                    }
+                                }
+                            }
+                            ctx.stroke();
+                        });
+                        ctx.globalAlpha = 1;
+                    },
+                },
+
+                solar_water_caustics: {
+                    id: "solar_water_caustics",
+                    name: "05 // Cáusticas de Água / Piscina Solar",
+                    categoryTag: "ÓPTICA & FÍSICA",
+                    desc: "Simulação de refração de luz atravessando ondas na superfície da água. Clique para gerar marolas que refratam a luz.",
+                    init: () => ({ splashes: [] }),
+                    onClick: (x, y, state) => {
+                        state.splashes.push({ x, y, birth: performance.now() * 0.001 });
+                        if (state.splashes.length > 5) state.splashes.shift();
+                    },
+                    render: (ctx, w, h, t, accent, secondary, mouse, state) => {
+                        ctx.clearRect(0, 0, w, h);
+                        const step = 48;
+                        const cols = Math.ceil(w / step) + 2;
+                        const rows = Math.ceil(h / step) + 2;
+                        const nodes = [];
+
+                        for (let r = 0; r < rows; r++) {
+                            nodes[r] = [];
+                            for (let c = 0; c < cols; c++) {
+                                const bx = (c - 0.5) * step;
+                                const by = (r - 0.5) * step;
+                                let ox = Math.sin(by * 0.014 + t * 1.3) * 14 + Math.cos(bx * 0.011 - t * 0.9) * 10;
+                                let oy = Math.cos(bx * 0.014 + t * 1.1) * 14 + Math.sin(by * 0.011 + t * 0.8) * 10;
+
+                                if (mouse.x > 0) {
+                                    const dx = bx - mouse.x, dy = by - mouse.y;
+                                    const d = Math.max(15, Math.hypot(dx, dy));
+                                    if (d < 220) {
+                                        const bend = (1 - d / 220) * 24;
+                                        ox += (dx / d) * bend;
+                                        oy += (dy / d) * bend;
+                                    }
+                                }
+
+                                state.splashes.forEach((sp) => {
+                                    const age = t - sp.birth;
+                                    const dx = bx - sp.x, dy = by - sp.y;
+                                    const d = Math.max(10, Math.hypot(dx, dy));
+                                    const wave = Math.sin(d * 0.045 - age * 7) * Math.exp(-age * 0.8) * Math.exp(-d / 420) * 22;
+                                    ox += (dx / d) * wave;
+                                    oy += (dy / d) * wave;
+                                });
+
+                                nodes[r][c] = { x: bx + ox, y: by + oy };
+                            }
+                        }
+
+                        for (let r = 0; r < rows - 1; r++) {
+                            for (let c = 0; c < cols - 1; c++) {
+                                const p1 = nodes[r][c], p2 = nodes[r][c + 1];
+                                const p3 = nodes[r + 1][c + 1], p4 = nodes[r + 1][c];
+                                // Área do quadrilátero refratado determina intensidade cáustica
+                                const area = Math.abs((p1.x * p2.y - p2.x * p1.y) + (p2.x * p3.y - p3.x * p2.y) + (p3.x * p4.y - p4.x * p3.y) + (p4.x * p1.y - p1.x * p4.y)) * 0.5;
+                                const intensity = Math.max(0.04, Math.min(0.45, (step * step) / (area + 400) * 0.16));
+
+                                ctx.strokeStyle = (r + c) % 2 === 0 ? accent : secondary;
+                                ctx.globalAlpha = intensity;
+                                ctx.lineWidth = intensity * 3.5;
+                                ctx.beginPath();
+                                ctx.moveTo(p1.x, p1.y);
+                                ctx.lineTo(p2.x, p2.y);
+                                ctx.lineTo(p3.x, p3.y);
+                                ctx.stroke();
+                            }
+                        }
+                        ctx.globalAlpha = 1;
+                    },
+                },
+
+                zen_sand_garden: {
+                    id: "zen_sand_garden",
+                    name: "06 // Jardim Zen & Ondas na Areia",
+                    categoryTag: "MINIMALISMO ZEN",
+                    desc: "Sulcos contínuos desenhados pelo cursor como um ancinho japonês (Karesansui), pedras de equilíbrio e pétalas flutuando ao vento.",
+                    init: (w, h) => ({
+                        trail: [],
+                        petals: Array.from({ length: 34 }, () => ({
+                            x: Math.random() * w,
+                            y: Math.random() * h,
+                            vx: 0.4 + Math.random() * 0.6,
+                            vy: 0.2 + Math.random() * 0.4,
+                            rot: Math.random() * Math.PI * 2,
+                            vrot: (Math.random() - 0.5) * 0.04,
+                            size: 3 + Math.random() * 3.5,
+                        })),
+                        stones: [
+                            { x: w * 0.28, y: h * 0.62, r: 26 },
+                            { x: w * 0.72, y: h * 0.34, r: 34 },
+                        ],
+                    }),
+                    onClick: (x, y, state) => {
+                        state.stones.push({ x, y, r: 22 + Math.random() * 14 });
+                        if (state.stones.length > 5) state.stones.shift();
+                    },
+                    render: (ctx, w, h, t, accent, secondary, mouse, state) => {
+                        ctx.clearRect(0, 0, w, h);
+
+                        // Linhas horizontais base da areia rastelada
+                        ctx.strokeStyle = accent;
+                        ctx.lineWidth = 0.8;
+                        for (let y = 24; y < h; y += 22) {
+                            ctx.globalAlpha = 0.07;
+                            ctx.beginPath();
+                            for (let x = 0; x <= w; x += 30) {
+                                let offset = Math.sin(x * 0.008 + y * 0.02) * 3;
+                                state.stones.forEach((st) => {
+                                    const d = Math.hypot(x - st.x, y - st.y);
+                                    if (d < st.r * 3) offset += Math.exp(-d / (st.r * 1.4)) * (y < st.y ? -18 : 18);
+                                });
+                                x === 0 ? ctx.moveTo(x, y + offset) : ctx.lineTo(x, y + offset);
+                            }
+                            ctx.stroke();
+                        }
+
+                        // Ondas concêntricas ao redor das pedras
+                        state.stones.forEach((st) => {
+                            for (let ring = 1; ring <= 4; ring++) {
+                                ctx.strokeStyle = accent;
+                                ctx.globalAlpha = 0.16 - ring * 0.025;
+                                ctx.beginPath();
+                                ctx.arc(st.x, st.y, st.r + ring * 16 + Math.sin(t + ring) * 2, 0, Math.PI * 2);
+                                ctx.stroke();
+                            }
+                        });
+
+                        // Rastro do ancinho seguindo o cursor
+                        if (mouse.x > 0) {
+                            const last = state.trail[state.trail.length - 1];
+                            if (!last || Math.hypot(mouse.x - last.x, mouse.y - last.y) > 6) {
+                                state.trail.push({ x: mouse.x, y: mouse.y, life: 1 });
+                                if (state.trail.length > 70) state.trail.shift();
+                            }
+                        }
+                        for (let offset = -12; offset <= 12; offset += 6) {
+                            ctx.beginPath();
+                            state.trail.forEach((pt, idx) => {
+                                pt.life -= 0.0015;
+                                if (pt.life <= 0) return;
+                                ctx.strokeStyle = accent;
+                                ctx.globalAlpha = pt.life * 0.25;
+                                idx === 0 ? ctx.moveTo(pt.x, pt.y + offset) : ctx.lineTo(pt.x, pt.y + offset);
+                            });
+                            ctx.stroke();
+                        }
+                        state.trail = state.trail.filter((p) => p.life > 0);
+
+                        // Pétalas ao vento
+                        state.petals.forEach((p) => {
+                            p.x = (p.x + p.vx + Math.sin(t + p.rot) * 0.3 + w) % w;
+                            p.y = (p.y + p.vy + h) % h;
+                            p.rot += p.vrot;
+                            ctx.save();
+                            ctx.translate(p.x, p.y);
+                            ctx.rotate(p.rot);
+                            ctx.fillStyle = secondary;
+                            ctx.globalAlpha = 0.45;
+                            ctx.beginPath();
+                            ctx.ellipse(0, 0, p.size, p.size * 0.5, 0, 0, Math.PI * 2);
+                            ctx.fill();
+                            ctx.restore();
+                        });
+                        ctx.globalAlpha = 1;
+                    },
+                },
+
+                kuramoto_fireflies: {
+                    id: "kuramoto_fireflies",
+                    name: "07 // Vaga-lumes & Névoa Noturna",
+                    categoryTag: "BIOLOGIA & RITMO",
+                    desc: "Enxame orgânico com osciladores biológicos acoplados (modelo de Kuramoto) que sincronizam seu piscar e orbitam o cursor.",
+                    init: (w, h) => ({
+                        flies: Array.from({ length: 75 }, () => ({
+                            x: Math.random() * w,
+                            y: Math.random() * h,
+                            vx: (Math.random() - 0.5) * 0.8,
+                            vy: (Math.random() - 0.5) * 0.8,
+                            phase: Math.random() * Math.PI * 2,
+                            freq: 0.035 + Math.random() * 0.02,
+                        })),
+                    }),
+                    onClick: (_x, _y, state) => {
+                        // Sincroniza todas as fases com um flash coletivo
+                        state.flies.forEach((f) => { f.phase = Math.PI * 0.5; });
+                    },
+                    render: (ctx, w, h, _t, accent, secondary, mouse, state) => {
+                        ctx.clearRect(0, 0, w, h);
+                        const flies = state.flies;
+
+                        flies.forEach((f, i) => {
+                            // Acoplamento de fase de Kuramoto com vizinhos próximos
+                            let phasePull = 0;
+                            flies.forEach((o, j) => {
+                                if (i === j) return;
+                                const d = Math.hypot(f.x - o.x, f.y - o.y);
+                                if (d < 140) phasePull += Math.sin(o.phase - f.phase) * 0.003;
+                            });
+                            f.phase += f.freq + phasePull;
+
+                            f.vx += (Math.random() - 0.5) * 0.08;
+                            f.vy += (Math.random() - 0.5) * 0.08;
+                            if (mouse.x > 0) {
+                                const dx = mouse.x - f.x, dy = mouse.y - f.y;
+                                const d = Math.hypot(dx, dy);
+                                if (d < 240 && d > 30) {
+                                    f.vx += (dx / d) * 0.035;
+                                    f.vy += (dy / d) * 0.035;
+                                }
+                            }
+                            f.vx *= 0.96; f.vy *= 0.96;
+                            f.x = (f.x + f.vx + w) % w;
+                            f.y = (f.y + f.vy + h) % h;
+
+                            const lum = Math.pow(Math.max(0, Math.sin(f.phase)), 3);
+                            if (lum > 0.05) {
+                                const color = i % 4 === 0 ? secondary : accent;
+                                const grad = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, 24 * lum + 4);
+                                grad.addColorStop(0, color);
+                                grad.addColorStop(1, "transparent");
+                                ctx.globalAlpha = lum * 0.7;
+                                ctx.fillStyle = grad;
+                                ctx.beginPath();
+                                ctx.arc(f.x, f.y, 24 * lum + 4, 0, Math.PI * 2);
+                                ctx.fill();
+
+                                ctx.globalAlpha = lum;
+                                ctx.fillStyle = "#ffffff";
+                                ctx.beginPath();
+                                ctx.arc(f.x, f.y, 1.8, 0, Math.PI * 2);
+                                ctx.fill();
+                            }
+                        });
+                        ctx.globalAlpha = 1;
+                    },
+                },
+
+                aurora_borealis_curtains: {
+                    id: "aurora_borealis_curtains",
+                    name: "08 // Aurora Boreal & Vento Solar",
+                    categoryTag: "ATMOSFERA",
+                    desc: "Cortinas magnéticas ondulantes no céu polar que se curvam conforme o movimento do mouse e intensificam tempestades solares ao clique.",
+                    init: () => ({ solarStorm: 0 }),
+                    onClick: (_x, _y, state) => {
+                        state.solarStorm = 1;
+                    },
+                    render: (ctx, w, h, t, accent, secondary, mouse, state) => {
+                        ctx.clearRect(0, 0, w, h);
+                        state.solarStorm *= 0.95;
+
+                        const ribbons = 4;
+                        for (let r = 0; r < ribbons; r++) {
+                            const baseY = h * (0.28 + r * 0.14);
+                            const ribbonH = h * (0.24 + state.solarStorm * 0.14);
+                            const colWidth = 14;
+
+                            for (let x = 0; x < w; x += colWidth) {
+                                const mouseWarp = mouse.x > 0
+                                    ? Math.exp(-Math.pow((x - mouse.x) / 220, 2)) * ((mouse.y - h * 0.5) * 0.28)
+                                    : 0;
+                                const wave =
+                                    Math.sin(x * 0.005 + t * (0.6 + r * 0.15) + r) * 42 +
+                                    Math.cos(x * 0.012 - t * 0.4) * 22 +
+                                    mouseWarp;
+                                const topY = baseY + wave - ribbonH * 0.5;
+                                const botY = baseY + wave + ribbonH * 0.5;
+
+                                const grad = ctx.createLinearGradient(x, topY, x, botY);
+                                grad.addColorStop(0, "transparent");
+                                grad.addColorStop(0.55, r % 2 === 0 ? accent : secondary);
+                                grad.addColorStop(1, "transparent");
+
+                                const shimmer = 0.08 + Math.max(0, Math.sin(x * 0.02 + t * 2 + r)) * (0.14 + state.solarStorm * 0.22);
+                                ctx.globalAlpha = shimmer;
+                                ctx.fillStyle = grad;
+                                ctx.fillRect(x, topY, colWidth + 1, botY - topY);
+                            }
+                        }
+                        ctx.globalAlpha = 1;
+                    },
+                },
+
+                sumie_ink_diffusion: {
+                    id: "sumie_ink_diffusion",
+                    name: "09 // Tinta Sumi-ê & Difusão Fluida",
+                    categoryTag: "ARTE & FOCO",
+                    desc: "Gotas de nanquim orgânico que florescem e se dissipam suavemente no papel a cada movimento e clique — zero fadiga visual.",
+                    init: (w, h) => ({
+                        drops: Array.from({ length: 6 }, () => ({
+                            x: Math.random() * w,
+                            y: Math.random() * h,
+                            r: 20 + Math.random() * 40,
+                            maxR: 160 + Math.random() * 120,
+                            alpha: 0.14,
+                            seed: Math.random() * 10,
+                        })),
+                        lastSpawn: 0,
+                    }),
+                    onClick: (x, y, state) => {
+                        state.drops.push({ x, y, r: 12, maxR: 260, alpha: 0.24, seed: Math.random() * 10 });
+                    },
+                    render: (ctx, _w, _h, t, accent, secondary, mouse, state) => {
+                        ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+
+                        if (mouse.x > 0 && t - state.lastSpawn > 0.14) {
+                            state.drops.push({
+                                x: mouse.x + (Math.random() - 0.5) * 18,
+                                y: mouse.y + (Math.random() - 0.5) * 18,
+                                r: 8,
+                                maxR: 130 + Math.random() * 70,
+                                alpha: 0.13,
+                                seed: Math.random() * 10,
+                            });
+                            state.lastSpawn = t;
+                        }
+
+                        state.drops = state.drops.filter((d) => {
+                            d.r += (d.maxR - d.r) * 0.018;
+                            d.alpha *= 0.991;
+                            if (d.alpha < 0.005) return false;
+
+                            ctx.save();
+                            ctx.translate(d.x, d.y);
+                            ctx.beginPath();
+                            const lobes = 18;
+                            for (let i = 0; i <= lobes; i++) {
+                                const ang = (i / lobes) * Math.PI * 2;
+                                const organic = 1 + Math.sin(ang * 3 + d.seed) * 0.14 + Math.cos(ang * 5 - d.seed) * 0.09;
+                                const px = Math.cos(ang) * d.r * organic;
+                                const py = Math.sin(ang) * d.r * organic;
+                                i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+                            }
+                            ctx.closePath();
+
+                            const grad = ctx.createRadialGradient(0, 0, d.r * 0.1, 0, 0, d.r * 1.15);
+                            grad.addColorStop(0, accent);
+                            grad.addColorStop(0.65, secondary);
+                            grad.addColorStop(1, "transparent");
+                            ctx.globalAlpha = d.alpha;
+                            ctx.fillStyle = grad;
+                            ctx.fill();
+                            ctx.restore();
+                            return true;
+                        });
+                        ctx.globalAlpha = 1;
+                    },
+                },
+
+                lorenz_attractor_3d: {
+                    id: "lorenz_attractor_3d",
+                    name: "10 // Atrator Estranho de Lorenz 3D",
+                    categoryTag: "TEORIA DO CAOS",
+                    desc: "Sistema dinâmico caótico em 3D com rotação controlada pelo cursor e injeção de entropia ao clicar.",
+                    init: () => ({
+                        particles: Array.from({ length: 260 }, (_, i) => ({
+                            x: 0.1 + i * 0.015,
+                            y: 0.1,
+                            z: 0.1,
+                            hueMix: i / 260,
+                        })),
+                        angleY: 0.4,
+                        angleX: 0.2,
+                        rhoBoost: 0,
+                    }),
+                    onClick: (_x, _y, state) => {
+                        state.rhoBoost = 14;
+                    },
+                    render: (ctx, w, h, _t, accent, secondary, mouse, state, bgBase) => {
+                        ctx.fillStyle = bgBase;
+                        ctx.globalAlpha = 0.08;
+                        ctx.fillRect(0, 0, w, h);
+
+                        state.rhoBoost *= 0.94;
+                        const sigma = 10, rho = 28 + state.rhoBoost, beta = 8 / 3, dt = 0.0055;
+                        const targetY = ((mouse.x / w) - 0.5) * Math.PI * 2;
+                        const targetX = ((mouse.y / h) - 0.5) * Math.PI;
+                        state.angleY += (targetY - state.angleY) * 0.04 + 0.004;
+                        state.angleX += (targetX - state.angleX) * 0.04;
+
+                        const cosY = Math.cos(state.angleY), sinY = Math.sin(state.angleY);
+                        const cosX = Math.cos(state.angleX), sinX = Math.sin(state.angleX);
+                        const scale = Math.min(w, h) / 46;
+
+                        state.particles.forEach((p, idx) => {
+                            const dx = sigma * (p.y - p.x) * dt;
+                            const dy = (p.x * (rho - p.z) - p.y) * dt;
+                            const dz = (p.x * p.y - beta * p.z) * dt;
+                            p.x += dx; p.y += dy; p.z += dz;
+
+                            const cz = p.z - 25;
+                            const rx = p.x * cosY - cz * sinY;
+                            const rz = cz * cosY + p.x * sinY;
+                            const ry = p.y * cosX - rz * sinX;
+
+                            const sx = w / 2 + rx * scale;
+                            const sy = h / 2 + ry * scale;
+
+                            ctx.fillStyle = idx % 3 === 0 ? secondary : accent;
+                            ctx.globalAlpha = 0.45 + p.hueMix * 0.45;
+                            ctx.fillRect(sx, sy, 1.9, 1.9);
+                        });
+                        ctx.globalAlpha = 1;
+                    },
+                },
+            },
+
+            bootAnimations: {
+                quantum_matrix_decryption: {
+                    id: "quantum_matrix_decryption",
+                    name: "01 // Decriptação Quântica de Matriz",
+                    desc: "Hashes SHA-256 criptográficos colapsam caractere por caractere revelando a assinatura OROS.",
+                },
+                topographic_terrain_rise: {
+                    id: "topographic_terrain_rise",
+                    name: "02 // Topografia Cartográfica (Elevação)",
+                    desc: "Malha wireframe e curvas de nível de montanha emergem do plano zero com telemetria altimétrica.",
+                },
+                gravitational_singularity: {
+                    id: "gravitational_singularity",
+                    name: "03 // Colapso de Singularidade Gravitacional",
+                    desc: "220 partículas em disco de acreção implodem para o centro e detonam uma onda de choque.",
+                },
+                dyson_sphere_assembly: {
+                    id: "dyson_sphere_assembly",
+                    name: "04 // Montagem de Esfera de Dyson 3D",
+                    desc: "Anéis geodésicos tridimensionais desalinhados convergem até travarem em órbita síncrona.",
+                },
+                tesseract_4d_unfold: {
+                    id: "tesseract_4d_unfold",
+                    name: "05 // Ruptura Dimensional Tesseract 4D",
+                    desc: "Projeção matemática de um hipercubo 4D (rotacionando nos planos XW e ZW) se desdobrando na tela.",
+                },
+                lidar_pointcloud_scan: {
+                    id: "lidar_pointcloud_scan",
+                    name: "06 // Reconstrução Topográfica LIDAR",
+                    desc: "Varredura laser de nuvem de pontos 3D reconstruindo o relevo holográfico da assinatura OROS.",
+                },
+                kernel_live_compile: {
+                    id: "kernel_live_compile",
+                    name: "07 // Compilação de Kernel Arch/OROS",
+                    desc: "Árvore sintática abstrata (AST) e módulos do sistema compilando ao vivo no terminal.",
+                },
+                nuclear_chain_fission: {
+                    id: "nuclear_chain_fission",
+                    name: "08 // Fissão Nuclear em Cadeia",
+                    desc: "Nêutrons acelerados colidem com núcleos críticos gerando reação exponencial de energia.",
+                },
+                sar_radar_sweep: {
+                    id: "sar_radar_sweep",
+                    name: "09 // Varredura de Radar Sintético (SAR)",
+                    desc: "Feixe polar de alta precisão mapeia alvos ocultos e trava coordenadas telemétricas.",
+                },
+                neural_backprop_sync: {
+                    id: "neural_backprop_sync",
+                    name: "10 // Sincronização Sináptica Neural",
+                    desc: "Rede neural profunda executando forward-pass luminoso entre camadas sinápticas.",
+                },
+            },
+        };
+
+        const THEMES = OROS_UI_LIBRARY.themes;
+        const FONT_PACKS = OROS_UI_LIBRARY.fontPacks;
+        const BACKGROUNDS = OROS_UI_LIBRARY.animatedBackgrounds;
+        const BOOTS = OROS_UI_LIBRARY.bootAnimations;
+
+        /* =====================================================================
+           ESTADO GLOBAL & CONTROLES
+           ===================================================================== */
+        const state = {
+            category: "backgrounds",
+            themeId: "quantum_cyan",
+            bgId: "synaptic_constellation_3d",
+            fontPackId: "arch_precision",
+            bootId: "quantum_matrix_decryption",
+            pureCanvas: false,
+        };
+
+        let bgInternalState = null;
+        let activeBootLoops = [];
+
+        function stopAllBootLoops() {
+            activeBootLoops.forEach((cleanup) => cleanup());
+            activeBootLoops = [];
+        }
+
+        function applyPreset({ themeId, fontPackId }) {
+            if (themeId && THEMES[themeId]) {
+                state.themeId = themeId;
+                const t = THEMES[themeId];
+                Object.entries(t.tokens).forEach(([k, v]) => document.documentElement.style.setProperty(k, v));
+                document.documentElement.dataset.orosMode = t.mode;
+
+                const canvas = document.getElementById("bg-canvas");
+                if (canvas) canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+            }
+
+            if (fontPackId && FONT_PACKS[fontPackId]) {
+                state.fontPackId = fontPackId;
+                const fp = FONT_PACKS[fontPackId];
+                const link = document.getElementById("oros-dynamic-fonts");
+                if (link) link.href = fp.url;
+
+                document.documentElement.style.setProperty("--font-boot", fp.roles.bootAndTerminal);
+                document.documentElement.style.setProperty("--font-ui", fp.roles.uiAndNavigation);
+                document.documentElement.style.setProperty("--font-heading", fp.roles.markdownHeadings);
+                document.documentElement.style.setProperty("--font-body", fp.roles.markdownBody);
+                document.documentElement.style.setProperty("--font-code", fp.roles.codeBlocks);
+                document.documentElement.style.setProperty("--font-hud", fp.roles.hudMetrics);
+                updateFontInspector(fp);
+            }
+
+            updateSummary();
+            renderCatalog();
+        }
+
+        function setBackground(bgId) {
+            if (!BACKGROUNDS[bgId]) return;
+            state.bgId = bgId;
+            const canvas = document.getElementById("bg-canvas");
+            canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+            bgInternalState = BACKGROUNDS[bgId].init(canvas.width, canvas.height);
+            updateSummary();
+            renderCatalog();
+        }
+
+        function setBoot(bootId) {
+            if (!BOOTS[bootId]) return;
+            state.bootId = bootId;
+            const b = BOOTS[bootId];
+            document.getElementById("active-boot-title").textContent = b.name;
+            document.getElementById("active-boot-desc").textContent = b.desc;
+            document.getElementById("fs-boot-label").textContent = `${b.name} // FULLSCREEN`;
+            updateSummary();
+            renderCatalog();
+            replayBoot();
+        }
+
+        function switchCatalogTab(cat) {
+            state.category = cat;
+            document.querySelectorAll(".cat-tab").forEach((btn) => {
+                const active = btn.dataset.cat === cat;
+                btn.style.background = active ? "var(--accent-primary)" : "transparent";
+                btn.style.color = active ? "var(--bg-base)" : "var(--text-secondary)";
+            });
+
+            const hints = {
+                backgrounds: "💡 Mova o mouse e clique no fundo para interagir (use 'Admirar Fundo' para tela limpa).",
+                boots: "🎬 Clique em qualquer boot para assistir no palco ou abra em 'Tela Cheia (Boot)'.",
+                themes: "🎨 Tokens semânticos aplicados ao vivo em toda a arquitetura.",
+                fonts: "🔤 Papéis tipográficos separados para Boot, UI, Leitura e Código.",
+            };
+            document.getElementById("catalog-hint-text").textContent = hints[cat];
+            renderCatalog();
+        }
+
+        function renderCatalog() {
+            const list = document.getElementById("catalog-list");
+            list.innerHTML = "";
+
+            const map = {
+                backgrounds: { items: Object.values(BACKGROUNDS), activeId: state.bgId, select: setBackground },
+                boots: { items: Object.values(BOOTS), activeId: state.bootId, select: setBoot, tag: "CINEMATIC" },
+                themes: { items: Object.values(THEMES), activeId: state.themeId, select: (id) => applyPreset({ themeId: id }) },
+                fonts: { items: Object.values(FONT_PACKS), activeId: state.fontPackId, select: (id) => applyPreset({ fontPackId: id }), tag: "UX PACK" },
+            }[state.category];
+
+            const activeIndex = map.items.findIndex((item) => item.id === map.activeId);
+            document.getElementById("catalog-counter").textContent = `${String(activeIndex + 1).padStart(2, "0")} / 10`;
+
+            map.items.forEach((item) => {
+                const isSelected = item.id === map.activeId;
+                const btn = document.createElement("button");
+                btn.className = `w-full text-left p-3 rounded-xl oros-card flex items-center justify-between gap-3 cursor-pointer ${isSelected ? "oros-card-active" : ""}`;
+
+                let rightBadge = "";
+                if (state.category === "themes") {
+                    rightBadge = `
+                        <div class="flex items-center gap-1 shrink-0">
+                            <span class="w-4 h-4 rounded-full border border-white/25" style="background:${item.tokens["--bg-base"]}"></span>
+                            <span class="w-4 h-4 rounded-full border border-white/25" style="background:${item.tokens["--accent-primary"]}"></span>
+                            <span class="w-4 h-4 rounded-full border border-white/25" style="background:${item.tokens["--accent-secondary"]}"></span>
+                        </div>`;
+                } else {
+                    const label = item.categoryTag || map.tag;
+                    rightBadge = `<span class="role-hud text-[9px] px-2 py-0.5 rounded shrink-0" style="background: var(--bg-base); color: var(--accent-primary); border: 1px solid var(--border-subtle);">${label}</span>`;
+                }
+
+                btn.innerHTML = `
+                    <div class="min-w-0">
+                        <div class="font-bold text-xs truncate">${item.name}</div>
+                        <p class="text-[11px] line-clamp-1 mt-0.5" style="color: var(--text-secondary);">${item.desc || item.rationale}</p>
+                    </div>
+                    ${rightBadge}
+                `;
+                btn.onclick = () => map.select(item.id);
+                list.appendChild(btn);
+            });
+        }
+
+        function updateFontInspector(fp) {
+            document.getElementById("active-font-title").textContent = fp.name;
+            document.getElementById("active-font-rationale").textContent = fp.rationale;
+            const roles = [
+                { k: "bootAndTerminal", label: "Boot & Terminal" },
+                { k: "uiAndNavigation", label: "UI & Navegação" },
+                { k: "markdownHeadings", label: "Títulos Markdown" },
+                { k: "markdownBody", label: "Corpo de Leitura" },
+                { k: "codeBlocks", label: "Blocos de Código" },
+                { k: "hudMetrics", label: "Telemetria HUD" },
+            ];
+            document.getElementById("font-roles-grid").innerHTML = roles.map((r) => {
+                const fam = fp.roles[r.k];
+                const clean = fam.split(",")[0].replace(/['"]/g, "");
+                return `
+                    <div class="p-2 rounded-lg oros-card">
+                        <div class="text-[9px] uppercase tracking-wider" style="color: var(--text-muted);">${r.label}</div>
+                        <div class="font-bold truncate mt-0.5" style="font-family:${fam}; color: var(--accent-primary);">${clean}</div>
+                    </div>
+                `;
+            }).join("");
+        }
+
+        /* =====================================================================
+           MOTOR DE RENDERIZAÇÃO DAS 10 ANIMAÇÕES DE BOOT CINEMATOGRÁFICAS
+           ===================================================================== */
+        function replayBoot() {
+            stopAllBootLoops();
+            const targets = [document.getElementById("boot-stage")];
+            if (!document.getElementById("fullscreen-boot-overlay").classList.contains("hidden")) {
+                targets.push(document.getElementById("fullscreen-boot-stage"));
+            }
+            targets.forEach((stage) => mountBootCanvas(stage, state.bootId));
+        }
+
+        function openFullscreenBoot() {
+            document.getElementById("fullscreen-boot-overlay").classList.remove("hidden");
+            replayBoot();
+        }
+
+        function closeFullscreenBoot() {
+            document.getElementById("fullscreen-boot-overlay").classList.add("hidden");
+            replayBoot();
+        }
+
+        function mountBootCanvas(stage, bootId) {
+            stage.innerHTML = "";
+            const canvas = document.createElement("canvas");
+            canvas.className = "w-full h-full block";
+            stage.appendChild(canvas);
+
+            const rect = stage.getBoundingClientRect();
+            canvas.width = Math.max(300, rect.width);
+            canvas.height = Math.max(200, rect.height);
+            const ctx = canvas.getContext("2d");
+
+            let rafId = null;
+            const startTime = performance.now();
+            let alive = true;
+
+            activeBootLoops.push(() => {
+                alive = false;
+                if (rafId) cancelAnimationFrame(rafId);
+            });
+
+            const bootData = initBootData(bootId, canvas.width, canvas.height);
+
+            function tick(now) {
+                if (!alive) return;
+                const elapsed = (now - startTime) * 0.001;
+                const styles = getComputedStyle(document.documentElement);
+                const accent = styles.getPropertyValue("--accent-primary").trim() || "#00f0ff";
+                const secondary = styles.getPropertyValue("--accent-secondary").trim() || "#7000ff";
+                const textPri = styles.getPropertyValue("--text-primary").trim() || "#ffffff";
+                const bootFont = styles.getPropertyValue("--font-boot").trim() || "monospace";
+
+                renderBootFrame(ctx, canvas.width, canvas.height, elapsed, bootId, bootData, {
+                    accent, secondary, textPri, bootFont,
+                });
+
+                rafId = requestAnimationFrame(tick);
+            }
+            rafId = requestAnimationFrame(tick);
+        }
+
+        function initBootData(bootId, w, h) {
+            if (bootId === "quantum_matrix_decryption") {
+                const cols = Math.floor(w / 18);
+                return { drops: Array.from({ length: cols }, () => Math.random() * -20) };
+            }
+            if (bootId === "gravitational_singularity") {
+                return {
+                    particles: Array.from({ length: 220 }, () => ({
+                        angle: Math.random() * Math.PI * 2,
+                        dist: 80 + Math.random() * Math.max(w, h) * 0.48,
+                        size: 1 + Math.random() * 2,
+                    })),
+                };
+            }
+            if (bootId === "nuclear_chain_fission") {
+                return {
+                    atoms: Array.from({ length: 42 }, () => ({
+                        x: w * 0.15 + Math.random() * w * 0.7,
+                        y: h * 0.15 + Math.random() * h * 0.7,
+                        splitTime: null,
+                    })),
+                    neutrons: [{ x: 20, y: h / 2, vx: 5.5, vy: 0 }],
+                };
+            }
+            if (bootId === "neural_backprop_sync") {
+                const layers = [4, 7, 7, 5, 2];
+                const nodes = [];
+                layers.forEach((count, lIdx) => {
+                    const lx = (w * 0.16) + (lIdx / (layers.length - 1)) * (w * 0.68);
+                    for (let i = 0; i < count; i++) {
+                        const ly = (h * 0.2) + ((i + 0.5) / count) * (h * 0.6);
+                        nodes.push({ l: lIdx, x: lx, y: ly });
+                    }
+                });
+                return { nodes, layersCount: layers.length };
+            }
+            return {};
+        }
+
+        function renderBootFrame(ctx, w, h, t, bootId, data, theme) {
+            const { accent, secondary, textPri, bootFont } = theme;
+            const cx = w / 2, cy = h / 2;
+
+            // 01 // DECRIPTAÇÃO QUÂNTICA DE MATRIZ
+            if (bootId === "quantum_matrix_decryption") {
+                ctx.fillStyle = "rgba(0, 0, 0, 0.18)";
+                ctx.fillRect(0, 0, w, h);
+                ctx.font = `12px ${bootFont}`;
+                const hex = "0123456789ABCDEFΣΩλ";
+                data.drops.forEach((y, i) => {
+                    ctx.fillStyle = i % 5 === 0 ? secondary : accent;
+                    ctx.globalAlpha = 0.35;
+                    ctx.fillText(hex[Math.floor(Math.random() * hex.length)], i * 18, y * 16);
+                    if (y * 16 > h && Math.random() > 0.96) data.drops[i] = 0;
+                    data.drops[i] += 0.55;
+                });
+
+                const target = "OROS // CORE ONLINE";
+                const progress = Math.min(target.length, t * 11);
+                const resolved = target.split("").map((ch, idx) => {
+                    if (ch === " ") return " ";
+                    return idx < progress ? ch : hex[Math.floor(Math.random() * hex.length)];
+                }).join("");
+
+                ctx.globalAlpha = 1;
+                ctx.fillStyle = "rgba(0,0,0,0.65)";
+                ctx.fillRect(cx - 210, cy - 32, 420, 64);
+                ctx.strokeStyle = accent;
+                ctx.lineWidth = 1.2;
+                ctx.strokeRect(cx - 210, cy - 32, 420, 64);
+
+                ctx.fillStyle = accent;
+                ctx.font = `bold 22px ${bootFont}`;
+                ctx.textAlign = "center";
+                ctx.fillText(resolved, cx, cy + 7);
+                ctx.textAlign = "left";
+            }
+
+            // 02 // TOPOGRAFIA CARTOGRÁFICA (ELEVAÇÃO DE TERRENO)
+            else if (bootId === "topographic_terrain_rise") {
+                ctx.clearRect(0, 0, w, h);
+                const rise = Math.min(1, t / 1.5);
+                const easeRise = 1 - Math.pow(1 - rise, 3);
+                const rows = 15, cols = 28;
+
+                for (let r = 0; r < rows; r++) {
+                    ctx.beginPath();
+                    const depth = r / (rows - 1);
+                    ctx.strokeStyle = r % 3 === 0 ? accent : secondary;
+                    ctx.globalAlpha = 0.25 + depth * 0.65;
+                    ctx.lineWidth = r % 3 === 0 ? 1.5 : 0.9;
+
+                    for (let c = 0; c < cols; c++) {
+                        const nx = (c / (cols - 1)) * 2 - 1;
+                        const ny = depth * 2 - 1;
+                        const distPeak = Math.hypot(nx * 1.1, ny * 1.2);
+                        const mountain =
+                            Math.exp(-distPeak * distPeak * 2.4) * 78 +
+                            Math.sin(nx * 4.5 + t * 1.2) * Math.cos(ny * 4) * 14;
+                        const elev = mountain * easeRise;
+
+                        const px = cx + nx * (w * 0.42) * (0.72 + depth * 0.28);
+                        const py = h * 0.34 + depth * (h * 0.46) - elev;
+                        c === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+                    }
+                    ctx.stroke();
+                }
+
+                ctx.globalAlpha = 1;
+                ctx.fillStyle = accent;
+                ctx.font = `bold 12px ${bootFont}`;
+                ctx.textAlign = "center";
+                ctx.fillText(`ELEVATION MESH: ${Math.round(easeRise * 4842)}m // OROS TERRAIN LOCKED`, cx, h - 18);
+                ctx.textAlign = "left";
+            }
+
+            // 03 // COLAPSO DE SINGULARIDADE GRAVITACIONAL
+            else if (bootId === "gravitational_singularity") {
+                ctx.clearRect(0, 0, w, h);
+                const collapsePhase = Math.min(1, t / 1.4);
+                const exploded = t > 1.45;
+
+                data.particles.forEach((p, idx) => {
+                    p.angle += 0.04 + collapsePhase * 0.09;
+                    const currDist = exploded
+                        ? Math.min(Math.max(w, h) * 0.6, (t - 1.45) * 420 * (0.4 + (idx % 10) * 0.08))
+                        : p.dist * (1 - collapsePhase * 0.94);
+                    const px = cx + Math.cos(p.angle) * currDist;
+                    const py = cy + Math.sin(p.angle) * currDist * (exploded ? 1 : 0.55);
+
+                    ctx.fillStyle = idx % 3 === 0 ? secondary : accent;
+                    ctx.globalAlpha = exploded ? Math.max(0.15, 1 - (t - 1.45) * 0.5) : 0.85;
+                    ctx.beginPath();
+                    ctx.arc(px, py, p.size, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+
+                if (exploded) {
+                    const waveR = (t - 1.45) * 380;
+                    ctx.strokeStyle = accent;
+                    ctx.globalAlpha = Math.max(0, 1 - (t - 1.45) * 0.8);
+                    ctx.lineWidth = 2.5;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, waveR, 0, Math.PI * 2);
+                    ctx.stroke();
+
+                    ctx.globalAlpha = Math.min(1, (t - 1.45) * 2);
+                    ctx.fillStyle = textPri;
+                    ctx.font = `bold 20px ${bootFont}`;
+                    ctx.textAlign = "center";
+                    ctx.fillText("OROS SINGULARITY IGNITED", cx, cy + 6);
+                    ctx.textAlign = "left";
+                }
+                ctx.globalAlpha = 1;
+            }
+
+            // 04 // MONTAGEM DE ESFERA DE DYSON 3D
+            else if (bootId === "dyson_sphere_assembly") {
+                ctx.clearRect(0, 0, w, h);
+                const lock = Math.max(0, 1 - t / 1.6);
+                const fov = 420;
+                for (let r = 0; r < 6; r++) {
+                    const rad = 38 + r * 18;
+                    const tilt = lock * (r % 2 === 0 ? 1.4 : -1.4) + Math.sin(t + r) * 0.08;
+                    ctx.strokeStyle = r % 2 === 0 ? accent : secondary;
+                    ctx.lineWidth = 1.6;
+                    ctx.globalAlpha = 0.75;
+                    ctx.beginPath();
+                    for (let a = 0; a <= 64; a++) {
+                        const th = (a / 64) * Math.PI * 2 + t * (r % 2 === 0 ? 1.5 : -1.5);
+                        const x = Math.cos(th) * rad;
+                        const y = Math.sin(th) * rad * Math.cos(tilt);
+                        const z = Math.sin(th) * rad * Math.sin(tilt);
+                        const sc = fov / (fov + z + 200);
+                        const sx = cx + x * sc, sy = cy + y * sc;
+                        a === 0 ? ctx.moveTo(sx, sy) : ctx.lineTo(sx, sy);
+                    }
+                    ctx.stroke();
+                }
+                ctx.globalAlpha = 1;
+                ctx.fillStyle = accent;
+                ctx.font = `bold 13px ${bootFont}`;
+                ctx.textAlign = "center";
+                ctx.fillText(lock < 0.05 ? "DYSON SHELL LOCKED // OROS ONLINE" : `ALIGNING RINGS... ${Math.round((1 - lock) * 100)}%`, cx, h - 22);
+                ctx.textAlign = "left";
+            }
+
+            // 05 // RUPTURA DIMENSIONAL TESSERACT 4D
+            else if (bootId === "tesseract_4d_unfold") {
+                ctx.clearRect(0, 0, w, h);
+                const vertices4D = [];
+                for (let i = 0; i < 16; i++) {
+                    vertices4D.push([
+                        (i & 1) ? 1 : -1,
+                        (i & 2) ? 1 : -1,
+                        (i & 4) ? 1 : -1,
+                        (i & 8) ? 1 : -1,
+                    ]);
+                }
+
+                const ang = t * 1.1;
+                const cosA = Math.cos(ang), sinA = Math.sin(ang);
+                const scale = Math.min(w, h) * 0.24;
+
+                const proj2D = vertices4D.map(([x, y, z, w4]) => {
+                    const x1 = x * cosA - w4 * sinA;
+                    const w1 = w4 * cosA + x * sinA;
+                    const z1 = z * cosA - y * sinA;
+                    const y1 = y * cosA + z * sinA;
+
+                    const d4 = 2.6 / (2.6 - w1);
+                    const x3 = x1 * d4, y3 = y1 * d4, z3 = z1 * d4;
+                    const d3 = 3.2 / (3.2 - z3);
+                    return [cx + x3 * d3 * scale, cy + y3 * d3 * scale];
+                });
+
+                for (let i = 0; i < 16; i++) {
+                    for (let j = i + 1; j < 16; j++) {
+                        const diff = i ^ j;
+                        if (diff === 1 || diff === 2 || diff === 4 || diff === 8) {
+                            ctx.strokeStyle = diff === 8 ? secondary : accent;
+                            ctx.globalAlpha = diff === 8 ? 0.85 : 0.55;
+                            ctx.lineWidth = 1.4;
+                            ctx.beginPath();
+                            ctx.moveTo(proj2D[i][0], proj2D[i][1]);
+                            ctx.lineTo(proj2D[j][0], proj2D[j][1]);
+                            ctx.stroke();
+                        }
+                    }
+                }
+                proj2D.forEach(([px, py]) => {
+                    ctx.fillStyle = textPri;
+                    ctx.globalAlpha = 0.9;
+                    ctx.beginPath();
+                    ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+                ctx.globalAlpha = 1;
+                ctx.fillStyle = accent;
+                ctx.font = `bold 12px ${bootFont}`;
+                ctx.textAlign = "center";
+                ctx.fillText("HYPERCUBE 4D PROJECTION // OROS KERNEL", cx, h - 18);
+                ctx.textAlign = "left";
+            }
+
+            // 06 // RECONSTRUÇÃO TOPOGRÁFICA LIDAR
+            else if (bootId === "lidar_pointcloud_scan") {
+                ctx.clearRect(0, 0, w, h);
+                const scanX = ((t * 260) % (w + 80)) - 40;
+                const rows = 16, cols = 34;
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < cols; c++) {
+                        const px = (w * 0.1) + (c / (cols - 1)) * (w * 0.8);
+                        const baseY = (h * 0.24) + (r / (rows - 1)) * (h * 0.56);
+                        const distCenter = Math.hypot((px - cx) / 90, (baseY - cy) / 45);
+                        const elevation = Math.exp(-distCenter * distCenter) * 38 * Math.sin(c * 0.5 + r);
+                        const py = baseY - elevation;
+
+                        const scanned = px <= scanX;
+                        ctx.fillStyle = scanned ? accent : secondary;
+                        ctx.globalAlpha = scanned ? 0.85 : 0.18;
+                        ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
+                    }
+                }
+                ctx.strokeStyle = accent;
+                ctx.globalAlpha = 0.9;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(scanX, 15);
+                ctx.lineTo(scanX, h - 15);
+                ctx.stroke();
+                ctx.globalAlpha = 1;
+            }
+
+            // 07 // COMPILAÇÃO DE KERNEL ARCH/OROS
+            else if (bootId === "kernel_live_compile") {
+                ctx.clearRect(0, 0, w, h);
+                const logs = [
+                    "rustc --target x86_64-unknown-linux-gnu -O oros_core.rs",
+                    "  -> Resolving AST nodes: [ObsidianVault, HyprlandIPC, McpBus]",
+                    "  -> Linking CUDA/WebGPU tensor shaders... OK (1.8ms)",
+                    "  -> Mounting /dev/shm/oros_synapse ring-buffer... OK",
+                    "  -> Verifying Guardian Safety Gate Level-0..2... OK",
+                    ":: BUILD SUCCEEDED — OROS DAEMON ACTIVE (PID 2048)",
+                ];
+                ctx.font = `12px ${bootFont}`;
+                logs.forEach((line, idx) => {
+                    if (t > idx * 0.28) {
+                        ctx.fillStyle = idx === logs.length - 1 ? accent : textPri;
+                        ctx.globalAlpha = idx === logs.length - 1 ? 1 : 0.78;
+                        ctx.fillText(line, 24, 38 + idx * 24);
+                    }
+                });
+                const pct = Math.min(1, t / 1.7);
+                ctx.strokeStyle = accent;
+                ctx.strokeRect(24, h - 38, w - 48, 12);
+                ctx.fillStyle = accent;
+                ctx.fillRect(24, h - 38, (w - 48) * pct, 12);
+                ctx.globalAlpha = 1;
+            }
+
+            // 08 // FISSÃO NUCLEAR EM CADEIA
+            else if (bootId === "nuclear_chain_fission") {
+                ctx.clearRect(0, 0, w, h);
+                data.neutrons = data.neutrons.filter((n) => {
+                    n.x += n.vx; n.y += n.vy;
+                    if (n.x < 0 || n.x > w || n.y < 0 || n.y > h) return false;
+                    ctx.fillStyle = accent;
+                    ctx.beginPath();
+                    ctx.arc(n.x, n.y, 2.5, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    data.atoms.forEach((a) => {
+                        if (!a.splitTime && Math.hypot(n.x - a.x, n.y - a.y) < 16) {
+                            a.splitTime = t;
+                            for (let k = 0; k < 2; k++) {
+                                const ang = (Math.random() - 0.5) * Math.PI * 1.6;
+                                data.neutrons.push({ x: a.x, y: a.y, vx: Math.cos(ang) * 5, vy: Math.sin(ang) * 5 });
+                            }
+                        }
+                    });
+                    return true;
+                });
+
+                data.atoms.forEach((a) => {
+                    if (a.splitTime) {
+                        const age = t - a.splitTime;
+                        ctx.strokeStyle = accent;
+                        ctx.globalAlpha = Math.max(0, 1 - age);
+                        ctx.beginPath();
+                        ctx.arc(a.x, a.y, 8 + age * 45, 0, Math.PI * 2);
+                        ctx.stroke();
+                    } else {
+                        ctx.fillStyle = secondary;
+                        ctx.globalAlpha = 0.85;
+                        ctx.beginPath();
+                        ctx.arc(a.x, a.y, 6, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                });
+                ctx.globalAlpha = 1;
+            }
+
+            // 09 // VARREDURA DE RADAR SINTÉTICO SAR
+            else if (bootId === "sar_radar_sweep") {
+                ctx.clearRect(0, 0, w, h);
+                const maxR = Math.min(w, h) * 0.42;
+                ctx.strokeStyle = accent;
+                for (let r = 30; r <= maxR; r += 30) {
+                    ctx.globalAlpha = 0.2;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+                const ang = t * 3.2;
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.rotate(ang);
+                const grad = ctx.createLinearGradient(0, 0, maxR, 0);
+                grad.addColorStop(0, accent);
+                grad.addColorStop(1, "transparent");
+                ctx.globalAlpha = 0.45;
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.arc(0, 0, maxR, -0.45, 0);
+                ctx.closePath();
+                ctx.fill();
+                ctx.restore();
+
+                ctx.globalAlpha = 1;
+                ctx.fillStyle = textPri;
+                ctx.font = `bold 11px ${bootFont}`;
+                ctx.fillText(`AZIMUTH: ${Math.round(((ang * 180) / Math.PI) % 360)}° // TARGET LOCKED`, 18, 24);
+            }
+
+            // 10 // SINCRONIZAÇÃO SINÁPTICA NEURAL
+            else if (bootId === "neural_backprop_sync") {
+                ctx.clearRect(0, 0, w, h);
+                const activeLayer = Math.floor((t * 3.5) % data.layersCount);
+                data.nodes.forEach((n1) => {
+                    data.nodes.forEach((n2) => {
+                        if (n2.l === n1.l + 1) {
+                            const lit = n1.l === activeLayer;
+                            ctx.strokeStyle = lit ? accent : secondary;
+                            ctx.globalAlpha = lit ? 0.65 : 0.14;
+                            ctx.lineWidth = lit ? 1.4 : 0.7;
+                            ctx.beginPath();
+                            ctx.moveTo(n1.x, n1.y);
+                            ctx.lineTo(n2.x, n2.y);
+                            ctx.stroke();
+                        }
+                    });
+                });
+                data.nodes.forEach((n) => {
+                    const lit = n.l === activeLayer;
+                    ctx.fillStyle = lit ? accent : textPri;
+                    ctx.globalAlpha = lit ? 1 : 0.5;
+                    ctx.beginPath();
+                    ctx.arc(n.x, n.y, lit ? 5.5 : 3.5, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        /* =====================================================================
+           6. ENGINE DE FUNDO ANIMADO 60FPS + EVENTOS DE MOUSE & CLIQUE
+           ===================================================================== */
+        function initBackgroundEngine() {
+            const canvas = document.getElementById("bg-canvas");
+            const ctx = canvas.getContext("2d");
+            const mouse = { x: -1000, y: -1000 };
+
+            function resize() {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+                bgInternalState = BACKGROUNDS[state.bgId].init(canvas.width, canvas.height);
+            }
+
+            resize();
+            window.addEventListener("resize", resize);
+
+            window.addEventListener("mousemove", (e) => {
+                mouse.x = e.clientX;
+                mouse.y = e.clientY;
+            });
+
+            canvas.addEventListener("mousedown", (e) => {
+                const bg = BACKGROUNDS[state.bgId];
+                if (bg && bg.onClick) bg.onClick(e.clientX, e.clientY, bgInternalState);
+            });
+
+            function loop(now) {
+                const t = now * 0.001;
+                const styles = getComputedStyle(document.documentElement);
+                const accent = styles.getPropertyValue("--accent-primary").trim() || "#00f0ff";
+                const secondary = styles.getPropertyValue("--accent-secondary").trim() || "#7000ff";
+                const bgBase = styles.getPropertyValue("--bg-base").trim() || "#060913";
+
+                const bgObj = BACKGROUNDS[state.bgId];
+                if (bgObj && bgInternalState) {
+                    bgObj.render(ctx, canvas.width, canvas.height, t, accent, secondary, mouse, bgInternalState, bgBase);
+                }
+                requestAnimationFrame(loop);
+            }
+            requestAnimationFrame(loop);
+        }
+
+        /* =====================================================================
+           7. UTILITÁRIOS DE INTERFACE
+           ===================================================================== */
+        function togglePureCanvasMode() {
+            state.pureCanvas = !state.pureCanvas;
+            document.getElementById("main-ui-wrapper").classList.toggle("hidden", state.pureCanvas);
+            document.getElementById("restore-ui-bar").classList.toggle("hidden", !state.pureCanvas);
+        }
+
+        function cycleBackground(dir) {
+            const keys = Object.keys(BACKGROUNDS);
+            const nextIdx = (keys.indexOf(state.bgId) + dir + keys.length) % keys.length;
+            setBackground(keys[nextIdx]);
+        }
+
+        function randomizeCombo() {
+            const pick = (obj) => {
+                const keys = Object.keys(obj);
+                return keys[Math.floor(Math.random() * keys.length)];
+            };
+            applyPreset({ themeId: pick(THEMES), fontPackId: pick(FONT_PACKS) });
+            setBackground(pick(BACKGROUNDS));
+            setBoot(pick(BOOTS));
+            showToast("Novo combo cinético gerado!");
+        }
+
+        function updateSummary() {
+            document.getElementById("sum-theme").textContent = state.themeId;
+            document.getElementById("sum-bg").textContent = state.bgId;
+            document.getElementById("sum-boot").textContent = state.bootId;
+            document.getElementById("sum-font").textContent = state.fontPackId;
+        }
+
+        function copyPresetCode() {
+            const code = `// OROS_UI_LIBRARY v4.0 — Preset Exportado
+export const OROS_ACTIVE_PRESET = {
+  themeId: "${state.themeId}",
+  backgroundId: "${state.bgId}",
+  bootAnimationId: "${state.bootId}",
+  fontPackId: "${state.fontPackId}",
+  tokens: ${JSON.stringify(THEMES[state.themeId].tokens, null, 2)},
+  fonts: ${JSON.stringify(FONT_PACKS[state.fontPackId].roles, null, 2)}
+};`;
+            const ta = document.createElement("textarea");
+            ta.value = code;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+            showToast("Preset OROS_UI_LIBRARY v4.0 copiado!");
+        }
+
+        let toastTimer;
+        function showToast(msg) {
+            const el = document.getElementById("toast");
+            document.getElementById("toast-msg").textContent = msg;
+            el.classList.remove("hidden");
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => el.classList.add("hidden"), 2600);
+        }
+
+        window.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") {
+                if (!document.getElementById("fullscreen-boot-overlay").classList.contains("hidden")) {
+                    closeFullscreenBoot();
+                } else if (state.pureCanvas) {
+                    togglePureCanvasMode();
+                }
+            }
+        });
+
+        window.addEventListener("DOMContentLoaded", () => {
+            lucide.createIcons();
+            initBackgroundEngine();
+            applyPreset({ themeId: state.themeId, fontPackId: state.fontPackId });
+            setBackground(state.bgId);
+            setBoot(state.bootId);
+            switchCatalogTab("backgrounds");
+        });
+    </script>
+</body>
+</html>
