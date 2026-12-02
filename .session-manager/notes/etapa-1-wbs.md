@@ -80,9 +80,9 @@
 | Modelos locais | `backend/infrastructure/models/`, `backend/core/model_router.py` | §4.1–4.4 | `completed` | `tests/benchmarks/test_local_models.py` e [benchmark local inicial](fase-1-3-benchmark.md): 6/6 casos em cada modelo; medição de RAM/VRAM por snapshots |
 | Honestidade | `backend/autonomy/proactivity/evidence_tracker.py` | `AUT-06` | `backlog` | — |
 | Proatividade | `backend/autonomy/proactivity/` | `AUT-05` | `backlog` | — |
-| Raciocínio | `backend/cognition/` | `COG-01..07` | `backlog` | — |
+| Raciocínio | `backend/cognition/`, `backend/prompts/`, `backend/security/input_validation.py` | `COG-01..07` | `completed` | `tests/behavioral/test_cog_phase14.py` (6/6) + regressão completa (72 passed, vault externo excluído); smoke Ollama de resposta e decomposição estruturada |
 | Personalidade | `backend/personality/` | `PER-01..05` | `backlog` | — |
 | Acompanhamento | `backend/focus/` | `FOC-01..07` | `backlog` | — |
 | Evolução | `backend/evolution/` | `EVO-01..08` | `backlog` | — |
 | Conhecimento | `backend/knowledge/` | `KNOW-01..05` | `backlog` | — |
-| Segurança | `backend/security/` | `AUT-10`, `COG-06`, `EVO-07` | `backlog` | — |
+| Segurança | `backend/security/` | `AUT-10`, `COG-06`, `EVO-07` | `partial` | `COG-06`: conteúdo externo isolado e ferramenta não registrada bloqueada; `AUT-10` e `EVO-07` pendentes |

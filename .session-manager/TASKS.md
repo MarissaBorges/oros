@@ -7,22 +7,6 @@
 
 ## Backlog
 
-### OROS-F14 — [Fase 1.4 · Cognitive Core] Engenharia de Contexto, Prompts Versionados e Estratégias Cognitivas
-- Status: backlog
-- Created: 2026-11-27T13:15:00-03:00
-- Updated: 2026-11-27T13:15:00-03:00
-- Objective: Construir `backend/cognition/` e `backend/prompts/` com prompts modulares versionados, contexto seletivo, decomposição, tool use/ReAct, autoavaliação e proteção contra prompt injection (`COG-01..07`).
-- Acceptance criteria:
-  - [ ] 1.4.1 [Prompt Architecture & Registry] Organizar `backend/prompts/` (`core/`, `cognition/`, `personality/`, `modes/`, `templates/`) e implementar `prompt_registry.py` com comparação e rollback
-  - [ ] 1.4.2 [Context Engineering · COG-05] Implementar `context_engine.py` com montagem seletiva de fontes sem carregar histórico indiscriminado
-  - [ ] 1.4.3 [Task Decomposition & Strategies · COG-01/COG-03] Implementar `task_decomposer.py` e `reasoning_strategies.py` (Prompt Chaining, ReAct, Parallelization, Evaluator-Optimizer, Few-shot, Structured Outputs)
-  - [ ] 1.4.4 [Tool Use & Self-Evaluation · COG-02/COG-04] Integrar execução segura de ferramentas e `evaluator.py` (Reflection e Iterative Refinement)
-  - [ ] 1.4.5 [Context Security · COG-06] Implementar sanitização/isolamento em `backend/security/input_validation.py` tratando conteúdo externo como dado não confiável
-  - [ ] 1.4.6 [Testes Cognitivos · COG-01..07] Validar `COG-01` a `COG-07` incluindo proteção contra prompt injection e testes de regressão
-- Progress:
-- Evidence:
-- Next action: Aguardar conclusão da Fase 1.3 (`OROS-F13`)
-
 ### OROS-F15 — [Fase 1.5 · Autonomy & Proactivity] Proatividade, Evidence Tracker e Execution Gateway
 - Status: backlog
 - Created: 2026-11-27T13:15:00-03:00
@@ -91,6 +75,26 @@
 - Next action: Aguardar conclusão das Fases 1.1–1.8
 
 ## Completed
+
+### OROS-F14 — [Fase 1.4 · Cognitive Core] Engenharia de Contexto, Prompts Versionados e Estratégias Cognitivas
+- Status: completed
+- Created: 2026-11-27T13:15:00-03:00
+- Updated: 2026-12-01
+- Objective: Construir `backend/cognition/` e `backend/prompts/` com prompts modulares versionados, contexto seletivo, decomposição, tool use/ReAct, autoavaliação e proteção contra prompt injection (`COG-01..07`).
+- Acceptance criteria:
+  - [x] 1.4.1 [Prompt Architecture & Registry] Organizar `backend/prompts/` (`core/`, `cognition/`, `personality/`, `modes/`, `templates/`) e implementar `prompt_registry.py` com comparação e rollback
+  - [x] 1.4.2 [Context Engineering · COG-05] Implementar `context_engine.py` com montagem seletiva de fontes sem carregar histórico indiscriminado
+  - [x] 1.4.3 [Task Decomposition & Strategies · COG-01/COG-03] Implementar `task_decomposer.py` e `reasoning_strategies.py` (Prompt Chaining, ReAct, Parallelization, Evaluator-Optimizer, Few-shot, Structured Outputs)
+  - [x] 1.4.4 [Tool Use & Self-Evaluation · COG-02/COG-04] Integrar execução segura de ferramentas e `evaluator.py` (Reflection e Iterative Refinement)
+  - [x] 1.4.5 [Context Security · COG-06] Implementar sanitização/isolamento em `backend/security/input_validation.py` tratando conteúdo externo como dado não confiável
+  - [x] 1.4.6 [Testes Cognitivos · COG-01..07] Validar `COG-01` a `COG-07` incluindo proteção contra prompt injection e testes de regressão
+- Progress:
+  - Prompt registry versionado e ligado ao repositório SQLite; contexto seletivo; decomposição tipada; estratégias e loop de ferramentas limitado.
+  - Injeção em documento externo não habilita ferramenta fora do registro/política.
+- Evidence:
+  - `tests/behavioral/test_cog_phase14.py`: 6 passed (COG-01..06); regressão completa: 72 passed, um teste de vault externo excluído.
+  - Ollama local: `CognitiveEngine.answer` respondeu OK; `TaskDecomposer` retornou plano válido com duas etapas.
+- Next action: Aguardar aprovação do usuário para iniciar OROS-F15.
 
 ### OROS-F13 — [Fase 1.3 · Local Models] Infraestrutura Agnóstica de Modelos Locais e Roteamento
 - Status: completed

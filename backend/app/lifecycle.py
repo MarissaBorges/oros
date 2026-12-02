@@ -7,6 +7,7 @@ from enum import Enum
 from typing import Any
 
 from backend.contracts.events import Event, StandardEventType
+from backend.cognition.engine import CognitiveEngine
 from backend.core.application_context import ApplicationContext
 from backend.core.orchestrator import CoreOrchestrator
 from backend.infrastructure.persistence.database import MigrationRunner, SQLiteDatabase
@@ -38,6 +39,7 @@ class OrosApplication:
         notification_manager: NotificationManager,
         inference_runtime: InferenceRuntime | None = None,
         local_model_provider: LocalModelProvider | None = None,
+        cognitive_engine: CognitiveEngine | None = None,
         recover_on_start: bool | None = None,
     ) -> None:
         self.context = context
@@ -49,6 +51,7 @@ class OrosApplication:
         self.notification_manager = notification_manager
         self.inference_runtime = inference_runtime
         self.local_model_provider = local_model_provider
+        self.cognitive_engine = cognitive_engine
         self._recover_on_start = recover_on_start
         self.state = LifecycleState.CREATED
         self._lock = threading.Lock()

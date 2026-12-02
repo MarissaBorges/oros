@@ -4,11 +4,18 @@ from __future__ import annotations
 
 import json
 import threading
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 from backend.config.config_manager import ConfigManager
+from backend.cognition.context_engine import ContextEngine
+from backend.cognition.engine import CognitiveEngine
+from backend.cognition.prompt_registry import PromptRegistry
+from backend.cognition.tool_use import ToolDefinition, ToolRegistry
 from backend.contracts.evidence import Evidence, EvidenceType
+from backend.contracts.policies import PermissionLevel
 from backend.core.application_context import ApplicationContext
 from backend.core.event_bus import EventBus
 from backend.core.model_router import DefaultModelRouter
@@ -113,6 +120,17 @@ def create_application(
     model_router = DefaultModelRouter(config_manager)
     local_model_provider = LocalModelProvider(config_manager)
     inference_runtime = InferenceRuntime(local_model_provider, model_router)
+    prompt_registry = PromptRegistry(repos.prompts)
+    tool_registry = ToolRegistry(policy_manager)
+    tool_registry.register(ToolDefinition(
+        name="get_current_time", description="Read the current local date and time",
+        parameters={"type": "object", "properties": {}}, domain="diagnostics",
+        permission=PermissionLevel.P0,
+        handler=lambda _: {"now": datetime.now(ZoneInfo(config_manager.get().system.timezone)).isoformat()},
+    ))
+    cognitive_engine = CognitiveEngine(
+        inference_runtime, ContextEngine(prompt_registry.current), tool_registry,
+    )
     planning_engine = BasicPlanningEngine()
 
     context = ApplicationContext(
@@ -181,6 +199,7 @@ def create_application(
         notification_manager=notification_manager,
         inference_runtime=inference_runtime,
         local_model_provider=local_model_provider,
+        cognitive_engine=cognitive_engine,
         recover_on_start=recover_on_start,
     )
     if auto_start:

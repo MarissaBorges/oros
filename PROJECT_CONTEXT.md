@@ -1,13 +1,13 @@
 # Project Context
 
 > Maintained by Session Manager. Confirm facts against the repository.
-> Last verified: 2026-11-27
+> Last verified: 2026-12-01
 
 ## 1. Project overview
 - Name: O.R.O.S. (Operational Reasoning and Orchestration System)
 - Purpose: Local-first, modular, event-driven personal operating assistant and voice command deck for Arch Linux (Hyprland + PipeWire), evolving from the existing Django + OpenJarvis assistant into the full Etapa 1 architecture (`etapa_1_oros.md` v2.0).
 - Users: Single local operator ("Senhor").
-- Current status: Active codebase on branch `main` with local Django/OpenJarvis/Voice/Frontend implementation; Etapa 1 Phases 1.1–1.3 committed locally, awaiting approval for Phase 1.4. A Guardian policy edit remains uncommitted pending review.
+- Current status: Active codebase on branch `main`; Etapa 1 Phases 1.1–1.4 implemented locally. Phase 1.5 awaits user approval.
 
 ## 2. Technology stack
 - Languages: Python 3.12 (`>=3.12,<3.14`), JavaScript/HTML/CSS (vanilla frontend).
@@ -22,7 +22,7 @@
   - `backend/wake_daemon.py` (PipeWire always-on wake-word daemon)
 - Main components:
   - Existing operational stack: `backend/orchestrator.py` (OpenJarvis `OrchestratorAgent` + `OllamaEngine`), `backend/voice.py`, `backend/vault.py`, `backend/rag.py`, `backend/guardian.py`, `backend/sentinel.py`, `backend/shell.py`, `backend/desktop.py`, `backend/coder.py`, `backend/memory.py`, `frontend/`.
-  - Etapa 1 Foundation & Runtime layers in `backend/`: `contracts/` (Pydantic v2), `config/` (layered YAML/JSON/DB/env), `infrastructure/persistence/` (SQLite WAL + migrations + repositories), `core/` (decoupled `EventBus`, `PolicyManager`, `ModelRouter`, `PlanningEngine`, `ApplicationContext`, `CoreOrchestrator`), `runtime/` (`ConversationalRuntime` & `BackgroundExecutionRuntime`), `observability/logging/` (structured JSONL with redaction), `app/` (bootstrap & lifecycle).
+  - Etapa 1 Foundation, Runtime, Model and Cognitive layers in `backend/`: `contracts/` (Pydantic v2), `config/` (layered YAML/JSON/DB/env), `infrastructure/persistence/` (SQLite WAL + migrations + repositories), `infrastructure/models/` (local Ollama provider), `core/` (EventBus, PolicyManager, ModelRouter), `runtime/` (conversation and background), `cognition/` (prompts, context, strategies, gated tool use), `security/input_validation.py` (external data isolation), `observability/logging/` (structured JSONL), `app/` (bootstrap & lifecycle).
 - Data flow:
   - Existing: Web UI / Wake Daemon -> Django `backend/views.py` -> `backend/orchestrator.py` -> OpenJarvis + Ollama + tools -> SSE stream.
   - Etapa 1 Foundation: `backend/app/bootstrap.py` wires `ConfigManager` -> `SQLiteDatabase` + `MigrationRunner` -> SQLite repositories -> `EventBus` + `PolicyManager` + `CoreOrchestrator` -> `OrosApplication`.
@@ -63,13 +63,13 @@
 - Local services: `ollama.service` (CUDA inference), `oros-server.service` (Django UI/API), `oros-wake.service` (PipeWire wake daemon).
 
 ## 8. Current capabilities
-- Implemented: Existing Django/OpenJarvis orchestrator, STT/TTS/wake voice pipeline, Obsidian vault CRUD/graph, Arch Sentinel, Guardian approval table, Antigravity `agy` delegation, RAG/learned memory FTS5, Frontend Studio; Etapa 1 Phase 1.1 Foundation (`OROS-F11`), Phase 1.2 Dual Runtime (`OROS-F12`), and Phase 1.3 Local Models (`OROS-F13`).
-- Pending: Cognitive Engine, Proactivity/Evidence Tracker, Personality Engine, Focus Guardian, Self-Evolution, Knowledge Mode, integrated validation (`OROS-F14`..`OROS-F19`).
+- Implemented: Existing Django/OpenJarvis orchestrator, STT/TTS/wake voice pipeline, Obsidian vault CRUD/graph, Arch Sentinel, Guardian approval table, Antigravity `agy` delegation, RAG/learned memory FTS5, Frontend Studio; Etapa 1 Foundation (`OROS-F11`), Dual Runtime (`OROS-F12`), Local Models (`OROS-F13`), and Cognitive Core (`OROS-F14`).
+- Pending: Proactivity/Evidence Tracker, Personality Engine, Focus Guardian, Self-Evolution, Knowledge Mode, integrated validation (`OROS-F15`..`OROS-F19`).
 - Planned: Cloud enhancement, advanced semantic memory, broad MCP ecosystem (out of Etapa 1 core scope per §19).
 
 ## 9. Constraints and non-goals
 - Enforce all 10 non-negotiable O.R.O.S. principles (`etapa_1_oros.md` §22): no execution claims without evidence, no model self-permission, never block user autonomy, never sacrifice honesty for personality, model-agnostic core, non-blocking conversation vs background tasks, validated-only evolution with rollback, purposeful modularity, distinguish planned vs implemented capabilities, keep user goals central.
-- Preserve the remaining uncommitted Guardian policy edit until its security impact is resolved.
+- Keep policy decisions outside the model; context isolation alone cannot guarantee prompt injection resistance.
 
 ## 10. Important decisions
 - [ADR-0001](.session-manager/decisions/0001-in-place-backend-evolution.md): In-place modular evolution inside `backend/` package.
