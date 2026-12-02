@@ -75,6 +75,11 @@ from backend.runtime.conversation import (
     NotificationManager,
     ResponseHandler,
 )
+from backend.tools.antigravity import (
+    AntigravityAdapter,
+    AntigravityTaskRequest,
+    register_antigravity_tools,
+)
 from backend.tools.terminal import (
     CommandExecutor,
     TerminalSpecialist,
@@ -310,6 +315,77 @@ def _build_terminal_command_handler(
     return _terminal_command
 
 
+def _build_antigravity_task_handler(
+    antigravity_adapter: AntigravityAdapter,
+) -> Callable[[TaskExecutionContext], dict[str, Any]]:
+    def _antigravity_task(exec_ctx: TaskExecutionContext) -> dict[str, Any]:
+        args = dict(exec_ctx.task.metadata.get("handler_args") or {})
+        raw_req = args.get("request")
+        if not isinstance(raw_req, dict):
+            raise ValueError("antigravity_task requires a structured 'request' dictionary")
+        req = AntigravityTaskRequest.model_validate(raw_req)
+        approval_id = args.get("approval_id")
+
+        exec_ctx.check_cancelled()
+        exec_ctx.report_progress(
+            f"Executando Antigravity CLI ({req.mode})",
+            percent=15.0,
+            checkpoint={
+                "step": "dispatch",
+                "mode": req.mode,
+                "project_dir": req.project_dir,
+                "session_id": req.session_id,
+            },
+        )
+        with antigravity_adapter.bind_cancellation_token(exec_ctx.token):
+            report = antigravity_adapter.run_task(
+                req,
+                task_id=exec_ctx.task.id,
+                approval_id=approval_id,
+            )
+
+        if report.status == "cancelled" or exec_ctx.token.is_cancelled:
+            raise TaskCancelledError(report.error or "Antigravity task cancelled")
+
+        summary_payload = {
+            "ok": report.ok,
+            "status": report.status,
+            "session_id": report.session_id,
+            "conversation_id": report.conversation_id,
+            "project_dir": report.project_dir,
+            "mode": report.mode,
+            "exit_code": report.exit_code,
+            "result_text": report.result_text,
+            "stderr": report.stderr,
+            "duration_ms": report.duration_ms,
+            "log_path": report.log_path,
+            "action_ref": report.action_ref,
+            "evidence_id": report.evidence_id,
+            "approval_id": report.approval_id,
+            "requires_approval": report.requires_approval,
+        }
+        if not report.ok:
+            raise RuntimeError(report.error or f"Antigravity CLI failed with status={report.status}")
+
+        exec_ctx.add_evidence(
+            Evidence(
+                task_id=exec_ctx.task.id,
+                action_ref=report.action_ref,
+                evidence_type=EvidenceType.TOOL_OUTPUT,
+                source="antigravity_task",
+                observed_result=json.dumps(summary_payload, ensure_ascii=False),
+                metadata={
+                    "session_id": report.session_id,
+                    "conversation_id": report.conversation_id,
+                    "gateway_evidence_id": report.evidence_id,
+                },
+            )
+        )
+        return summary_payload
+
+    return _antigravity_task
+
+
 def create_application(
     *,
     db_path: Path | None = None,
@@ -323,6 +399,8 @@ def create_application(
     research_sessions_dir: Path | str | None = None,
     web_search_fn: Callable[[str, int], list[dict[str, Any]]] | None = None,
     web_extract_fn: Callable[[str, int], dict[str, Any]] | None = None,
+    antigravity_binary: str | None = None,
+    antigravity_sessions_dir: Path | str | None = None,
 ) -> OrosApplication:
     """Assemble and optionally start an isolated OrosApplication instance."""
     resolved_db = Path(db_path) if db_path is not None else DEFAULT_DB_PATH
@@ -333,6 +411,13 @@ def create_application(
         resolved_research_dir = resolved_db.parent.parent / "research_session"
     else:
         resolved_research_dir = resolved_db.parent / "research_session"
+
+    if antigravity_sessions_dir is not None:
+        resolved_agy_dir = Path(antigravity_sessions_dir)
+    elif resolved_db.parent.name == "database":
+        resolved_agy_dir = resolved_db.parent.parent / "antigravity_sessions"
+    else:
+        resolved_agy_dir = resolved_db.parent / "antigravity_sessions"
 
     db = SQLiteDatabase(resolved_db)
     migration_runner = MigrationRunner(db, ALL_MIGRATIONS)
@@ -403,6 +488,16 @@ def create_application(
         execution_gateway=execution_gateway,
         evidences=repos.evidences,
     )
+    antigravity_adapter = AntigravityAdapter(
+        config_manager,
+        binary_path=antigravity_binary,
+        sessions_dir=resolved_agy_dir,
+        tool_registry=tool_registry,
+        execution_gateway=execution_gateway,
+        evidences=repos.evidences,
+        cancellation_manager=cancellation_manager,
+    )
+    register_antigravity_tools(tool_registry, antigravity_adapter)
     cognitive_engine = CognitiveEngine(
         inference_runtime,
         ContextEngine(prompt_registry.current, personality_guidance=personality_engine.guidance),
@@ -530,8 +625,13 @@ def create_application(
         "terminal_command",
         _build_terminal_command_handler(terminal_specialist, command_executor),
     )
+    background_runtime.register_handler(
+        "antigravity_task",
+        _build_antigravity_task_handler(antigravity_adapter),
+    )
     research_mode.attach_background_runtime(background_runtime)
     terminal_specialist.attach_background_runtime(background_runtime)
+    antigravity_adapter.attach_background_runtime(background_runtime)
 
     conversational_runtime = ConversationalRuntime(
         context,
@@ -594,6 +694,7 @@ def create_application(
         tool_registry=tool_registry,
         command_executor=command_executor,
         terminal_specialist=terminal_specialist,
+        antigravity_adapter=antigravity_adapter,
         tracer=tracer,
         metrics=metrics,
         evidence_auditor=evidence_auditor,
