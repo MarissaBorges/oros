@@ -4,10 +4,10 @@
 
 ## Active
 
-
 ## Backlog
 
 ### OROS-F16 — [Fase 1.6 · Personality & Focus] Personalidade Consistente e Focus Guardian
+
 - Status: backlog
 - Created: 2026-11-27T13:15:00-03:00
 - Updated: 2026-11-27T13:15:00-03:00
@@ -21,6 +21,7 @@
 - Next action: Aguardar conclusão da Fase 1.5 (`OROS-F15`)
 
 ### OROS-F17 — [Fase 1.7 · Self-Evolution] Evolução Supervisionada com Versionamento e Rollback
+
 - Status: backlog
 - Created: 2026-11-27T13:15:00-03:00
 - Updated: 2026-11-27T13:15:00-03:00
@@ -34,6 +35,7 @@
 - Next action: Aguardar conclusão da Fase 1.6 (`OROS-F16`)
 
 ### OROS-F18 — [Fase 1.8 · Knowledge Foundation] Knowledge Mode, Economia de Contexto e Vault Verificável
+
 - Status: backlog
 - Created: 2026-11-27T13:15:00-03:00
 - Updated: 2026-11-27T13:15:00-03:00
@@ -47,6 +49,7 @@
 - Next action: Aguardar conclusão da Fase 1.7 (`OROS-F17`)
 
 ### OROS-F19 — [Fase 1.9 · Validação Integrada] Suíte End-to-End, Tracing/Metrics, Matriz Final e Aceite
+
 - Status: backlog
 - Created: 2026-11-27T13:15:00-03:00
 - Updated: 2026-11-27T13:15:00-03:00
@@ -63,6 +66,7 @@
 ## Completed
 
 ### OROS-F15 — [Fase 1.5 · Autonomy & Proactivity] Proatividade, Evidence Tracker e Execution Gateway
+
 - Status: completed
 - Created: 2026-11-27T13:15:00-03:00
 - Updated: 2026-12-01
@@ -81,6 +85,7 @@
 - Next action: Aguardar aprovação do usuário para iniciar OROS-F16.
 
 ### OROS-F14 — [Fase 1.4 · Cognitive Core] Engenharia de Contexto, Prompts Versionados e Estratégias Cognitivas
+
 - Status: completed
 - Created: 2026-11-27T13:15:00-03:00
 - Updated: 2026-12-01
@@ -101,6 +106,7 @@
 - Next action: Aguardar aprovação do usuário para iniciar OROS-F15.
 
 ### OROS-F13 — [Fase 1.3 · Local Models] Infraestrutura Agnóstica de Modelos Locais e Roteamento
+
 - Status: completed
 - Created: 2026-11-27T13:15:00-03:00
 - Updated: 2026-12-01
@@ -119,6 +125,7 @@
 - Next action: Aguardar aprovação do usuário para iniciar OROS-F14.
 
 ### OROS-F12 — [Fase 1.2 · Runtime] Runtime Conversacional, Execução em Background e Supervisão
+
 - Status: completed
 - Created: 2026-11-27T13:15:00-03:00
 - Updated: 2026-11-27T17:09:22-03:00
@@ -135,7 +142,9 @@
 - Evidence:
   - tests/unit/ + tests/integration/: 26 passed in 1.18s (AUT-01..04, AUT-07..09 + FND-01..06); legacy suite (excluding test_vault_notes_endpoint): 37 passed in 6.90s
 - Next action: Completed
+
 ### OROS-F11 — [Fase 1.1 · Foundation] Fundação modular, contratos, configuração, persistência e eventos
+
 - Status: completed
 - Created: 2026-11-27T13:15:00-03:00
 - Updated: 2026-11-27T13:23:00-03:00
