@@ -10,10 +10,13 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from .live_terminal import _hyprland_env
+
 
 def run(command: list[str], timeout: int = 15) -> dict:
+    env = _hyprland_env() if command and Path(command[0]).name == "hyprctl" else None
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, env=env)
         return {
             "ok": result.returncode == 0,
             "returncode": result.returncode,

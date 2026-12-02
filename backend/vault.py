@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import os
 import re
+import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable
@@ -15,6 +17,18 @@ from typing import Iterable
 
 TEXT_EXTENSIONS = {".md", ".markdown", ".txt"}
 SKIPPED_DIRS = {".obsidian", ".git", ".trash", "node_modules", ".venv", "__pycache__"}
+
+_NOTES_CACHE_LOCK = threading.Lock()
+_NOTES_CACHE: dict[tuple[str, str], tuple[float, list[dict]]] = {}
+_NOTES_CACHE_TTL = 15.0
+
+
+def _invalidate_vault_cache(root: Path) -> None:
+    root_str = str(root)
+    with _NOTES_CACHE_LOCK:
+        stale_keys = [key for key in _NOTES_CACHE if key[0] == root_str]
+        for key in stale_keys:
+            _NOTES_CACHE.pop(key, None)
 
 
 class VaultError(ValueError):
@@ -39,23 +53,52 @@ class Vault:
             raise VaultError("Only Markdown and text notes can be edited")
         return candidate
 
+    def _resolve_dir(self, relative_dir: str) -> Path:
+        if "\x00" in relative_dir:
+            raise VaultError("Invalid vault directory path")
+        candidate = (self.root / relative_dir).resolve()
+        if candidate != self.root and not candidate.is_relative_to(self.root):
+            raise VaultError("Path is outside the vault")
+        if any(part in SKIPPED_DIRS for part in candidate.relative_to(self.root).parts):
+            raise VaultError("Hidden or system vault directory")
+        return candidate
+
     def list_notes(self, directory: str = "") -> list[dict]:
-        base = self._resolve(directory) if directory else self.root
+        base = self._resolve_dir(directory) if directory else self.root
         if not base.is_dir():
             raise VaultError("Directory does not exist")
+
+        cache_key = (str(self.root), str(base))
+        now = time.monotonic()
+        with _NOTES_CACHE_LOCK:
+            cached = _NOTES_CACHE.get(cache_key)
+            if cached is not None and (now - cached[0]) < _NOTES_CACHE_TTL:
+                return [dict(item) for item in cached[1]]
+
         notes = []
-        for path in sorted(base.rglob("*")):
-            if not path.is_file() or path.suffix.lower() not in TEXT_EXTENSIONS:
-                continue
-            if any(part in SKIPPED_DIRS or part.startswith(".") for part in path.relative_to(self.root).parts):
-                continue
-            stat = path.stat()
-            notes.append({
-                "path": str(path.relative_to(self.root)),
-                "name": path.stem,
-                "size": stat.st_size,
-                "modified": stat.st_mtime,
-            })
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = sorted(d for d in dirnames if d not in SKIPPED_DIRS and not d.startswith("."))
+            current_dir = Path(dirpath)
+            for fname in sorted(filenames):
+                if fname.startswith("."):
+                    continue
+                path = current_dir / fname
+                if path.suffix.lower() not in TEXT_EXTENSIONS:
+                    continue
+                try:
+                    stat = path.stat()
+                except OSError:
+                    continue
+                notes.append({
+                    "path": str(path.relative_to(self.root)),
+                    "name": path.stem,
+                    "size": stat.st_size,
+                    "modified": stat.st_mtime,
+                })
+        notes.sort(key=lambda item: item["path"])
+
+        with _NOTES_CACHE_LOCK:
+            _NOTES_CACHE[cache_key] = (now, [dict(item) for item in notes])
         return notes
 
     def search(self, query: str, limit: int = 20) -> list[dict]:
@@ -101,6 +144,7 @@ class Vault:
         temp = path.with_name(f".{path.name}.oros-{os.getpid()}.tmp")
         temp.write_text(output, encoding="utf-8")
         os.replace(temp, path)
+        _invalidate_vault_cache(self.root)
         return {"path": str(path.relative_to(self.root)), "bytes": len(output.encode("utf-8")), "mode": mode}
 
     def move(self, relative_path: str, destination: str) -> dict:
@@ -110,6 +154,7 @@ class Vault:
             raise VaultError("Note does not exist")
         target.parent.mkdir(parents=True, exist_ok=True)
         source.rename(target)
+        _invalidate_vault_cache(self.root)
         return {"from": relative_path, "to": destination}
 
     def delete(self, relative_path: str) -> dict:
@@ -120,6 +165,7 @@ class Vault:
         trash.mkdir(exist_ok=True)
         target = trash / f"{path.stem}-{os.getpid()}{path.suffix}"
         path.rename(target)
+        _invalidate_vault_cache(self.root)
         return {"deleted": relative_path, "trash": str(target.relative_to(self.root))}
 
     def graph(self) -> dict:

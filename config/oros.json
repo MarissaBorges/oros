@@ -9,7 +9,7 @@
   ],
   "autonomy": "automacao_ampla_com_aprovacao_para_riscos",
   "browser_mode": "ambos",
-  "browser_preferred": "google-chrome",
+  "browser_preferred": "zen-browser",
   "capture_dir": "/tmp/oros-captures",
   "blocked_shell_patterns": [
     "rm -rf /",

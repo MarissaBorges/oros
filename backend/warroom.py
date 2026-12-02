@@ -17,6 +17,21 @@ def notification_mode(enabled: bool) -> dict:
     return {"ok": False, "error": "Neither makoctl nor dunstctl is available"}
 
 
+def _spawn_detached(command: list[str]) -> dict:
+    if not shutil.which(command[0]):
+        return {"ok": False, "error": f"{command[0]} is not installed"}
+    try:
+        proc = subprocess.Popen(
+            command,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return {"ok": True, "pid": proc.pid, "command": command}
+    except OSError as exc:
+        return {"ok": False, "error": str(exc)}
+
+
 def start_war_room(project_path: str, note_path: str = "") -> dict:
     project = Path(project_path).expanduser().resolve()
     if not project.is_dir():
@@ -27,10 +42,10 @@ def start_war_room(project_path: str, note_path: str = "") -> dict:
     if code_window:
         actions.append(focus_window(code_window["address"]))
 
-    launched_editor = run(["code", str(project)], timeout=20)
+    launched_editor = _spawn_detached(["code", str(project)])
     actions.append(launched_editor)
 
-    terminal = run(["kitty", "--directory", str(project)], timeout=20)
+    terminal = _spawn_detached(["kitty", "--directory", str(project)])
     actions.append(terminal)
 
     if note_path:

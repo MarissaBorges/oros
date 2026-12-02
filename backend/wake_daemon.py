@@ -1,0 +1,680 @@
+"""Always-on system-wide wake-word voice daemon for OROS (Arch/PipeWire/Hyprland).
+
+Listens continuously to the PipeWire microphone via ``pw-record`` using
+lightweight energy VAD (<0.5% CPU when silent), transcribes speech locally with
+OpenJarvis Faster-Whisper, activates whenever the user says "OROS" (even with
+the browser/UI closed), executes the local OpenJarvis orchestrator, and replies
+out loud via neural PT-BR TTS + Hyprland desktop notifications.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import math
+import os
+import re
+import shutil
+import signal
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import wave
+from collections import deque
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from backend.desktop import find_window, focus_window, open_url  # noqa: E402
+from backend.orchestrator import build_instant_ack, run_orchestrator, warmup_llm_async  # noqa: E402
+from backend.voice import (  # noqa: E402
+    is_ui_voice_active,
+    load_voice_config,
+    synthesize_speech_with_mime,
+    transcribe_audio,
+    warmup_stt_async,
+)
+
+STATUS_FILE = ROOT / "data" / "wake-status.json"
+PID_FILE = ROOT / "data" / "wake-daemon.pid"
+CHAT_DB = ROOT / "data" / "chat-history.sqlite3"
+
+SAMPLE_RATE = 16000
+CHANNELS = 1
+SAMPLE_WIDTH = 2  # s16le
+FRAME_MS = 100
+FRAME_SAMPLES = SAMPLE_RATE * FRAME_MS // 1000
+FRAME_BYTES = FRAME_SAMPLES * SAMPLE_WIDTH
+
+# Phonetic PT-BR variants Faster-Whisper may emit for "OROS" (plus "Jarvis")
+WAKE_PATTERN = re.compile(
+    r"\b(?:oros|óros|orós|horos|hóros|horóis|horois|horus|hórus|joros|auros|ouros|euros|ôros|olá[\s\-]+los|jarvis)\b",
+    re.IGNORECASE,
+)
+
+UI_OPEN_PATTERN = re.compile(
+    r"\b(?:abrir|abre|abra|mostrar|mostre|mostra|exibir|focar|foca|aparecer)\b.*\b(?:interface|tela|janela|painel|oros|workspace)\b",
+    re.IGNORECASE,
+)
+
+STOP_SESSION_PATTERN = re.compile(
+    r"^(?:obrigad[oa]|valeu|tchau|encerrar|pode parar|sil[eê]ncio|nada n[aã]o|cancela[r]?)[.!? ]*$",
+    re.IGNORECASE,
+)
+
+
+def extract_wake_command(text: str) -> tuple[bool, str]:
+    """Return (wake_detected, remaining_command_text) from a Portuguese transcript."""
+    clean = (text or "").strip()
+    if not clean:
+        return False, ""
+    match = WAKE_PATTERN.search(clean)
+    if not match:
+        return False, clean
+    after = clean[match.end():].lstrip(" ,.:;!?-—").strip()
+    # If user said something before "OROS" like "Oi OROS" with nothing after, treat as wake-only
+    return True, after
+
+
+def pcm16_to_wav_bytes(pcm_bytes: bytes, sample_rate: int = SAMPLE_RATE) -> bytes:
+    """Wrap raw mono 16-bit signed PCM bytes into an in-memory WAV container."""
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(CHANNELS)
+        wf.setsampwidth(SAMPLE_WIDTH)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm_bytes)
+    return buf.getvalue()
+
+
+def generate_chime_wav(kind: str = "wake") -> bytes:
+    """Synthesize a subtle, futuristic JARVIS-like chime in pure numpy (no external files)."""
+    sr = 24000
+    if kind == "wake":
+        notes = [(587.33, 0.085), (880.0, 0.14)]  # D5 -> A5 crisp rising tone
+    elif kind == "ack":
+        notes = [(783.99, 0.09)]
+    else:
+        notes = [(523.25, 0.08), (392.0, 0.12)]  # C5 -> G4 soft close
+
+    segments: list[np.ndarray] = []
+    for freq, dur in notes:
+        t = np.linspace(0.0, dur, int(sr * dur), endpoint=False)
+        env = np.sin(np.pi * t / dur) ** 0.65
+        wave_data = (0.65 * np.sin(2 * np.pi * freq * t) + 0.25 * np.sin(4 * np.pi * freq * t)) * env * 0.22
+        segments.append(wave_data)
+    audio = np.concatenate(segments)
+    pcm = np.clip(audio * 32767.0, -32768, 32767).astype(np.int16).tobytes()
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm)
+    return buf.getvalue()
+
+
+def play_audio_bytes(audio_bytes: bytes, fmt: str = "mp3") -> bool:
+    """Play MP3 or WAV audio out loud via PipeWire/system audio players."""
+    if not audio_bytes:
+        return False
+    suffix = f".{fmt.lstrip('.')}"
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+        tmp.write(audio_bytes)
+        tmp_path = Path(tmp.name)
+
+    try:
+        cmd: list[str] | None = None
+        if fmt == "wav":
+            if shutil.which("pw-play"):
+                cmd = ["pw-play", str(tmp_path)]
+            elif shutil.which("paplay"):
+                cmd = ["paplay", str(tmp_path)]
+        if cmd is None:
+            if shutil.which("mpv"):
+                cmd = ["mpv", "--ao=pipewire,pulse", "--no-video", "--really-quiet", str(tmp_path)]
+            elif shutil.which("ffplay"):
+                cmd = ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", str(tmp_path)]
+            elif shutil.which("mpg123") and fmt == "mp3":
+                cmd = ["mpg123", "-o", "pulse", "-q", str(tmp_path)]
+        if cmd is None:
+            return False
+        proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90)
+        return proc.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def notify_desktop(title: str, body: str, urgency: str = "normal", timeout_ms: int = 4500) -> None:
+    """Send a clean synchronous desktop notification on Hyprland/Dunst."""
+    notify = shutil.which("notify-send")
+    if not notify:
+        return
+    try:
+        subprocess.run(
+            [
+                notify,
+                "-a",
+                "OROS",
+                "-u",
+                urgency,
+                "-t",
+                str(timeout_ms),
+                "-h",
+                "string:x-canonical-private-synchronous:oros-wake",
+                title,
+                body[:260],
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def open_or_focus_oros_ui() -> bool:
+    """Focus an existing OROS window in Hyprland or open http://127.0.0.1:8000."""
+    existing = find_window("OROS")
+    if existing and existing.get("address"):
+        res = focus_window(existing["address"])
+        if res.get("ok"):
+            return True
+    url = os.getenv("OROS_WEB_URL", "http://127.0.0.1:8000")
+    return bool(open_url(url).get("ok"))
+
+
+def _get_or_create_voice_conversation() -> int | None:
+    """Keep a dedicated SQLite conversation for background voice commands."""
+    try:
+        CHAT_DB.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(CHAT_DB, timeout=15)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS conversations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                conversation_id INTEGER NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                payload TEXT,
+                created_at REAL NOT NULL,
+                FOREIGN KEY(conversation_id) REFERENCES conversations(id)
+            )
+        """)
+        row = conn.execute(
+            "SELECT id FROM conversations WHERE title=? ORDER BY updated_at DESC LIMIT 1",
+            ("OROS · Voz Global",),
+        ).fetchone()
+        if row:
+            cid = int(row[0])
+        else:
+            now = time.time()
+            cur = conn.execute(
+                "INSERT INTO conversations(title, created_at, updated_at) VALUES(?,?,?)",
+                ("OROS · Voz Global", now, now),
+            )
+            cid = int(cur.lastrowid)
+            conn.commit()
+        conn.close()
+        return cid
+    except sqlite3.Error:
+        return None
+
+
+def _load_recent_voice_history(conversation_id: int | None, limit: int = 8) -> list[dict[str, str]]:
+    if not conversation_id:
+        return []
+    try:
+        conn = sqlite3.connect(CHAT_DB, timeout=15)
+        rows = conn.execute(
+            "SELECT role, content FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT ?",
+            (conversation_id, limit),
+        ).fetchall()
+        conn.close()
+        return [{"role": r[0], "content": r[1]} for r in reversed(rows)]
+    except sqlite3.Error:
+        return []
+
+
+def _save_voice_turn(conversation_id: int | None, user_text: str, result: dict[str, Any]) -> None:
+    if not conversation_id:
+        return
+    try:
+        conn = sqlite3.connect(CHAT_DB, timeout=15)
+        now = time.time()
+        conn.execute(
+            "INSERT INTO messages(conversation_id,role,content,payload,created_at) VALUES(?,?,?,?,?)",
+            (conversation_id, "user", user_text, None, now),
+        )
+        conn.execute(
+            "INSERT INTO messages(conversation_id,role,content,payload,created_at) VALUES(?,?,?,?,?)",
+            (conversation_id, "assistant", result.get("answer", ""), json.dumps(result, ensure_ascii=False), now + 0.001),
+        )
+        conn.execute("UPDATE conversations SET updated_at=? WHERE id=?", (now, conversation_id))
+        conn.commit()
+        conn.close()
+    except sqlite3.Error:
+        pass
+
+
+def write_wake_status(
+    state: str,
+    *,
+    last_heard: str = "",
+    last_reply: str = "",
+    error: str = "",
+) -> None:
+    STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "running": state != "stopped",
+        "pid": os.getpid() if state != "stopped" else None,
+        "state": state,
+        "wake_word": "OROS",
+        "last_heard": last_heard,
+        "last_reply": last_reply[:300],
+        "error": error,
+        "updated_at": time.time(),
+    }
+    tmp = STATUS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, STATUS_FILE)
+
+
+def read_wake_status() -> dict[str, Any]:
+    """Read live status of the always-on wake daemon and verify its PID is alive."""
+    default = {
+        "running": False,
+        "pid": None,
+        "state": "stopped",
+        "wake_word": "OROS",
+        "last_heard": "",
+        "last_reply": "",
+        "error": "",
+        "updated_at": None,
+    }
+    if not STATUS_FILE.is_file():
+        return default
+    try:
+        data = json.loads(STATUS_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return default
+
+    pid = data.get("pid")
+    alive = False
+    if isinstance(pid, int) and pid > 0:
+        try:
+            os.kill(pid, 0)
+            alive = True
+        except OSError:
+            alive = False
+    if not alive:
+        data["running"] = False
+        data["state"] = "stopped"
+        data["pid"] = None
+    else:
+        data["running"] = True
+    return {**default, **data}
+
+
+class WakeDaemon:
+    """Continuous PipeWire microphone listener that wakes whenever 'OROS' is spoken."""
+
+    def __init__(self) -> None:
+        self._stop = False
+        self._recorder: subprocess.Popen[bytes] | None = None
+        self._voice_name = os.getenv("OROS_TTS_VOICE", "en-AU-WilliamMultilingualNeural")
+        self._min_rms = float(os.getenv("OROS_WAKE_MIN_RMS", "0.014"))
+        self._silence_frames = int(float(os.getenv("OROS_WAKE_SILENCE_S", "0.7")) * 1000 / FRAME_MS)
+        self._max_utterance_frames = int(14.0 * 1000 / FRAME_MS)
+        self._active_until = 0.0
+        self._cooldown_until = 0.0
+        self._last_heard = ""
+        self._last_reply = ""
+        self._last_reply_at = 0.0
+        self._speak_lock = threading.Lock()
+        self._wake_chime = generate_chime_wav("wake")
+        self._ack_chime = generate_chime_wav("ack")
+        self._conversation_id = _get_or_create_voice_conversation()
+
+    def _is_echo_of_last_reply(self, text: str) -> bool:
+        """Ignore speaker echo picked up by the microphone right after OROS finishes speaking."""
+        if not self._last_reply or (time.monotonic() - self._last_reply_at) > 10.0:
+            return False
+        heard_tokens = {tok for tok in re.findall(r"[0-9a-zA-ZÀ-ÿ]+", (text or "").casefold()) if len(tok) >= 3}
+        if len(heard_tokens) < 2:
+            return False
+        reply_tokens = {tok for tok in re.findall(r"[0-9a-zA-ZÀ-ÿ]+", self._last_reply.casefold()) if len(tok) >= 3}
+        if not reply_tokens:
+            return False
+        overlap = sum(1 for tok in heard_tokens if tok in reply_tokens)
+        return (overlap / len(heard_tokens)) >= 0.55
+
+    def stop(self, *_args: Any) -> None:
+        self._stop = True
+        self._stop_recorder()
+
+    def _start_recorder(self) -> subprocess.Popen[bytes]:
+        pw_record = shutil.which("pw-record")
+        if pw_record:
+            cmd = [pw_record, "--raw", "--rate=16000", "--channels=1", "--format=s16", "-"]
+        elif shutil.which("parecord"):
+            cmd = ["parecord", "--rate=16000", "--channels=1", "--format=s16le", "--raw"]
+        else:
+            raise RuntimeError("Nenhum gravador PipeWire/PulseAudio (pw-record ou parecord) encontrado.")
+        return subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            bufsize=FRAME_BYTES * 2,
+        )
+
+    def _stop_recorder(self) -> None:
+        if self._recorder is not None:
+            try:
+                self._recorder.terminate()
+                self._recorder.wait(timeout=2)
+            except Exception:
+                try:
+                    self._recorder.kill()
+                except Exception:
+                    pass
+            self._recorder = None
+
+    def _drain_recorder_buffer(self) -> None:
+        """Restart recorder cleanly after speaking so buffered echo audio is discarded."""
+        self._stop_recorder()
+        time.sleep(0.45)
+        self._cooldown_until = time.monotonic() + 0.85
+
+    def _speak(self, text: str, *, drain: bool = True) -> None:
+        if is_ui_voice_active():
+            return
+        with self._speak_lock:
+            if is_ui_voice_active():
+                return
+            write_wake_status("speaking", last_heard=self._last_heard, last_reply=text)
+            self._stop_recorder()
+            cfg = load_voice_config()
+            active_voice = cfg.get("voice") or self._voice_name
+            audio, mime, err = synthesize_speech_with_mime(text, voice=active_voice)
+            if audio and not err and not is_ui_voice_active():
+                fmt = "wav" if "wav" in mime else "mp3"
+                play_audio_bytes(audio, fmt=fmt)
+                self._last_reply_at = time.monotonic()
+            if drain:
+                self._drain_recorder_buffer()
+
+    def _handle_command(self, command: str) -> None:
+        self._last_heard = command
+        if STOP_SESSION_PATTERN.match(command):
+            self._active_until = 0.0
+            write_wake_status("listening", last_heard=command, last_reply=self._last_reply)
+            return
+
+        if UI_OPEN_PATTERN.search(command):
+            open_or_focus_oros_ui()
+            reply = "Interface do OROS aberta na tela."
+            self._last_reply = reply
+            notify_desktop("OROS", reply)
+            self._speak(reply)
+            self._active_until = time.monotonic() + 6.0
+            return
+
+        write_wake_status("processing", last_heard=command, last_reply=self._last_reply)
+        history = _load_recent_voice_history(self._conversation_id)
+        ack = build_instant_ack(command)
+
+        def _on_orch_event(ev: dict[str, Any]) -> None:
+            if ev.get("type") == "prompt" and ev.get("text"):
+                prompt_text = str(ev["text"])
+                notify_desktop("OROS · Terminal", prompt_text, urgency="critical", timeout_ms=7000)
+                self._speak(prompt_text, drain=False)
+
+        if ack:
+            result_box: dict[str, Any] = {}
+
+            def _run_bg() -> None:
+                result_box["result"] = run_orchestrator(
+                    command,
+                    history=history,
+                    voice_mode=True,
+                    on_event=_on_orch_event,
+                )
+
+            worker = threading.Thread(target=_run_bg, name="oros-wake-orch", daemon=True)
+            worker.start()
+            notify_desktop("OROS", ack, timeout_ms=3500)
+            self._speak(ack, drain=False)
+            worker.join()
+            result = result_box.get("result") or {}
+        else:
+            notify_desktop("OROS · Processando", command, timeout_ms=4000)
+            result = run_orchestrator(
+                command,
+                history=history,
+                voice_mode=True,
+                on_event=_on_orch_event,
+            )
+
+        answer = (result.get("answer") or "Desculpe Senhor, não consegui processar isso agora.").strip()
+        self._last_reply = answer
+        _save_voice_turn(self._conversation_id, command, result)
+
+        notify_desktop("OROS", answer, timeout_ms=7000)
+        self._speak(answer, drain=True)
+        # Keep brief follow-up window so user can reply naturally without saying "OROS" again
+        self._active_until = time.monotonic() + 7.0
+        write_wake_status("listening", last_heard=self._last_heard, last_reply=self._last_reply)
+
+    def _process_utterance(self, pcm_bytes: bytes) -> None:
+        if is_ui_voice_active():
+            self._active_until = 0.0
+            return
+        if len(pcm_bytes) < SAMPLE_RATE * SAMPLE_WIDTH * 0.35:
+            return
+        wav_bytes = pcm16_to_wav_bytes(pcm_bytes)
+        stt = transcribe_audio(wav_bytes, mime_type="audio/wav", language="pt")
+        if is_ui_voice_active():
+            self._active_until = 0.0
+            return
+        if not stt.get("ok") or stt.get("empty"):
+            return
+        text = (stt.get("text") or "").strip()
+        if len(text) < 2:
+            return
+
+        print(f"[OROS Wake] Heard: {text!r}", flush=True)
+        now = time.monotonic()
+        in_active_window = now < self._active_until
+        woke, command = extract_wake_command(text)
+
+        if not woke and self._is_echo_of_last_reply(text):
+            print(f"[OROS Wake] Ignored speaker echo: {text!r}", flush=True)
+            return
+
+        if woke:
+            self._last_heard = text
+            print(f"[OROS Wake] Triggered! command={command!r}", flush=True)
+            if command and len(command) >= 2:
+                play_audio_bytes(self._wake_chime, fmt="wav")
+                self._handle_command(command)
+            else:
+                # User called "OROS" and paused -> confirm activation and listen for command
+                write_wake_status("activated", last_heard=text, last_reply=self._last_reply)
+                play_audio_bytes(self._wake_chime, fmt="wav")
+                notify_desktop("OROS ativado", "Pode falar seu comando...", timeout_ms=5000)
+                self._active_until = time.monotonic() + 10.0
+                self._drain_recorder_buffer()
+        elif in_active_window:
+            play_audio_bytes(self._ack_chime, fmt="wav")
+            self._handle_command(text)
+
+    def run(self) -> None:
+        signal.signal(signal.SIGINT, self.stop)
+        signal.signal(signal.SIGTERM, self.stop)
+
+        PID_FILE.parent.mkdir(parents=True, exist_ok=True)
+        PID_FILE.write_text(str(os.getpid()), encoding="utf-8")
+
+        write_wake_status("warming")
+        warmup_stt_async()
+        warmup_llm_async()
+        write_wake_status("listening")
+        notify_desktop("OROS · Escuta Global Ativa", 'Diga "OROS" a qualquer momento para conversar.', timeout_ms=4000)
+
+        pre_buffer: deque[bytes] = deque(maxlen=6)  # 600ms rolling pre-roll
+        speech_frames: list[bytes] = []
+        capturing = False
+        silent_count = 0
+        voiced_streak = 0
+        noise_floor = 0.02
+        calibration_samples: list[float] = []
+        calibrated = False
+
+        try:
+            while not self._stop:
+                if self._recorder is None or self._recorder.poll() is not None:
+                    self._recorder = self._start_recorder()
+                    pre_buffer.clear()
+                    speech_frames.clear()
+                    capturing = False
+                    silent_count = 0
+                    voiced_streak = 0
+                    calibration_samples = []
+                    calibrated = False
+
+                assert self._recorder.stdout is not None
+                chunk = self._recorder.stdout.read(FRAME_BYTES)
+                if not chunk or len(chunk) < FRAME_BYTES:
+                    time.sleep(0.05)
+                    continue
+
+                if is_ui_voice_active():
+                    pre_buffer.clear()
+                    speech_frames.clear()
+                    capturing = False
+                    silent_count = 0
+                    voiced_streak = 0
+                    self._active_until = 0.0
+                    continue
+
+                if time.monotonic() < self._cooldown_until:
+                    continue
+
+                samples = np.frombuffer(chunk, dtype=np.int16).astype(np.float32) / 32768.0
+                rms = float(math.sqrt(float(np.mean(samples * samples))) + 1e-9)
+
+                # Calibrate real room noise floor over the first 400ms (4 frames)
+                if not calibrated:
+                    calibration_samples.append(rms)
+                    if len(calibration_samples) >= 4:
+                        noise_floor = float(np.median(calibration_samples))
+                        calibrated = True
+                        print(f"[OROS Wake] Calibrated noise_floor={noise_floor:.4f}", flush=True)
+                    continue
+
+                start_threshold = max(self._min_rms, noise_floor * 1.90)
+                keep_threshold = max(self._min_rms * 0.8, noise_floor * 1.35)
+
+                if not capturing:
+                    pre_buffer.append(chunk)
+                    if rms > start_threshold:
+                        voiced_streak += 1
+                        if voiced_streak >= 2:
+                            capturing = True
+                            speech_frames = list(pre_buffer)
+                            silent_count = 0
+                    else:
+                        voiced_streak = 0
+                        noise_floor = noise_floor * 0.92 + rms * 0.08
+                else:
+                    speech_frames.append(chunk)
+                    if rms > keep_threshold:
+                        silent_count = 0
+                    else:
+                        silent_count += 1
+
+                    if silent_count >= self._silence_frames or len(speech_frames) >= self._max_utterance_frames:
+                        utterance = b"".join(speech_frames)
+                        speech_frames = []
+                        pre_buffer.clear()
+                        capturing = False
+                        silent_count = 0
+                        voiced_streak = 0
+                        try:
+                            self._process_utterance(utterance)
+                        except Exception as exc:
+                            print(f"[OROS Wake] Error: {exc}", flush=True)
+                            write_wake_status("listening", last_heard=self._last_heard, error=str(exc))
+        finally:
+            self._stop_recorder()
+            write_wake_status("stopped", last_heard=self._last_heard, last_reply=self._last_reply)
+            PID_FILE.unlink(missing_ok=True)
+
+
+def start_wake_daemon_process() -> dict[str, Any]:
+    """Spawn the wake daemon as a detached background process if not already running."""
+    status = read_wake_status()
+    if status.get("running"):
+        return {"ok": True, "already_running": True, **status}
+    python_bin = str(ROOT / ".venv" / "bin" / "python")
+    if not Path(python_bin).is_file():
+        python_bin = sys.executable
+    log_path = ROOT / "data" / "wake-daemon.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_file = open(log_path, "ab")
+    subprocess.Popen(
+        [python_bin, "-m", "backend.wake_daemon"],
+        cwd=str(ROOT),
+        stdout=log_file,
+        stderr=log_file,
+        start_new_session=True,
+    )
+    time.sleep(0.5)
+    return {"ok": True, "already_running": False, **read_wake_status()}
+
+
+def stop_wake_daemon_process() -> dict[str, Any]:
+    """Stop the running wake daemon process cleanly."""
+    status = read_wake_status()
+    pid = status.get("pid")
+    if not status.get("running") or not pid:
+        return {"ok": True, "running": False, "state": "stopped"}
+    try:
+        os.kill(int(pid), signal.SIGTERM)
+        for _ in range(20):
+            time.sleep(0.1)
+            try:
+                os.kill(int(pid), 0)
+            except OSError:
+                break
+    except OSError:
+        pass
+    return {"ok": True, **read_wake_status()}
+
+
+def main() -> None:
+    WakeDaemon().run()
+
+
+if __name__ == "__main__":
+    main()

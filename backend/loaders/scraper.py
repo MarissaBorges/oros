@@ -40,7 +40,7 @@ def scraper_docs(
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"}:
         raise ValueError("Only HTTP(S) documentation URLs are supported")
-    collection = re.sub(r"[^A-Za-z0-Z0-9_.-]+", "-", nome_colecao).strip("-") or "docs"
+    collection = re.sub(r"[^A-Za-z0-9_.-]+", "-", nome_colecao).strip("-") or "docs"
     output = Path(__file__).resolve().parents[2] / "data" / "collections" / collection
     output.mkdir(parents=True, exist_ok=True)
     seen = set()
@@ -68,7 +68,7 @@ def scraper_docs(
             text = raw
             links = []
         if text.strip():
-            name = re.sub(r"[^A-Za-Z0-9]+", "-", urlparse(current).path).strip("-") or "index"
+            name = re.sub(r"[^A-Za-z0-9]+", "-", urlparse(current).path).strip("-") or "index"
             (output / f"{name}-{saved + 1}.txt").write_text(text, encoding="utf-8")
             saved += 1
         if acessar_links_internos and depth < profundidade:

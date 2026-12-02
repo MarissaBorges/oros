@@ -13,7 +13,7 @@ from .desktop import active_windows, run
 
 
 TRACE_PATTERNS = (
-    re.compile(r"(?P<file>[A-Za-z0-Z0-9_./-]+\.[A-Za-z0-9]+):(?P<line>\d+)", re.I),
+    re.compile(r"(?P<file>[A-Za-z0-9_./-]+\.[A-Za-z0-9]+):(?P<line>\d+)", re.I),
     re.compile(r"(?:File [\"'](?P<pyfile>[^\"']+)[\"'], line (?P<pyline>\d+))", re.I),
 )
 
@@ -47,15 +47,17 @@ def active_window() -> dict | None:
     }
 
 
-def infer_project(text: str = "") -> dict:
+def infer_project(text: str = "", active: dict | None = None) -> dict:
     dev_root = Path("/home/borges/dev")
-    combined = f"{text} {active_window() or ''}".casefold()
+    window = active if active is not None else active_window()
+    combined = f"{text} {window or ''}".casefold()
     candidates = []
-    for project in dev_root.iterdir():
-        if not project.is_dir() or project.name.startswith("."):
-            continue
-        if project.name.casefold() in combined:
-            candidates.append(project)
+    if dev_root.is_dir():
+        for project in dev_root.iterdir():
+            if not project.is_dir() or project.name.startswith("."):
+                continue
+            if project.name.casefold() in combined:
+                candidates.append(project)
     if candidates:
         project = candidates[0]
         return {"detected": True, "name": project.name, "path": str(project)}
@@ -88,5 +90,5 @@ def snapshot() -> dict:
             "truncated": len(text) > 5000,
         },
         "trace": extract_trace_context(text),
-        "project": infer_project(text),
+        "project": infer_project(text, active=active),
     }
