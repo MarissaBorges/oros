@@ -37,6 +37,7 @@ from backend.infrastructure.persistence.repositories.knowledge import (
 )
 from backend.infrastructure.models.inference_runtime import InferenceRuntime
 from backend.infrastructure.models.local_provider import LocalModelProvider
+from backend.observability import EvidenceAuditor, ExecutionTracer, MetricsCollector
 from backend.runtime.background.task_scheduler import BackgroundExecutionRuntime
 from backend.runtime.conversation.conversation_manager import ConversationalRuntime
 from backend.runtime.conversation.notification_manager import NotificationManager
@@ -83,6 +84,9 @@ class OrosApplication:
         knowledge_retriever: KnowledgeRetriever | None = None,
         knowledge_context_manager: KnowledgeContextManager | None = None,
         research_mode: ResearchMode | None = None,
+        tracer: ExecutionTracer | None = None,
+        metrics: MetricsCollector | None = None,
+        evidence_auditor: EvidenceAuditor | None = None,
         recover_on_start: bool | None = None,
     ) -> None:
         self.context = context
@@ -113,6 +117,9 @@ class OrosApplication:
         self.knowledge_retriever = knowledge_retriever
         self.knowledge_context_manager = knowledge_context_manager
         self.research_mode = research_mode
+        self.tracer = tracer
+        self.metrics = metrics
+        self.evidence_auditor = evidence_auditor
         self._recover_on_start = recover_on_start
         self.state = LifecycleState.CREATED
         self._lock = threading.Lock()
@@ -178,6 +185,10 @@ class OrosApplication:
             "offline_mode": cfg.system.offline_mode,
             "default_profile": cfg.routing.default_profile.value,
             "runtime": self.background_runtime.status(),
+            "observability": {
+                "spans": self.tracer.summary()["total_spans"] if self.tracer is not None else 0,
+                "metrics_ready": self.metrics is not None,
+            },
         }
 
     def __enter__(self) -> "OrosApplication":

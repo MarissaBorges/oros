@@ -48,6 +48,7 @@ from backend.infrastructure.persistence.repositories import (
     SQLiteKnowledgeRepository,
     create_sqlite_repositories,
 )
+from backend.observability import EvidenceAuditor, ExecutionTracer, MetricsCollector
 from backend.observability.logging.structured_logger import StructuredLogger
 from backend.security.execution_gateway import ActionOutcome, ExecutionGateway, RegisteredAction
 from backend.runtime.background import (
@@ -281,6 +282,26 @@ def create_application(
         direct_responder=direct_responder,
         focus_guardian=focus_guardian,
     )
+    tracer = ExecutionTracer(
+        log_dir=resolved_logs,
+        logger=logger.with_context(component="tracer"),
+    )
+    metrics = MetricsCollector(
+        tasks=repos.tasks,
+        evidences=repos.evidences,
+        events=repos.events,
+        execution_logs=repos.execution_logs,
+        knowledge_store=knowledge_store,
+        resource_probe=resource_probe,
+    )
+    metrics.attach_event_bus(event_bus)
+    evidence_auditor = EvidenceAuditor(
+        tasks=repos.tasks,
+        evidences=repos.evidences,
+        execution_logs=repos.execution_logs,
+        evolution=repos.evolution,
+        knowledge_store=knowledge_store,
+    )
 
     app = OrosApplication(
         context=context,
@@ -311,6 +332,9 @@ def create_application(
         knowledge_retriever=knowledge_retriever,
         knowledge_context_manager=knowledge_context_manager,
         research_mode=research_mode,
+        tracer=tracer,
+        metrics=metrics,
+        evidence_auditor=evidence_auditor,
         recover_on_start=recover_on_start,
     )
     if auto_start:
