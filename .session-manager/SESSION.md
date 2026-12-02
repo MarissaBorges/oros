@@ -3,7 +3,7 @@
 - Updated: 2026-12-01 (America/Sao_Paulo)
 - Project: oros
 - Branch: main
-- Working tree: Phase 1.5 implementation verified; local commit pending at snapshot write.
+- Working tree: Phase 1.5 committed locally as `88f9148`.
 
 ## Current task
 - ID: OROS-F15
