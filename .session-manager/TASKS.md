@@ -4,20 +4,9 @@
 
 ## Active
 
-_Nenhuma tarefa ativa no momento; `OROS-F25` concluída localmente. Próxima tarefa do backlog: `OROS-F26`._
+_Nenhuma tarefa ativa no momento; `OROS-F26` concluída localmente. Próxima tarefa do backlog: `OROS-F27`._
 
 ## Backlog
-
-### OROS-F26 — [Etapa 2.6 · Antigravity CLI] Inspeção de Capacidades e AntigravityAdapter Independente
-
-- Status: backlog
-- Created: 2026-12-02T14:20:00-03:00
-- Updated: 2026-12-02
-- Objective: Inspecionar o `agy 1.5.17` efetivamente instalado, mapear suas capacidades e implementar `AntigravityAdapter` independente (`backend/tools/antigravity/`) com sessões, monitoramento de processos, retorno estruturado e geração de `Evidence` via `ExecutionGateway`.
-- Acceptance criteria:
-  - [ ] 2.6.1 Inspecionar `agy 1.5.17` instalado e documentar comandos, flags e contratos suportados
-  - [ ] 2.6.2 Implementar `AntigravityAdapter` em `backend/tools/antigravity/` com sessões, monitoramento, cancelamento e integração ao `ExecutionGateway` (`E2-06`, `E2-14`, `E2-15`)
-- Next action: Depende da conclusão de `OROS-F23` e `OROS-F25`.
 
 ### OROS-F27 — [Etapa 2.7 · Whisper & Voz] Modularização ASR, Correção Contextual e Benchmark WER
 
@@ -54,6 +43,24 @@ _Nenhuma tarefa ativa no momento; `OROS-F25` concluída localmente. Próxima tar
 - Next action: Depende da conclusão de `OROS-F21`..`OROS-F28`.
 
 ## Completed
+
+### OROS-F26 — [Etapa 2.6 · Antigravity CLI] Inspeção de Capacidades e AntigravityAdapter Independente
+
+- Status: completed
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-02
+- Objective: Inspecionar o `agy 1.5.17` efetivamente instalado, mapear suas capacidades e implementar `AntigravityAdapter` independente (`backend/tools/antigravity/`) com sessões, monitoramento de processos, retorno estruturado e geração de `Evidence` via `ExecutionGateway`.
+- Acceptance criteria:
+  - [x] 2.6.1 Inspecionar `agy 1.5.17` instalado e documentar comandos, flags e contratos suportados
+  - [x] 2.6.2 Implementar `AntigravityAdapter` em `backend/tools/antigravity/` com sessões, monitoramento, cancelamento e integração ao `ExecutionGateway` (`E2-06`, `E2-14`, `E2-15`)
+- Progress:
+  - Inspecionado `/usr/bin/agy 1.5.17` (`--version`, `--help`, `acp`, `models`, `agent`) e fechada a Decisão #7 (subprocesso controlado com `--print --output-format json --sandbox` atrás de `ExternalAgentAdapter`/`AntigravityAdapter`).
+  - Criado `backend/tools/antigravity/` (`adapter.py`, `antigravity_tools.py`, `__init__.py`) com `inspect_capabilities()`, validação de diretórios/symlinks em allowlist, bloqueio de `--dangerously-skip-permissions`/flags remotas, sessões persistentes com retomada `--conversation`, limites de saída, timeout + `os.killpg`, ferramentas `antigravity_inspect`/`antigravity_plan`/`antigravity_execute` no `ExecutionGateway` e handler background `antigravity_task` em `backend/app/bootstrap.py`.
+- Evidence:
+  - `.venv/bin/pytest -v tests/tools/ tests/integration/test_fnd_foundation.py`: `31 passed in 3.78s` (incluindo `test_real_installed_agy_cli_capabilities_inspection` e `test_evidence_honesty_e2.py`).
+  - Suíte completa offline `.venv/bin/pytest --ignore=vendor --deselect=tests/test_api.py::test_vault_notes_endpoint`: `170 passed, 1 deselected in 19.32s`.
+  - Relatório registrado em [fase-2-6-validation.md](notes/fase-2-6-validation.md).
+- Next action: Aguardar autorização do usuário para iniciar `OROS-F27` (Etapa 2.7 · Modularização `backend/speech/`, Whisper Small, VAD, vocabulário YAML, pós-correção sem alucinação e benchmark WER).
 
 ### OROS-F25 — [Etapa 2.5 · Terminal Specialist] Executor Controlado, Permissões e Cancelamento
 
