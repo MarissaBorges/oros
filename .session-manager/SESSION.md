@@ -3,28 +3,27 @@
 - Updated: 2026-12-02 (America/Sao_Paulo)
 - Project: oros
 - Branch: main
-- Working tree: `OROS-F21` and `OROS-F22` completed locally on branch `main`; two unrelated staged renames under `frontend/assets/` preserved untouched in the index; no remote push.
+- Working tree: `OROS-F21`, `OROS-F22`, and `OROS-F23` completed locally on branch `main`; two unrelated staged renames under `frontend/assets/` preserved untouched in the index; no remote push.
 
 ## Current task
-- Active: none (`OROS-F22` completed).
-- Next backlog item: `OROS-F23` (Etapa 2.3 · Tool Calling, Structured Output e integração ao `ExecutionGateway`).
+- Active: none (`OROS-F23` completed).
+- Next backlog item: `OROS-F24` (Etapa 2.4 · Knowledge Mode, Busca Web Controlada, Checkpoints Markdown e `VaultManager`).
 
 ## Progress and evidence
-- Evaluated 4 candidates across 3 families (`qwen2.5:3b`, `qwen3:4b-instruct`, `gemma4:e2b`, `phi4-mini:latest`) across 10 PT-BR dimensions on Ollama and `llama.cpp` (`tests/benchmarks/benchmark_f22.py`), calibrated 4 offload/KV-cache tiers (`-ngl 99 -fa on -ctk/-ctv q8_0` saves `262 MiB` at `43.15 tok/s` with `1.000` quality), measured Ollama swap (`~2.4–3.4 s`), and validated concurrent Whisper Small `cpu/int8` + GPU LLM + background I/O.
-- Evolved `ModelProfile.SPECIALIST`, `ModelCatalogEntry`, `RoutingDecision`, `DefaultModelRouter` (catalog/capability/VRAM/priority-driven), `InferenceRuntime` (multi-provider dispatch & on-demand unload), `backend/config/defaults/default.yaml`, and `tests/unit/test_model_router_f22.py`.
-- Reconciled F21 KV cache measurement (`576.00 MiB`, not `5700 MiB`) and recorded [ADR-0003](decisions/0003-local-model-selection-and-resource-aware-routing.md) + [fase-2-2-benchmark.md](notes/fase-2-2-benchmark.md).
-- Verified offline suite: `118 passed, 1 deselected in 10.84s` + `compileall` exit 0.
+- Added strict Pydantic v2 tool/structured contracts (`ToolCallRequest`, `ToolExecutionResult`, `StructuredOutputValidation`, `ToolSpecSummary`, `validate_json_schema`, `validate_structured_output`) in `backend/contracts/tools.py` and schema enforcement in `LocalModelProvider`, `LlamaCppModelProvider`, and `OpenAIModelProvider`.
+- Unified `ToolRegistry`, `CognitiveEngine`, and `bootstrap.py` through thread-safe `ExecutionGateway` (`RLock`, `parameter_schema`, `specialist`, audited pre-execution rejections, and `awaiting_approval` tool loop protection); added `backend/prompts/modes/specialist.md`.
+- Verified offline (`tests/integration/test_tool_calling_f23.py` security/P0/P3/P4/injection/failure/8-thread concurrency/bootstrap) and live (`tests/benchmarks/validate_tool_calling_f23.py`) on Ollama and `llama.cpp` `qwen3:4b-instruct` (recorded in `.session-manager/notes/fase-2-3-validation.md`).
 
 ## Decisions and limitations
-- **ADR-0003:** `qwen2.5:3b` (Ollama) selected as fast resident main model (`general`/`knowledge`); `qwen3:4b-instruct` (`on_demand: true`) selected for `specialist`/`deep_reasoning` (Ollama swap or `llama.cpp` Q8 KV); `gemma4:e2b` kept as alternative requiring explicit `metadata={"think": False}`; `phi4-mini` rejected for tool profiles (`0.00` tool calling).
-- Whisper Small runs on `cpu/int8` (`0 MiB` VRAM) because `cublas12` is absent on CUDA `13.5`, while `ModelRouter` enforces `whisper_vram_reserve_mb: 1400` when GPU reservation is requested.
+- Continuing ADR-0001 (`backend/` in-place) and ADR-0003 (`qwen2.5:3b` resident + `qwen3:4b-instruct` `SPECIALIST` on-demand).
+- Live E2E confirmed `qwen2.5:3b` dropped a P0 tool call under the full `ContextEngine` prompt while `qwen3:4b-instruct` succeeded 100% on both Ollama and `llama.cpp`, matching ADR-0003's specialist routing assignment.
 - Commits are strictly local (`NO git push`).
 
 ## Next actions
-1. Review [fase-2-2-benchmark.md](notes/fase-2-2-benchmark.md) and [ADR-0003](decisions/0003-local-model-selection-and-resource-aware-routing.md), then approve starting `OROS-F23`.
+1. Review `.session-manager/notes/fase-2-3-validation.md` and approve starting `OROS-F24` (Etapa 2.4).
 
 ## Read first next session
-- `.session-manager/notes/fase-2-2-benchmark.md`
-- `.session-manager/decisions/0003-local-model-selection-and-resource-aware-routing.md`
+- `.session-manager/notes/fase-2-3-validation.md`
+- `.session-manager/notes/etapa-2-wbs.md`
 - `.session-manager/TASKS.md`
 - `PROJECT_CONTEXT.md`

@@ -4,20 +4,9 @@
 
 ## Active
 
-_Nenhuma tarefa ativa no momento; `OROS-F22` concluída localmente. Próxima tarefa do backlog: `OROS-F23`._
+_Nenhuma tarefa ativa no momento; `OROS-F23` concluída localmente. Próxima tarefa do backlog: `OROS-F24`._
 
 ## Backlog
-
-### OROS-F23 — [Etapa 2.3 · Tool Calling] Contratos Estruturados, Validação e Integração ao Execution Gateway
-
-- Status: backlog
-- Created: 2026-12-02T14:20:00-03:00
-- Updated: 2026-12-02
-- Objective: Consolidar contratos de saída estruturada e tool calling com validação estrita de parâmetros no `ModelProvider`/`ToolRegistry`, garantindo que o modelo apenas solicite ferramentas e toda execução passe pelo `ExecutionGateway`.
-- Acceptance criteria:
-  - [ ] 2.3.1 Implementar validação rigorosa de schemas de saída estruturada e tool calls no `LlamaCppModelProvider` e `backend/cognition/tool_use.py`
-  - [ ] 2.3.2 Integrar solicitações de ferramenta do `CognitiveEngine` ao `ExecutionGateway` impedindo execução direta pelo modelo (`E2-04`, `E2-14`)
-- Next action: Depende da conclusão de `OROS-F22`.
 
 ### OROS-F24 — [Etapa 2.4 · Knowledge Mode] Busca Web Controlada, Checkpoints Markdown e VaultManager
 
@@ -88,6 +77,23 @@ _Nenhuma tarefa ativa no momento; `OROS-F22` concluída localmente. Próxima tar
 - Next action: Depende da conclusão de `OROS-F21`..`OROS-F28`.
 
 ## Completed
+
+### OROS-F23 — [Etapa 2.3 · Tool Calling] Contratos Estruturados, Validação e Integração ao Execution Gateway
+
+- Status: completed
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-02
+- Objective: Consolidar contratos de saída estruturada e tool calling com validação estrita de parâmetros no `ModelProvider`/`ToolRegistry`, garantindo que o modelo apenas solicite ferramentas e toda execução passe pelo `ExecutionGateway`.
+- Acceptance criteria:
+  - [x] 2.3.1 Implementar validação rigorosa de schemas de saída estruturada e tool calls no `LlamaCppModelProvider` e `backend/cognition/tool_use.py`
+  - [x] 2.3.2 Integrar solicitações de ferramenta do `CognitiveEngine` ao `ExecutionGateway` impedindo execução direta pelo modelo (`E2-04`, `E2-14`)
+- Progress:
+  - Criados contratos Pydantic estritos (`ToolCallRequest`, `ToolExecutionResult`, `StructuredOutputValidation`, `ToolSpecSummary`, `validate_json_schema`, `validate_structured_output`) em `backend/contracts/tools.py` e validação nos 3 provedores (`LocalModelProvider`, `LlamaCppModelProvider`, `OpenAIModelProvider`).
+  - Integrados `ToolRegistry` e `CognitiveEngine` ao `ExecutionGateway` em `bootstrap.py`, com `RLock`, `parameter_schema`, suporte a múltiplos especialistas, rejeições auditadas em `execution_logs`, `backend/prompts/modes/specialist.md` e bloqueio de repetição em `awaiting_approval`.
+- Evidence:
+  - Offline: `tests/integration/test_tool_calling_f23.py` (segurança P0/P3/P4/injeção, falhas, 8 threads concorrentes em SQLite WAL, multi-especialistas e bootstrap); suíte completa `--ignore=vendor --deselect=tests/test_api.py::test_vault_notes_endpoint`.
+  - Ao vivo ([fase-2-3-validation.md](notes/fase-2-3-validation.md)): `qwen3:4b-instruct` passou E2E no Ollama (`structured_valid=True`, P0 `ev_475447cc307f4b89`, P3 `awaiting_approval` sem execução) e no `llama.cpp` Q8_0 KV (`structured_valid=True`, P0 `ev_10dc36f07be64463`, P3 `awaiting_approval` sem execução).
+- Next action: Aguardar direcionamento do usuário para iniciar `OROS-F24` (Etapa 2.4 · Knowledge Mode, Busca Web via Gateway, Checkpoints Markdown e `VaultManager`).
 
 ### OROS-F22 — [Etapa 2.2 · Modelo Principal] Benchmark Real, Calibração e Perfis do Model Router
 

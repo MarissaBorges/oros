@@ -7,7 +7,7 @@
 - Name: O.R.O.S. (Operational Reasoning and Orchestration System)
 - Purpose: Local-first, modular, event-driven personal operating assistant and voice command deck for Arch Linux (Hyprland + PipeWire), evolving from the existing Django + OpenJarvis assistant into the full Etapa 1 architecture (`etapa_1_oros.md` v2.0).
 - Users: Single local operator ("Senhor").
-- Current status: Active codebase on branch `main`; Etapa 1 (`OROS-F11`..`OROS-F19`) and Etapa 2 Phases 2.1–2.2 (`OROS-F21`, `OROS-F22`) implemented and validated locally.
+- Current status: Active codebase on branch `main`; Etapa 1 (`OROS-F11`..`OROS-F19`) and Etapa 2 Phases 2.1–2.3 (`OROS-F21`..`OROS-F23`) implemented and validated locally.
 
 ## 2. Technology stack
 - Languages: Python 3.12 (`>=3.12,<3.14`), JavaScript/HTML/CSS (vanilla frontend).
@@ -67,8 +67,8 @@
 - Local services: `ollama.service` (CUDA inference), `oros-server.service` (Django UI/API), `oros-wake.service` (PipeWire wake daemon).
 
 ## 8. Current capabilities
-- Implemented: Existing Django/OpenJarvis orchestrator, STT/TTS/wake voice pipeline, Obsidian vault CRUD/graph, Arch Sentinel, Guardian approval table, Antigravity `agy` delegation, RAG/learned memory FTS5, Frontend Studio; full Etapa 1 foundation (`OROS-F11`..`OROS-F19`); Etapa 2 `OROS-F21` (`ModelProvider` evolution, `LlamaCppModelProvider`, `OpenAIModelProvider` stub + US$ 10 budget cap, local `llama.cpp` CUDA `sm_75` build) and `OROS-F22` (10-dimension PT-BR benchmark across 4 candidates, offload/KV calibration, Whisper coexistence evaluation, catalog/resource-aware `DefaultModelRouter` + `SPECIALIST` profile).
-- Pending: Etapa 2 remaining backlog (`OROS-F23`..`OROS-F29`) and legacy Django/OpenJarvis path unification.
+- Implemented: Existing Django/OpenJarvis orchestrator, STT/TTS/wake voice pipeline, Obsidian vault CRUD/graph, Arch Sentinel, Guardian approval table, Antigravity `agy` delegation, RAG/learned memory FTS5, Frontend Studio; full Etapa 1 foundation (`OROS-F11`..`OROS-F19`); Etapa 2 `OROS-F21` (`ModelProvider` evolution, `LlamaCppModelProvider`, `OpenAIModelProvider` stub + US$ 10 budget cap, local `llama.cpp` CUDA `sm_75` build), `OROS-F22` (10-dimension PT-BR benchmark across 4 candidates, offload/KV calibration, Whisper coexistence evaluation, catalog/resource-aware `DefaultModelRouter` + `SPECIALIST` profile), and `OROS-F23` (`backend/contracts/tools.py` strict schemas, JSON Schema validation in providers, unified `ToolRegistry`/`CognitiveEngine` -> `ExecutionGateway` integration).
+- Pending: Etapa 2 remaining backlog (`OROS-F24`..`OROS-F29`) and legacy Django/OpenJarvis path unification.
 - Planned: Cloud enhancement, advanced semantic memory, broad MCP ecosystem (out of Etapa 1 core scope per §19).
 
 ## 9. Constraints and non-goals
