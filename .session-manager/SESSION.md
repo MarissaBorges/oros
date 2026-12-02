@@ -3,7 +3,7 @@
 - Updated: 2026-12-01 (America/Sao_Paulo)
 - Project: oros
 - Branch: main
-- Working tree: Phase 1.4 implementation ready for local commit; earlier commits remain local.
+- Working tree: clean after local Phase 1.4 commit `cc77a3a`; commits remain local.
 
 ## Current task
 - ID: OROS-F14
@@ -12,6 +12,7 @@
 
 ## Progress and evidence
 - Guardian policy edit explicitly approved by user and committed as `53060f7`.
+- Cognitive Core committed as `cc77a3a`.
 - Added `backend/cognition/`, modular `backend/prompts/`, and `backend/security/input_validation.py`.
 - Bootstrap exposes `OrosApplication.cognitive_engine` and one registered read-only time tool.
 - `tests/behavioral/test_cog_phase14.py`: 6 passed; full regression: 72 passed excluding the vault test dependent on an external path.
