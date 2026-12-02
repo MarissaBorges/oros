@@ -20,6 +20,7 @@ from .conversations import SQLiteConversationRepository
 from .events import SQLiteEventRepository
 from .evidence import SQLiteEvidenceRepository
 from .evolution import SQLiteEvolutionProposalRepository
+from .evolution_changes import SQLiteEvolutionChangeSetRepository
 from .execution_logs import SQLiteExecutionLogRepository
 from .focus import SQLiteFocusObjectiveRepository
 from .prompts import SQLitePromptVersionRepository
@@ -55,6 +56,7 @@ __all__ = [
     "SQLiteConversationRepository",
     "SQLiteEventRepository",
     "SQLiteEvidenceRepository",
+    "SQLiteEvolutionChangeSetRepository",
     "SQLiteEvolutionProposalRepository",
     "SQLiteExecutionLogRepository",
     "SQLiteFocusObjectiveRepository",

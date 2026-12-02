@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from enum import Enum
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from .common import BaseContract, make_id, utc_now
 from .evidence import Evidence
@@ -28,6 +28,7 @@ class EvolutionStatus(str, Enum):
     AWAITING_APPROVAL = "awaiting_approval"
     APPROVED = "approved"
     TESTING = "testing"
+    VALIDATED = "validated"
     APPLIED = "applied"
     REJECTED = "rejected"
     ROLLED_BACK = "rolled_back"
@@ -50,3 +51,24 @@ class EvolutionProposal(BaseContract):
     evidences: list[Evidence] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
+
+
+class EvolutionChangeSet(BaseContract):
+    """Immutable staged candidate and the exact baseline needed for rollback."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        validate_assignment=True,
+        str_strip_whitespace=False,
+    )
+
+    proposal_id: str = Field(min_length=1)
+    target_path: str = Field(min_length=1)
+    kind: str = Field(pattern=r"^(prompt|config|file)$")
+    baseline_text: str
+    candidate_text: str = Field(min_length=1)
+    baseline_hash: str = Field(min_length=64, max_length=64)
+    candidate_hash: str = Field(min_length=64, max_length=64)
+    version_from: str | None = None
+    version_to: str = Field(min_length=1)
+    created_at: datetime = Field(default_factory=utc_now)

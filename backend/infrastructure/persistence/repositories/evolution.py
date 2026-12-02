@@ -40,11 +40,24 @@ class SQLiteEvolutionProposalRepository:
         with self.db.transaction() as conn:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO evolution_proposals (
+                INSERT INTO evolution_proposals (
                     id, category, feedback_summary, hypothesis, target_components_json,
                     target_files_json, requires_approval, status, version_from, version_to,
                     justification, evidences_json, created_at, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    category = excluded.category,
+                    feedback_summary = excluded.feedback_summary,
+                    hypothesis = excluded.hypothesis,
+                    target_components_json = excluded.target_components_json,
+                    target_files_json = excluded.target_files_json,
+                    requires_approval = excluded.requires_approval,
+                    status = excluded.status,
+                    version_from = excluded.version_from,
+                    version_to = excluded.version_to,
+                    justification = excluded.justification,
+                    evidences_json = excluded.evidences_json,
+                    updated_at = excluded.updated_at
                 """,
                 (
                     validated.id,

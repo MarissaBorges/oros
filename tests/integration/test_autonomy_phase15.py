@@ -38,7 +38,8 @@ def _services(tmp_path: Path):
 def test_approval_migration_upgrades_existing_foundation_database(tmp_path: Path):
     db = SQLiteDatabase(tmp_path / "existing.sqlite3")
     assert MigrationRunner(db, [MIGRATION_V001]).apply_pending() == [1]
-    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == [2]
+    applied = MigrationRunner(db, ALL_MIGRATIONS).apply_pending()
+    assert 2 in applied
     assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == []
 
 

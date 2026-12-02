@@ -8,13 +8,24 @@ from typing import Any
 
 from backend.contracts.events import Event, StandardEventType
 from backend.cognition.engine import CognitiveEngine
+from backend.cognition.prompt_registry import PromptRegistry
+from backend.evolution import (
+    ChangePlanner,
+    PatchGenerator,
+    RollbackManager,
+    VersionManager,
+)
 from backend.focus import FocusGuardian, ObjectiveManager
 from backend.personality import PersonalityEngine
+from backend.autonomy.permissions import ApprovalManager
 from backend.autonomy.proactivity.evidence_tracker import EvidenceTracker
 from backend.autonomy.proactivity.initiative_engine import InitiativeEngine
 from backend.core.application_context import ApplicationContext
 from backend.core.orchestrator import CoreOrchestrator
 from backend.infrastructure.persistence.database import MigrationRunner, SQLiteDatabase
+from backend.infrastructure.persistence.repositories.evolution_changes import (
+    SQLiteEvolutionChangeSetRepository,
+)
 from backend.infrastructure.models.inference_runtime import InferenceRuntime
 from backend.infrastructure.models.local_provider import LocalModelProvider
 from backend.runtime.background.task_scheduler import BackgroundExecutionRuntime
@@ -51,6 +62,13 @@ class OrosApplication:
         personality_engine: PersonalityEngine | None = None,
         objective_manager: ObjectiveManager | None = None,
         focus_guardian: FocusGuardian | None = None,
+        prompt_registry: PromptRegistry | None = None,
+        approval_manager: ApprovalManager | None = None,
+        evolution_changes: SQLiteEvolutionChangeSetRepository | None = None,
+        evolution_planner: ChangePlanner | None = None,
+        evolution_patch_generator: PatchGenerator | None = None,
+        evolution_version_manager: VersionManager | None = None,
+        evolution_rollback_manager: RollbackManager | None = None,
         recover_on_start: bool | None = None,
     ) -> None:
         self.context = context
@@ -69,6 +87,13 @@ class OrosApplication:
         self.personality_engine = personality_engine
         self.objective_manager = objective_manager
         self.focus_guardian = focus_guardian
+        self.prompt_registry = prompt_registry
+        self.approval_manager = approval_manager
+        self.evolution_changes = evolution_changes
+        self.evolution_planner = evolution_planner
+        self.evolution_patch_generator = evolution_patch_generator
+        self.evolution_version_manager = evolution_version_manager
+        self.evolution_rollback_manager = evolution_rollback_manager
         self._recover_on_start = recover_on_start
         self.state = LifecycleState.CREATED
         self._lock = threading.Lock()

@@ -118,3 +118,7 @@ class SQLitePromptVersionRepository:
             ).fetchone()
             assert updated is not None
             return _row_to_prompt(updated)
+
+    def deactivate_all(self, prompt_name: str) -> None:
+        with self.db.transaction() as conn:
+            conn.execute("UPDATE prompt_versions SET active = 0 WHERE prompt_name = ?", (prompt_name,))

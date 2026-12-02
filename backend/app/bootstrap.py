@@ -16,6 +16,13 @@ from backend.autonomy.proactivity import DiscoveryAnalyzer, EvidenceTracker, Ini
 from backend.cognition.engine import CognitiveEngine
 from backend.cognition.prompt_registry import PromptRegistry
 from backend.cognition.tool_use import ToolDefinition, ToolRegistry
+from backend.evolution import (
+    ChangePlanner,
+    PatchGenerator,
+    RollbackManager,
+    TestRunner,
+    VersionManager,
+)
 from backend.focus import FocusGuardian, ObjectiveManager
 from backend.personality import PersonalityEngine
 from backend.contracts.evidence import Evidence, EvidenceType
@@ -30,7 +37,10 @@ from backend.infrastructure.persistence.database import MigrationRunner, SQLiteD
 from backend.infrastructure.models.inference_runtime import InferenceRuntime
 from backend.infrastructure.models.local_provider import LocalModelProvider
 from backend.infrastructure.persistence.migrations import ALL_MIGRATIONS
-from backend.infrastructure.persistence.repositories import create_sqlite_repositories
+from backend.infrastructure.persistence.repositories import (
+    SQLiteEvolutionChangeSetRepository,
+    create_sqlite_repositories,
+)
 from backend.observability.logging.structured_logger import StructuredLogger
 from backend.security.execution_gateway import ActionOutcome, ExecutionGateway, RegisteredAction
 from backend.runtime.background import (
@@ -164,8 +174,40 @@ def create_application(
     focus_guardian = FocusGuardian(objective_manager)
     initiative_engine = InitiativeEngine(DiscoveryAnalyzer())
     initiative_engine.observe_completed_tasks(event_bus, repos.tasks, repos.evidences)
+    approval_manager = ApprovalManager(db)
     execution_gateway = ExecutionGateway(
-        PermissionManager(policy_manager), ApprovalManager(db), evidence_tracker, repos.execution_logs,
+        PermissionManager(policy_manager), approval_manager, evidence_tracker, repos.execution_logs,
+    )
+    evolution_changes = SQLiteEvolutionChangeSetRepository(db)
+    evolution_planner = ChangePlanner(repos.evolution, config_manager)
+    evolution_patch_generator = PatchGenerator(
+        repos.evolution,
+        evolution_changes,
+        prompt_registry,
+        config_manager,
+        repos.configs,
+    )
+    evolution_test_runner = TestRunner()
+    evolution_rollback_manager = RollbackManager(
+        repos.evolution,
+        evolution_changes,
+        prompt_registry,
+        config_manager,
+        repos.configs,
+        evidences=repos.evidences,
+        event_bus=event_bus,
+    )
+    evolution_version_manager = VersionManager(
+        repos.evolution,
+        evolution_changes,
+        prompt_registry,
+        config_manager,
+        repos.configs,
+        approval_manager,
+        evolution_test_runner,
+        evolution_rollback_manager,
+        evidences=repos.evidences,
+        event_bus=event_bus,
     )
 
     orchestrator = CoreOrchestrator(context)
@@ -232,6 +274,13 @@ def create_application(
         personality_engine=personality_engine,
         objective_manager=objective_manager,
         focus_guardian=focus_guardian,
+        prompt_registry=prompt_registry,
+        approval_manager=approval_manager,
+        evolution_changes=evolution_changes,
+        evolution_planner=evolution_planner,
+        evolution_patch_generator=evolution_patch_generator,
+        evolution_version_manager=evolution_version_manager,
+        evolution_rollback_manager=evolution_rollback_manager,
         recover_on_start=recover_on_start,
     )
     if auto_start:

@@ -33,6 +33,10 @@ class PromptRegistry:
         active = self._store.get_active(name)
         return active["content"] if active else self.bundled(name)
 
+    def active_version(self, name: str) -> str | None:
+        active = self._store.get_active(self._check_name(name))
+        return active["version"] if active else None
+
     def register(
         self, name: str, version: str, content: str, *, origin: str,
         justification: str, tests_run: list[str], evaluation_result: dict[str, Any],
@@ -84,3 +88,10 @@ class PromptRegistry:
         if prior is None:
             raise ValueError("No validated previous version")
         return self._store.activate_version(name, prior["version"])
+
+    def restore_bundled(self, name: str) -> str:
+        """Deactivate overrides so the bundled prompt becomes current again."""
+        name = self._check_name(name)
+        content = self.bundled(name)
+        self._store.deactivate_all(name)
+        return content
