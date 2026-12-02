@@ -4,23 +4,9 @@
 
 ## Active
 
-_Nenhuma tarefa ativa no momento; aguardando aprovação do usuário para iniciar `OROS-F18` (Fase 1.8 · Knowledge Foundation)._
+_Nenhuma tarefa ativa no momento; aguardando aprovação do usuário para iniciar `OROS-F19` (Fase 1.9 · Validação Integrada)._
 
 ## Backlog
-
-### OROS-F18 — [Fase 1.8 · Knowledge Foundation] Knowledge Mode, Economia de Contexto e Vault Verificável
-
-- Status: backlog
-- Created: 2026-11-27T13:15:00-03:00
-- Updated: 2026-11-27T13:15:00-03:00
-- Objective: Construir `backend/knowledge/` para sessões longas de pesquisa e documentação com retrieval seletivo, checkpoints, resumos incrementais e operações verificáveis/backup no vault Obsidian (`KNOW-01..05`).
-- Acceptance criteria:
-  - [ ] 1.8.1 [Knowledge & Context Economy · KNOW-01/KNOW-03/KNOW-05] Implementar `research_mode.py`, `context_manager.py` e `retrieval/` com checkpoints e resumos incrementais
-  - [ ] 1.8.2 [Vault Manager Verificável · KNOW-02/KNOW-04] Implementar `vault_manager.py` integrando `backend/vault.py` com histórico/backup pré-edição e rastreabilidade de fontes
-  - [ ] 1.8.3 [Testes de Conhecimento · KNOW-01..05] Validar `KNOW-01` a `KNOW-05` para pesquisa longa, economia de contexto e edição verificável no vault
-- Progress:
-- Evidence:
-- Next action: Aguardar conclusão da Fase 1.7 (`OROS-F17`)
 
 ### OROS-F19 — [Fase 1.9 · Validação Integrada] Suíte End-to-End, Tracing/Metrics, Matriz Final e Aceite
 
@@ -38,6 +24,24 @@ _Nenhuma tarefa ativa no momento; aguardando aprovação do usuário para inicia
 - Next action: Aguardar conclusão das Fases 1.1–1.8
 
 ## Completed
+
+### OROS-F18 — [Fase 1.8 · Knowledge Foundation] Knowledge Mode, Economia de Contexto e Vault Verificável
+
+- Status: completed
+- Created: 2026-11-27T13:15:00-03:00
+- Updated: 2026-12-02
+- Objective: Construir `backend/knowledge/` para sessões longas de pesquisa e documentação com retrieval seletivo, checkpoints, resumos incrementais e operações verificáveis/backup no vault Obsidian (`KNOW-01..05`).
+- Acceptance criteria:
+  - [x] 1.8.1 [Knowledge & Context Economy · KNOW-01/KNOW-03/KNOW-05] Implementar `research_mode.py`, `context_manager.py` e `retrieval/` com checkpoints e resumos incrementais
+  - [x] 1.8.2 [Vault Manager Verificável · KNOW-02/KNOW-04] Implementar `vault_manager.py` integrando `backend/vault.py` com histórico/backup pré-edição e rastreabilidade de fontes
+  - [x] 1.8.3 [Testes de Conhecimento · KNOW-01..05] Validar `KNOW-01` a `KNOW-05` para pesquisa longa, economia de contexto e edição verificável no vault
+- Progress:
+  - `backend/knowledge/` completo (`ResearchMode`, `KnowledgeContextManager`, `KnowledgeRetriever`, `VaultManager`) com migração `v004_knowledge_foundation`, `SQLiteKnowledgeRepository` e integração em `bootstrap.py`/`lifecycle.py`.
+  - Checkpoints persistentes com resumo acumulado, cache TTL com invalidação automática, isolamento seguro de fontes para `ContextEngine`, rejeição de fontes fabricadas e edições no vault com backup pré-edição em `.oros_backups/`, SHA-256 verificado, `Evidence` e restauração.
+- Evidence:
+  - `tests/integration/test_knowledge_phase18.py`: 6 passed (`KNOW-01..05`); regressão completa: 106 passed com teste de vault externo excluído (`test_vault_notes_endpoint`).
+  - `python -m compileall -q backend tests` e `git diff --check` passaram sem avisos ou erros.
+- Next action: Aguardar aprovação do usuário para iniciar OROS-F19.
 
 ### OROS-F17 — [Fase 1.7 · Self-Evolution] Evolução Supervisionada com Versionamento e Rollback
 

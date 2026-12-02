@@ -3,33 +3,33 @@
 - Updated: 2026-12-02 (America/Sao_Paulo)
 - Project: oros
 - Branch: main
-- Working tree: Phase 1.7 (`OROS-F17`) completed locally; two unrelated staged renames under `frontend/assets/` left untouched in the index.
+- Working tree: Phase 1.8 (`OROS-F18`) completed locally; two unrelated staged renames under `frontend/assets/` left untouched in the index.
 
 ## Current task
-- ID: OROS-F17 (completed); next backlog item: OROS-F18 (Phase 1.8 · Knowledge Foundation).
-- Goal: Supervised self-evolution with auditable proposals, isolated test validation, single-use human approval barriers, and rollback.
-- Status: completed locally; awaiting user approval to start `OROS-F18`.
+- ID: OROS-F18 (completed); next backlog item: OROS-F19 (Phase 1.9 · Validação Integrada).
+- Goal: Knowledge Mode with selective retrieval, incremental checkpoints, context economy, source-grounded synthesis, and verifiable vault operations.
+- Status: completed locally; awaiting user approval to start `OROS-F19`.
 
 ## Progress and evidence
-- `backend/evolution/` implements the full supervised evolution pipeline: `FeedbackInterpreter`, `BehaviorAnalyzer`, `ComponentMapper`, `ChangePlanner`, `PatchGenerator`, `TestRunner`, `VersionManager`, and `RollbackManager`, wired in `backend/app/bootstrap.py` and `OrosApplication`.
-- `v003_evolution_changes` and `SQLiteEvolutionChangeSetRepository` persist immutable staged `EvolutionChangeSet` baselines/candidates; `SQLiteEvolutionProposalRepository.save` uses `ON CONFLICT(id) DO UPDATE` to preserve foreign-key integrity, and `EvolutionChangeSet` disables `str_strip_whitespace` so exact text hashes match.
-- `PromptRegistry.restore_bundled` and `deactivate_all` enable clean rollback to bundled prompts alongside rollback to prior validated prompt versions, config overrides, and atomic file restoration.
-- `tests/integration/test_evolution_planning_phase17.py` + `tests/integration/test_evolution_phase17.py`: 16 passed; full regression `.venv/bin/pytest -q --ignore=vendor --deselect=tests/test_api.py::test_vault_notes_endpoint`: 100 passed.
+- `backend/knowledge/` implements `VaultManager`, `KnowledgeRetriever` (TTL cache + overlap scoring), `KnowledgeContextManager` (checkpoints, turn compression, bounded packing, `sanitize_source_id`), and `ResearchMode` (session lifecycle, `ModelProfile.KNOWLEDGE` routing, verified synthesis).
+- `v004_knowledge_foundation` and `SQLiteKnowledgeRepository` persist `knowledge_sessions`, `knowledge_checkpoints`, and `vault_edit_history` using `ON CONFLICT(id) DO UPDATE`.
+- `VaultManager` resolves `Vault` lazily, writes pre-edit backups to `.oros_backups/`, verifies SHA-256 on disk, records `Evidence(FILE_MODIFICATION)`, detects duplicate notes, updates frontmatter/links, and supports `restore(edit_id)`.
+- `tests/integration/test_knowledge_phase18.py`: 6 passed (`KNOW-01..05`); full regression `.venv/bin/pytest -q --ignore=vendor --deselect=tests/test_api.py::test_vault_notes_endpoint`: 106 passed.
 - `.venv/bin/python -m compileall -q backend tests` and `git diff --check` passed.
 
 ## Decisions and limitations
-- Critical targets (`backend/core/`, `backend/security/`, `backend/prompts/core/`, `backend/autonomy/permissions/`, and all Python file targets) always require a trusted human approval consumed once via `ApprovalManager`; model/LLM/assistant actors are rejected.
-- `TestRunner` sets `OROS_EVOLUTION_ISOLATED_RUN=1` inside the copied workspace subprocess to avoid recursive self-invocation during isolated test runs.
+- `VaultManager` lazily opens the vault path so application startup works in isolated sandboxes without `/home/borges/minha-mente`.
+- `sanitize_source_id` normalizes vault paths with spaces or diacritics to match `input_validation._SOURCE` while keeping exact `source_ref` provenance in the isolated content payload.
 - `tests/test_api.py::test_vault_notes_endpoint` remains excluded in sandboxed runs because `/home/borges/minha-mente` is outside the workspace.
 - Commits are local only (no remote push executed).
 
 ## Next actions
-1. Request user approval to start `OROS-F18` (Phase 1.8 · Knowledge Foundation).
-2. Implement `backend/knowledge/` (`research_mode.py`, `context_manager.py`, `retrieval/`, `vault_manager.py`) upon approval.
-3. Validate `KNOW-01..05`.
+1. Request user approval to start `OROS-F19` (Phase 1.9 · Validação Integrada).
+2. Implement `backend/observability/tracing/`, `metrics/`, and `evidence/` (`1.9.1`).
+3. Run the full E2E and non-functional validation pyramid (`1.9.2`), close the traceability matrix (`1.9.3`), and verify §21 criteria (`1.9.4`).
 
 ## Read first next session
 - `.session-manager/TASKS.md`
 - `PROJECT_CONTEXT.md`
+- `.session-manager/notes/etapa-1-wbs.md`
 - `etapa_1_oros.md`
-- `backend/vault.py`
