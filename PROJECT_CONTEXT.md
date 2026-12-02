@@ -47,6 +47,7 @@
 | `frontend/` | SPA command deck & SVG synaptic core UI |
 | `tests/` | Unit & integration tests (`tests/unit/`, `tests/integration/`, `tests/test_*.py`) |
 | `etapa_1_oros.md` | Authoritative Engineering Specification for Etapa 1 (v2.0) |
+| `etapa_2_oros.md` | Authoritative Engineering Specification for Etapa 2 (v2.0) |
 
 ## 5. Domain model
 - Core entities (`backend/contracts/`): `Event`, `Task`, `TaskState` (11 states: `created`, `queued`, `planning`, `awaiting_approval`, `running`, `paused`, `completed`, `partially_completed`, `failed`, `blocked`, `cancelled`), `Evidence`, `ModelRequest`, `ModelResponse`, `InitiativeProposal`, `FocusObjective`, `EvolutionProposal`, `ExecutionPolicy` (`P0`–`P4`, `Observer`/`Collaborator`/`Autonomous`).
@@ -67,7 +68,7 @@
 
 ## 8. Current capabilities
 - Implemented: Existing Django/OpenJarvis orchestrator, STT/TTS/wake voice pipeline, Obsidian vault CRUD/graph, Arch Sentinel, Guardian approval table, Antigravity `agy` delegation, RAG/learned memory FTS5, Frontend Studio; full Etapa 1 foundation (`OROS-F11`..`OROS-F19`: Foundation, Dual Runtime, Local Models, Cognitive Core, Autonomy & Proactivity, Personality & Focus, Self-Evolution, Knowledge Foundation, Observability & E2E Validation).
-- Pending: Etapa 2 features and legacy Django/OpenJarvis path unification.
+- Pending: Etapa 2 backlog planned (`OROS-F21`..`OROS-F29`, not yet started) and legacy Django/OpenJarvis path unification.
 - Planned: Cloud enhancement, advanced semantic memory, broad MCP ecosystem (out of Etapa 1 core scope per §19).
 
 ## 9. Constraints and non-goals

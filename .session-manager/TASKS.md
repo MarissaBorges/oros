@@ -8,7 +8,108 @@ _Nenhuma tarefa ativa no momento; Etapa 1 (`OROS-F11`..`OROS-F19`) concluída lo
 
 ## Backlog
 
-_Backlog da Etapa 1 vazio; aguardando direcionamento do usuário para a Etapa 2._
+### OROS-F21 — [Etapa 2.1 · Ambiente & Runtime] Preparação do Ambiente, llama.cpp e Contrato ModelProvider
+
+- Status: backlog
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-02
+- Objective: Verificar drivers CUDA/RAM/VRAM no hardware real (`i5-11320H`, 15 GiB RAM, `GTX 1650` 4 GB VRAM), provisionar o runtime `llama.cpp`, estender `ModelProvider` (`health_check`, `unload`, métricas de custo) e implementar `LlamaCppModelProvider` + stub `OpenAIModelProvider` com controle de orçamento de US$ 10/mês.
+- Acceptance criteria:
+  - [ ] 2.1.1 Verificar drivers/CUDA, medir RAM/VRAM disponíveis e provisionar runtime `llama.cpp` com diretório de modelos e serviço local
+  - [ ] 2.1.2 Estender contrato `ModelProvider` (`health_check`, `unload`, registro de tokens/custo) em `backend/contracts/models.py` e `backend/infrastructure/models/provider.py`
+  - [ ] 2.1.3 Implementar `LlamaCppModelProvider` e stub `OpenAIModelProvider` + controle de orçamento US$ 10/mês validando inferência local e substituição de provedor (`E2-01`, `E2-17`)
+- Next action: Aguardar confirmação do usuário sobre provisionamento do `llama.cpp` (ADR-0001 mantido) para iniciar `OROS-F21`.
+
+### OROS-F22 — [Etapa 2.2 · Modelo Principal] Benchmark Real, Calibração e Perfis do Model Router
+
+- Status: backlog
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-02
+- Objective: Avaliar modelos pequenos candidatos (Qwen ~3B–4B Q4_K_M e Gemma pequeno, `llama.cpp` vs Ollama) em tarefas reais do O.R.O.S. em PT-BR, calibrar quantização/GPU offload/threads/`n_ctx` e configurar os perfis (`main_assistant`/`general`, `knowledge`, `specialist`, `deep_reasoning`) no `ModelRouter`.
+- Acceptance criteria:
+  - [ ] 2.2.1 Baixar candidatos Qwen e Gemma pequeno e executar benchmark comparativo PT-BR (latência, tok/s, RAM, VRAM, tool calling, contexto)
+  - [ ] 2.2.2 Calibrar offload GPU/CPU (reservando margem para Whisper em 4 GB VRAM), threads e `n_ctx` em `backend/config/` e evoluir `ModelRouter` com perfil `specialist`
+  - [ ] 2.2.3 Integrar perfil `Main Assistant` ao Core Runtime validando conversa local estável em PT-BR (`E2-01`, `E2-02`, `E2-13`)
+- Next action: Depende da conclusão de `OROS-F21`.
+
+### OROS-F23 — [Etapa 2.3 · Tool Calling] Contratos Estruturados, Validação e Integração ao Execution Gateway
+
+- Status: backlog
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-02
+- Objective: Consolidar contratos de saída estruturada e tool calling com validação estrita de parâmetros no `ModelProvider`/`ToolRegistry`, garantindo que o modelo apenas solicite ferramentas e toda execução passe pelo `ExecutionGateway`.
+- Acceptance criteria:
+  - [ ] 2.3.1 Implementar validação rigorosa de schemas de saída estruturada e tool calls no `LlamaCppModelProvider` e `backend/cognition/tool_use.py`
+  - [ ] 2.3.2 Integrar solicitações de ferramenta do `CognitiveEngine` ao `ExecutionGateway` impedindo execução direta pelo modelo (`E2-04`, `E2-14`)
+- Next action: Depende da conclusão de `OROS-F22`.
+
+### OROS-F24 — [Etapa 2.4 · Knowledge Mode] Busca Web Controlada, Checkpoints Markdown e VaultManager
+
+- Status: backlog
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-02
+- Objective: Integrar busca web em `backend/tools/web/` ao `ResearchMode` via `ExecutionGateway` com isolamento de conteúdo externo, implementar checkpoints em pasta `research_session/` (`objective.md`, `hypotheses.md`, `sources.md`, `findings.md`, `decisions.md`, `checkpoint.md`) e evoluir `VaultManager` com atualização de índices e detecção de desatualização.
+- Acceptance criteria:
+  - [ ] 2.4.1 Conectar busca/extração web (`backend/tools/web/`, `backend/research.py`) ao `ResearchMode` via `ExecutionGateway` com sanitização anti-injeção (`E2-08`)
+  - [ ] 2.4.2 Implementar persistência de checkpoints em estrutura `research_session/*.md` e recuperação contínua de sessões longas (`E2-03`, `E2-08`)
+  - [ ] 2.4.3 Adicionar atualização de índices e detecção de informações desatualizadas/duplicadas no `VaultManager` mantendo backup e restauração (`E2-07`)
+- Next action: Depende da conclusão de `OROS-F23`.
+
+### OROS-F25 — [Etapa 2.5 · Terminal Specialist] Executor Controlado, Permissões e Cancelamento
+
+- Status: backlog
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-02
+- Objective: Implementar `TerminalSpecialist` e `CommandExecutor` controlado em `backend/tools/terminal/` 100% roteado pelo `ExecutionGateway`, com políticas P0–P3, allowlist de diretórios/operações, limites de saída, captura de stdout/stderr/código de saída, auditoria e cancelamento ativo.
+- Acceptance criteria:
+  - [ ] 2.5.1 Implementar perfil `TerminalSpecialist` e `CommandExecutor` em `backend/tools/terminal/` com timeout, limites de saída e captura estruturada
+  - [ ] 2.5.2 Integrar `ExecutionGateway`, políticas de permissão (P0–P3), aprovação para operações sensíveis e cancelamento via `CancellationManager` (`E2-05`, `E2-14`, `E2-15`)
+- Next action: Depende da conclusão de `OROS-F23`.
+
+### OROS-F26 — [Etapa 2.6 · Antigravity CLI] Inspeção de Capacidades e AntigravityAdapter Independente
+
+- Status: backlog
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-02
+- Objective: Inspecionar o `agy 1.5.17` efetivamente instalado, mapear suas capacidades e implementar `AntigravityAdapter` independente (`backend/tools/antigravity/`) com sessões, monitoramento de processos, retorno estruturado e geração de `Evidence` via `ExecutionGateway`.
+- Acceptance criteria:
+  - [ ] 2.6.1 Inspecionar `agy 1.5.17` instalado e documentar comandos, flags e contratos suportados
+  - [ ] 2.6.2 Implementar `AntigravityAdapter` em `backend/tools/antigravity/` com sessões, monitoramento, cancelamento e integração ao `ExecutionGateway` (`E2-06`, `E2-14`, `E2-15`)
+- Next action: Depende da conclusão de `OROS-F23` e `OROS-F25`.
+
+### OROS-F27 — [Etapa 2.7 · Whisper & Voz] Modularização ASR, Correção Contextual e Benchmark WER
+
+- Status: backlog
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-02
+- Objective: Modularizar o pipeline existente de `backend/voice.py` (`faster-whisper` + `small` + Silero VAD) em `backend/speech/`, tornar o vocabulário de domínio configurável, adicionar pós-correção sem alucinação e gate de confiança, e validar ganho mensurável de WER sobre Whisper Base em dataset real.
+- Acceptance criteria:
+  - [ ] 2.7.1 Modularizar `backend/speech/` (`asr/whisper/`, `asr/vad/`, `asr/correction/`, `pipeline/`) preservando compatibilidade com `backend/voice.py` (`E2-10`)
+  - [ ] 2.7.2 Configurar vocabulário YAML (`O.R.O.S.`, `NOMOS`, `SPECTOR`, `Antigravity`, termos técnicos), pós-correção não-alucinatória e gate de confirmação por baixa confiança
+  - [ ] 2.7.3 Criar dataset e harness de avaliação de voz medindo WER, termos-chave, latência e taxa de correção incorreta comparando `base` vs `small` (`E2-09`, `E2-13`)
+- Next action: Depende da conclusão de `OROS-F21`.
+
+### OROS-F28 — [Etapa 2.8 · Execução Independente] InferenceManager, Concorrência LLM/Whisper e Recovery
+
+- Status: backlog
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-02
+- Objective: Implementar `InferenceManager` e `ModelLifecycle` (unload ocioso, políticas de prioridade e semáforo de concorrência em 16 GB RAM / 4 GB VRAM), conectar confirmações imediatas determinísticas com métricas separadas da inferência e validar concorrência e recuperação pós-falha.
+- Acceptance criteria:
+  - [ ] 2.8.1 Implementar `InferenceManager` e `ModelLifecycle` com unload ocioso, prioridades (conversa/Whisper > pesquisa/diagnóstico > indexação) e coordenação LLM/Whisper (`E2-13`)
+  - [ ] 2.8.2 Validar conversa instantânea não bloqueada por tarefas em background com métricas separadas (`ack_latency_ms` vs `inference_ttft_ms`) e recuperação de estado (`E2-11`, `E2-12`, `E2-16`)
+- Next action: Depende da conclusão de `OROS-F22`..`OROS-F27`.
+
+### OROS-F29 — [Etapa 2.9 · Avaliação Final] Bateria E2E, Métricas §13.1, Fechamento de Decisões §17 e Aceite
+
+- Status: backlog
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-02
+- Objective: Executar a validação integrada completa dos 17 critérios de aceite (`E2-01`..`E2-17`), registrar todas as 12 métricas obrigatórias (§13.1), fechar as 8 decisões abertas (§17) com evidências reais de hardware, documentar limitações e aprovar `session_manager.py audit`.
+- Acceptance criteria:
+  - [ ] 2.9.1 Executar suíte E2E completa validando `E2-01`..`E2-17` em modo offline/local e registrar as 12 métricas obrigatórias de §13.1
+  - [ ] 2.9.2 Fechar as 8 decisões técnicas de §17 com evidências reais, documentar limitações conhecidas e passar `session_manager.py audit`
+- Next action: Depende da conclusão de `OROS-F21`..`OROS-F28`.
 
 ## Completed
 

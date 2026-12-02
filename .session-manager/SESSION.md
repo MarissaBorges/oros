@@ -3,31 +3,28 @@
 - Updated: 2026-12-02 (America/Sao_Paulo)
 - Project: oros
 - Branch: main
-- Working tree: Etapa 1 (`OROS-F11`..`OROS-F19`) completed locally; two unrelated staged renames under `frontend/assets/` left untouched in the index.
+- Working tree: `main` synced with `origin/main` at `852b7f0`; two unrelated staged renames under `frontend/assets/` preserved untouched in the index.
 
 ## Current task
-- ID: OROS-F19 (completed); Etapa 1 complete.
-- Goal: Complete observability (`tracing/`, `metrics/`, `evidence/`), run the full local/offline validation pyramid, close the 48-ID traceability matrix and 18 §21 acceptance criteria, and pass `session_manager.py audit`.
-- Status: completed locally; awaiting user direction for Etapa 2 or remote push.
+- Active: none (Etapa 1 `OROS-F11`..`OROS-F19` completed).
+- Planned backlog: Etapa 2 (`OROS-F21`..`OROS-F29`) registered in `.session-manager/TASKS.md`, awaiting user confirmation before starting `OROS-F21`.
 
 ## Progress and evidence
-- `backend/observability/tracing/tracer.py`: `ExecutionTracer` and `TraceSpan` capture nested spans with JSONL persistence and secret redaction.
-- `backend/observability/metrics/collector.py`: `MetricsCollector` attaches to `EventBus` and reports all 11 §14.3 baseline metrics using observed data only (`None` when unmeasured).
-- `backend/observability/evidence/auditor.py`: `EvidenceAuditor` and `EvidenceAuditReport` verify completed tasks, evolution test evidence, and verified vault edits, and expose `task_trail(task_id)`.
-- `tests/integration/test_phase19_e2e_observability.py`: 3 passed; full offline/local suite `.venv/bin/pytest -q --ignore=vendor --deselect=tests/test_api.py::test_vault_notes_endpoint`: 109 passed.
-- `.venv/bin/python -m compileall -q backend tests` and `git diff --check` passed; `.session-manager/notes/etapa-1-wbs.md` updated with all 48 §17 IDs and 18 §21 criteria.
+- Saved authoritative Etapa 2 specification v2.0 in `etapa_2_oros.md`.
+- Created Etapa 2 WBS, hardware/gap analysis, 17-ID matrix (`E2-01`..`E2-17`), 12-metric tracker (§13.1), and 8 open benchmark decisions (§17) in `.session-manager/notes/etapa-2-wbs.md`.
+- Populated `OROS-F21`..`OROS-F29` (`Status: backlog`) in `.session-manager/TASKS.md`.
+- Verified local hardware baseline on 2026-12-02: Intel Core i5-11320H (4C/8T), 15 GiB RAM (~11 GiB available), NVIDIA GeForce GTX 1650 (4096 MiB VRAM, driver `620.73.04`, CUDA `13.5`); `/usr/bin/ollama` and `/usr/bin/agy` (`1.5.17`) installed; `llama-server`/`llama-cli` not installed; `backend/voice.py` already runs `faster-whisper` with `small` default, Silero VAD, and PT-BR prompt/hotwords.
 
 ## Decisions and limitations
-- `tests/test_api.py::test_vault_notes_endpoint` remains excluded in sandboxed runs because `/home/borges/minha-mente` is outside the workspace.
-- Legacy Django/OpenJarvis tool/conversation paths coexist with Etapa 1 `ExecutionGateway`, `FocusGuardian`, and `ResearchMode`; full legacy unification remains a post-Etapa 1 integration step.
-- Live GPU/Ollama model measurements are recorded in `.session-manager/notes/fase-1-3-benchmark.md`; the automated suite runs offline via mock transport.
-- Commits are local only (no remote push executed).
+- Architecture continues under ADR-0001 (in-place modular evolution inside `backend/`), mapping `etapa_2_oros.md` §11 modules onto `backend/`.
+- No application code modified, no packages installed, and no `git commit`/`git push` executed during planning registration.
 
 ## Next actions
-1. Decide whether to push local `main` commits to `origin/main` or begin Etapa 2 planning.
+1. Confirm keeping ADR-0001 (`backend/` in-place structure) and how to provision `llama.cpp` with CUDA (`sm_75` for GTX 1650).
+2. Decide whether to commit the Etapa 2 specification/planning files, and approve starting `OROS-F21` (Etapa 2.1).
 
 ## Read first next session
 - `.session-manager/TASKS.md`
+- `.session-manager/notes/etapa-2-wbs.md`
+- `etapa_2_oros.md`
 - `PROJECT_CONTEXT.md`
-- `.session-manager/notes/etapa-1-wbs.md`
-- `etapa_1_oros.md`
