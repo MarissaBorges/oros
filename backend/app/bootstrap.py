@@ -64,6 +64,7 @@ from backend.runtime.background import (
     ProgressReporter,
     ResourceManager,
     ResourceSnapshot,
+    TaskCancelledError,
     TaskExecutionContext,
     TaskSupervisor,
     default_linux_probe,
@@ -73,6 +74,11 @@ from backend.runtime.conversation import (
     DirectResponder,
     NotificationManager,
     ResponseHandler,
+)
+from backend.tools.terminal import (
+    CommandExecutor,
+    TerminalSpecialist,
+    register_terminal_tools,
 )
 
 from .lifecycle import OrosApplication
@@ -230,6 +236,80 @@ def _build_knowledge_research_handler(
     return _knowledge_research
 
 
+def _build_terminal_command_handler(
+    terminal_specialist: TerminalSpecialist,
+    command_executor: CommandExecutor,
+) -> Callable[[TaskExecutionContext], dict[str, Any]]:
+    def _terminal_command(exec_ctx: TaskExecutionContext) -> dict[str, Any]:
+        args = dict(exec_ctx.task.metadata.get("handler_args") or {})
+        command = str(args.get("command") or "").strip()
+        if not command:
+            raise ValueError("terminal_command requires a non-empty command")
+        cmd_args = [str(item) for item in (args.get("args") or ())]
+        working_dir = args.get("working_dir")
+        timeout_seconds = float(args.get("timeout_seconds", 30.0))
+        max_output_bytes = int(args.get("max_output_bytes", 65536))
+        approval_id = args.get("approval_id")
+
+        exec_ctx.check_cancelled()
+        exec_ctx.report_progress(
+            f"Executando comando controlado: {command}",
+            percent=15.0,
+            checkpoint={"step": "dispatch", "command": command, "args": cmd_args},
+        )
+        with command_executor.bind_cancellation_token(exec_ctx.token):
+            report = terminal_specialist.run(
+                command,
+                cmd_args,
+                working_dir=working_dir,
+                timeout_seconds=timeout_seconds,
+                max_output_bytes=max_output_bytes,
+                task_id=exec_ctx.task.id,
+                approval_id=approval_id,
+            )
+
+        if report.status == "cancelled" or exec_ctx.token.is_cancelled:
+            raise TaskCancelledError(report.error or f"Command '{command}' cancelled")
+
+        summary_payload = {
+            "ok": report.ok,
+            "status": report.status,
+            "command": report.command,
+            "args": list(report.args),
+            "working_dir": report.working_dir,
+            "exit_code": report.exit_code,
+            "stdout": report.stdout,
+            "stderr": report.stderr,
+            "stdout_truncated": report.stdout_truncated,
+            "stderr_truncated": report.stderr_truncated,
+            "duration_ms": report.duration_ms,
+            "action_ref": report.action_ref,
+            "evidence_id": report.evidence_id,
+            "approval_id": report.approval_id,
+            "diagnosis": report.diagnosis,
+        }
+        if not report.ok:
+            raise RuntimeError(report.diagnosis)
+
+        exec_ctx.add_evidence(
+            Evidence(
+                task_id=exec_ctx.task.id,
+                action_ref=report.action_ref,
+                evidence_type=EvidenceType.TOOL_OUTPUT,
+                source="terminal_command",
+                observed_result=json.dumps(summary_payload, ensure_ascii=False),
+                metadata={
+                    "tool_name": report.tool_name,
+                    "permission": report.permission,
+                    "gateway_evidence_id": report.evidence_id,
+                },
+            )
+        )
+        return summary_payload
+
+    return _terminal_command
+
+
 def create_application(
     *,
     db_path: Path | None = None,
@@ -309,6 +389,19 @@ def create_application(
         search_fn=web_search_fn,
         extract_fn=web_extract_fn,
         allow_in_strict_offline=False,
+    )
+    cancellation_manager = CancellationManager()
+    command_executor = CommandExecutor(
+        config_manager,
+        cancellation_manager=cancellation_manager,
+    )
+    register_terminal_tools(tool_registry, command_executor)
+    terminal_specialist = TerminalSpecialist(
+        config_manager,
+        command_executor,
+        tool_registry=tool_registry,
+        execution_gateway=execution_gateway,
+        evidences=repos.evidences,
     )
     cognitive_engine = CognitiveEngine(
         inference_runtime,
@@ -404,7 +497,6 @@ def create_application(
             goal_met=True,
         ),
     ))
-    cancellation_manager = CancellationManager()
     progress_reporter = ProgressReporter(
         config_manager,
         event_bus,
@@ -434,7 +526,12 @@ def create_application(
         "knowledge_research",
         _build_knowledge_research_handler(research_mode, vault_manager),
     )
+    background_runtime.register_handler(
+        "terminal_command",
+        _build_terminal_command_handler(terminal_specialist, command_executor),
+    )
     research_mode.attach_background_runtime(background_runtime)
+    terminal_specialist.attach_background_runtime(background_runtime)
 
     conversational_runtime = ConversationalRuntime(
         context,
@@ -495,6 +592,8 @@ def create_application(
         knowledge_context_manager=knowledge_context_manager,
         research_mode=research_mode,
         tool_registry=tool_registry,
+        command_executor=command_executor,
+        terminal_specialist=terminal_specialist,
         tracer=tracer,
         metrics=metrics,
         evidence_auditor=evidence_auditor,
