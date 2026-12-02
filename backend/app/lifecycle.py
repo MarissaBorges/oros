@@ -1,0 +1,123 @@
+"""Application lifecycle management (start, stop, health check)."""
+
+from __future__ import annotations
+
+import threading
+from enum import Enum
+from typing import Any
+
+from backend.contracts.events import Event, StandardEventType
+from backend.core.application_context import ApplicationContext
+from backend.core.orchestrator import CoreOrchestrator
+from backend.infrastructure.persistence.database import MigrationRunner, SQLiteDatabase
+from backend.infrastructure.models.inference_runtime import InferenceRuntime
+from backend.infrastructure.models.local_provider import LocalModelProvider
+from backend.runtime.background.task_scheduler import BackgroundExecutionRuntime
+from backend.runtime.conversation.conversation_manager import ConversationalRuntime
+from backend.runtime.conversation.notification_manager import NotificationManager
+
+
+class LifecycleState(str, Enum):
+    CREATED = "created"
+    RUNNING = "running"
+    STOPPED = "stopped"
+
+
+class OrosApplication:
+    """Manages O.R.O.S. startup, migrations, dual-runtime wiring, and graceful shutdown."""
+
+    def __init__(
+        self,
+        context: ApplicationContext,
+        db: SQLiteDatabase,
+        migration_runner: MigrationRunner,
+        *,
+        orchestrator: CoreOrchestrator,
+        background_runtime: BackgroundExecutionRuntime,
+        conversational_runtime: ConversationalRuntime,
+        notification_manager: NotificationManager,
+        inference_runtime: InferenceRuntime | None = None,
+        local_model_provider: LocalModelProvider | None = None,
+        recover_on_start: bool | None = None,
+    ) -> None:
+        self.context = context
+        self.db = db
+        self.migration_runner = migration_runner
+        self.orchestrator = orchestrator
+        self.background_runtime = background_runtime
+        self.conversational_runtime = conversational_runtime
+        self.notification_manager = notification_manager
+        self.inference_runtime = inference_runtime
+        self.local_model_provider = local_model_provider
+        self._recover_on_start = recover_on_start
+        self.state = LifecycleState.CREATED
+        self._lock = threading.Lock()
+
+    def start(self) -> "OrosApplication":
+        with self._lock:
+            if self.state == LifecycleState.RUNNING:
+                return self
+            applied = self.migration_runner.apply_pending()
+            self.context.config_manager.attach_repository(self.context.configs)
+            self.context.config_manager.attach_event_bus(self.context.event_bus)
+            if self.context.configs.list_overrides():
+                self.context.config_manager.load()
+            cfg = self.context.config_manager.get()
+            should_recover = (
+                cfg.execution.persistent_jobs
+                if self._recover_on_start is None
+                else self._recover_on_start
+            )
+            self.background_runtime.start(recover=should_recover)
+            self.state = LifecycleState.RUNNING
+            self.context.logger.info(
+                "system.started",
+                "O.R.O.S. application started",
+                data={"applied_migrations": applied},
+            )
+            self.context.event_bus.publish(
+                Event(
+                    event_type=StandardEventType.SYSTEM_STARTED,
+                    source="app.lifecycle",
+                    payload={"applied_migrations": applied},
+                )
+            )
+            return self
+
+    def stop(self) -> "OrosApplication":
+        with self._lock:
+            if self.state == LifecycleState.STOPPED:
+                return self
+            if self.state == LifecycleState.RUNNING:
+                self.background_runtime.stop()
+                self.context.event_bus.publish(
+                    Event(
+                        event_type=StandardEventType.SYSTEM_STOPPED,
+                        source="app.lifecycle",
+                        payload={},
+                    )
+                )
+                self.context.logger.info(
+                    "system.stopped",
+                    "O.R.O.S. application stopped",
+                )
+            self.state = LifecycleState.STOPPED
+            return self
+
+    def health_check(self) -> dict[str, Any]:
+        cfg = self.context.config_manager.get()
+        return {
+            "state": self.state.value,
+            "db_ok": self.db.ping(),
+            "migrations": self.migration_runner.applied_versions(),
+            "operation_mode": cfg.system.operation_mode,
+            "offline_mode": cfg.system.offline_mode,
+            "default_profile": cfg.routing.default_profile.value,
+            "runtime": self.background_runtime.status(),
+        }
+
+    def __enter__(self) -> "OrosApplication":
+        return self.start()
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.stop()

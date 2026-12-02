@@ -1,0 +1,208 @@
+"""Dependency-injection bootstrap wiring for O.R.O.S. Foundation and Runtime."""
+
+from __future__ import annotations
+
+import json
+import threading
+from pathlib import Path
+from typing import Any, Callable
+
+from backend.config.config_manager import ConfigManager
+from backend.contracts.evidence import Evidence, EvidenceType
+from backend.core.application_context import ApplicationContext
+from backend.core.event_bus import EventBus
+from backend.core.model_router import DefaultModelRouter
+from backend.core.orchestrator import CoreOrchestrator
+from backend.core.planning_engine import BasicPlanningEngine
+from backend.core.policy_manager import PolicyManager
+from backend.infrastructure.persistence.database import MigrationRunner, SQLiteDatabase
+from backend.infrastructure.models.inference_runtime import InferenceRuntime
+from backend.infrastructure.models.local_provider import LocalModelProvider
+from backend.infrastructure.persistence.migrations import ALL_MIGRATIONS
+from backend.infrastructure.persistence.repositories import create_sqlite_repositories
+from backend.observability.logging.structured_logger import StructuredLogger
+from backend.runtime.background import (
+    BackgroundExecutionRuntime,
+    CancellationManager,
+    JobQueue,
+    ProgressReporter,
+    ResourceManager,
+    ResourceSnapshot,
+    TaskExecutionContext,
+    TaskSupervisor,
+    default_linux_probe,
+)
+from backend.runtime.conversation import (
+    ConversationalRuntime,
+    DirectResponder,
+    NotificationManager,
+    ResponseHandler,
+)
+
+from .lifecycle import OrosApplication
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+DEFAULT_DB_PATH = ROOT / "data" / "database" / "oros.sqlite3"
+DEFAULT_LOG_DIR = ROOT / "data" / "logs"
+DEFAULT_LEGACY_JSON = ROOT / "config" / "oros.json"
+
+_APP_LOCK = threading.Lock()
+_APP_SINGLETON: OrosApplication | None = None
+
+
+def _build_system_diagnostics_handler(
+    resource_manager: ResourceManager,
+) -> Callable[[TaskExecutionContext], dict[str, Any]]:
+    def _system_diagnostics(exec_ctx: TaskExecutionContext) -> dict[str, Any]:
+        exec_ctx.check_cancelled()
+        exec_ctx.report_progress(
+            "Coletando telemetria local de CPU, memória e disco.",
+            percent=40.0,
+            checkpoint={"step": "collect_snapshot"},
+        )
+        status = resource_manager.status()
+        snapshot = status["snapshot"]
+        exec_ctx.add_evidence(
+            Evidence(
+                task_id=exec_ctx.task.id,
+                evidence_type=EvidenceType.SYSTEM_OBSERVATION,
+                source="system_diagnostics",
+                observed_result=json.dumps(snapshot, ensure_ascii=False),
+            )
+        )
+        return {"snapshot": snapshot, "status": "checked"}
+
+    return _system_diagnostics
+
+
+def create_application(
+    *,
+    db_path: Path | None = None,
+    config_override_path: Path | None = None,
+    legacy_json_path: Path | None = DEFAULT_LEGACY_JSON,
+    log_dir: Path | None = None,
+    auto_start: bool = True,
+    resource_probe: Callable[[], ResourceSnapshot] = default_linux_probe,
+    recover_on_start: bool | None = None,
+    direct_responder: DirectResponder | None = None,
+) -> OrosApplication:
+    """Assemble and optionally start an isolated OrosApplication instance."""
+    resolved_db = Path(db_path) if db_path is not None else DEFAULT_DB_PATH
+    resolved_logs = Path(log_dir) if log_dir is not None else DEFAULT_LOG_DIR
+
+    db = SQLiteDatabase(resolved_db)
+    migration_runner = MigrationRunner(db, ALL_MIGRATIONS)
+    repos = create_sqlite_repositories(db)
+
+    logger = StructuredLogger(resolved_logs, component="oros")
+    config_manager = ConfigManager(
+        override_yaml_path=config_override_path,
+        legacy_json_path=legacy_json_path,
+    )
+    config_manager.load()
+
+    event_bus = EventBus(
+        event_repository=repos.events,
+        logger=logger.with_context(component="event_bus"),
+    )
+    policy_manager = PolicyManager(
+        config_manager,
+        event_bus=event_bus,
+        logger=logger.with_context(component="policy_manager"),
+    )
+    model_router = DefaultModelRouter(config_manager)
+    local_model_provider = LocalModelProvider(config_manager)
+    inference_runtime = InferenceRuntime(local_model_provider, model_router)
+    planning_engine = BasicPlanningEngine()
+
+    context = ApplicationContext(
+        config_manager=config_manager,
+        event_bus=event_bus,
+        logger=logger,
+        policy_manager=policy_manager,
+        model_router=model_router,
+        planning_engine=planning_engine,
+        conversations=repos.conversations,
+        evidences=repos.evidences,
+        tasks=repos.tasks,
+        events=repos.events,
+        configs=repos.configs,
+        prompts=repos.prompts,
+        focus=repos.focus,
+        evolution=repos.evolution,
+        execution_logs=repos.execution_logs,
+    )
+
+    orchestrator = CoreOrchestrator(context)
+    notification_manager = NotificationManager()
+    resource_manager = ResourceManager(config_manager, probe=resource_probe)
+    cancellation_manager = CancellationManager()
+    progress_reporter = ProgressReporter(
+        config_manager,
+        event_bus,
+        notification_manager,
+        logger=logger.with_context(component="progress_reporter"),
+    )
+    supervisor = TaskSupervisor(
+        context,
+        orchestrator,
+        cancellation_manager,
+        progress_reporter,
+    )
+    job_queue = JobQueue()
+    background_runtime = BackgroundExecutionRuntime(
+        context,
+        job_queue=job_queue,
+        resource_manager=resource_manager,
+        cancellation_manager=cancellation_manager,
+        progress_reporter=progress_reporter,
+        supervisor=supervisor,
+    )
+    background_runtime.register_handler(
+        "system_diagnostics",
+        _build_system_diagnostics_handler(resource_manager),
+    )
+
+    conversational_runtime = ConversationalRuntime(
+        context,
+        background_runtime=background_runtime,
+        notification_manager=notification_manager,
+        response_handler=ResponseHandler(),
+        direct_responder=direct_responder,
+    )
+
+    app = OrosApplication(
+        context=context,
+        db=db,
+        migration_runner=migration_runner,
+        orchestrator=orchestrator,
+        background_runtime=background_runtime,
+        conversational_runtime=conversational_runtime,
+        notification_manager=notification_manager,
+        inference_runtime=inference_runtime,
+        local_model_provider=local_model_provider,
+        recover_on_start=recover_on_start,
+    )
+    if auto_start:
+        app.start()
+    return app
+
+
+def get_application() -> OrosApplication:
+    """Return the lazy process-wide OrosApplication singleton for Django views."""
+    global _APP_SINGLETON
+    with _APP_LOCK:
+        if _APP_SINGLETON is None:
+            _APP_SINGLETON = create_application(auto_start=True)
+        return _APP_SINGLETON
+
+
+def reset_application() -> None:
+    """Stop and clear the cached singleton (primarily for test isolation)."""
+    global _APP_SINGLETON
+    with _APP_LOCK:
+        if _APP_SINGLETON is not None:
+            _APP_SINGLETON.stop()
+            if _APP_SINGLETON.local_model_provider is not None:
+                _APP_SINGLETON.local_model_provider.close()
+            _APP_SINGLETON = None

@@ -1,0 +1,84 @@
+# Project Context
+
+> Maintained by Session Manager. Confirm facts against the repository.
+> Last verified: 2026-11-27
+
+## 1. Project overview
+- Name: O.R.O.S. (Operational Reasoning and Orchestration System)
+- Purpose: Local-first, modular, event-driven personal operating assistant and voice command deck for Arch Linux (Hyprland + PipeWire), evolving from the existing Django + OpenJarvis assistant into the full Etapa 1 architecture (`etapa_1_oros.md` v2.0).
+- Users: Single local operator ("Senhor").
+- Current status: Active codebase on branch `main` with local Django/OpenJarvis/Voice/Frontend implementation and uncommitted work in progress; Etapa 1 Phases 1.1–1.3 implemented locally, awaiting approval for Phase 1.4.
+
+## 2. Technology stack
+- Languages: Python 3.12 (`>=3.12,<3.14`), JavaScript/HTML/CSS (vanilla frontend).
+- Frameworks: Django (`django>=5`, 6.1.3 installed), Pydantic v2 (`pydantic>=2.7`), vendored OpenJarvis (`vendor/OpenJarvis/src`).
+- Infrastructure: SQLite (WAL mode, FTS5 for learned memory, local persistence), Ollama local CUDA inference, PipeWire audio, Hyprland Wayland desktop, PyYAML (`pyyaml>=6.0`).
+- Tooling: `uv` (`uv.lock`), `pytest>=8` (`tests/`), `httpx`, `requests`, `faster-whisper`, `edge-tts`, `piper-tts`.
+
+## 3. Architecture
+- Entry points:
+  - `backend/manage.py` & `backend/urls.py` (Django REST + SSE + static frontend)
+  - `backend/app/bootstrap.py` & `backend/app/lifecycle.py` (Etapa 1 modular application lifecycle)
+  - `backend/wake_daemon.py` (PipeWire always-on wake-word daemon)
+- Main components:
+  - Existing operational stack: `backend/orchestrator.py` (OpenJarvis `OrchestratorAgent` + `OllamaEngine`), `backend/voice.py`, `backend/vault.py`, `backend/rag.py`, `backend/guardian.py`, `backend/sentinel.py`, `backend/shell.py`, `backend/desktop.py`, `backend/coder.py`, `backend/memory.py`, `frontend/`.
+  - Etapa 1 Foundation & Runtime layers in `backend/`: `contracts/` (Pydantic v2), `config/` (layered YAML/JSON/DB/env), `infrastructure/persistence/` (SQLite WAL + migrations + repositories), `core/` (decoupled `EventBus`, `PolicyManager`, `ModelRouter`, `PlanningEngine`, `ApplicationContext`, `CoreOrchestrator`), `runtime/` (`ConversationalRuntime` & `BackgroundExecutionRuntime`), `observability/logging/` (structured JSONL with redaction), `app/` (bootstrap & lifecycle).
+- Data flow:
+  - Existing: Web UI / Wake Daemon -> Django `backend/views.py` -> `backend/orchestrator.py` -> OpenJarvis + Ollama + tools -> SSE stream.
+  - Etapa 1 Foundation: `backend/app/bootstrap.py` wires `ConfigManager` -> `SQLiteDatabase` + `MigrationRunner` -> SQLite repositories -> `EventBus` + `PolicyManager` + `CoreOrchestrator` -> `OrosApplication`.
+- External integrations: Local Ollama (`http://127.0.0.1:11434`), Obsidian vault (`/home/borges/minha-mente`), Antigravity CLI (`agy`), Hyprland (`hyprctl`), PipeWire, optional `edge-tts` / ElevenLabs.
+
+## 4. Repository map
+| Path | Responsibility |
+|---|---|
+| `backend/app/` | Application bootstrap, lifecycle (`START`/`STOP`), health check |
+| `backend/contracts/` | Pydantic v2 typed data contracts (`Task`, `Event`, `Evidence`, `ModelRequest`, `ExecutionPolicy`, etc.) |
+| `backend/config/` | `ConfigManager`, `OrosConfig` schema, `defaults/default.yaml` |
+| `backend/core/` | Decoupled Application Core (`EventBus`, `PolicyManager`, `ModelRouter`, `PlanningEngine`, `ApplicationContext`, `CoreOrchestrator`) |
+| `backend/runtime/` | Dual-stream `ConversationalRuntime` (`ConversationManager`, `ResponseHandler`, `NotificationManager`) & `BackgroundExecutionRuntime` (`JobQueue`, `TaskScheduler`, `TaskSupervisor`, `BackgroundWorker`, `ProgressReporter`, `ResourceManager`, `CancellationManager`) |
+| `backend/infrastructure/persistence/` | SQLite WAL database, versioned migrations, repository protocols and SQLite implementations |
+| `backend/observability/` | Structured JSONL logger with secret redaction |
+| `backend/views.py`, `backend/urls.py` | Existing Django API/SSE routes + `/api/foundation/health` & `/api/runtime/*` |
+| `backend/orchestrator.py`, `backend/voice.py`, etc. | Existing OROS assistant, voice, vault, guardian, sentinel, coder modules |
+| `config/oros.json` | Existing local workspace/vault/shell allowlist & denylist JSON |
+| `frontend/` | SPA command deck & SVG synaptic core UI |
+| `tests/` | Unit & integration tests (`tests/unit/`, `tests/integration/`, `tests/test_*.py`) |
+| `etapa_1_oros.md` | Authoritative Engineering Specification for Etapa 1 (v2.0) |
+
+## 5. Domain model
+- Core entities (`backend/contracts/`): `Event`, `Task`, `TaskState` (11 states: `created`, `queued`, `planning`, `awaiting_approval`, `running`, `paused`, `completed`, `partially_completed`, `failed`, `blocked`, `cancelled`), `Evidence`, `ModelRequest`, `ModelResponse`, `InitiativeProposal`, `FocusObjective`, `EvolutionProposal`, `ExecutionPolicy` (`P0`–`P4`, `Observer`/`Collaborator`/`Autonomous`).
+- Important rules:
+  - A `Task` MUST NOT transition to `completed` without at least one supporting `Evidence` record.
+  - `ExecutionPolicy` forbids model self-granting permissions (`allow_model_self_grant=False` and `max_auto_permission < P3`).
+  - `backend/core/` MUST NOT import `sqlite3` or `backend.infrastructure.*` directly (Protocol-based dependency injection only).
+
+## 6. Development workflow
+- Setup: `uv sync --extra dev`
+- Run: `.venv/bin/python backend/manage.py runserver`
+- Test: `.venv/bin/pytest` (Note: `tests/test_api.py::test_vault_notes_endpoint` accesses `/home/borges/minha-mente` outside workspace)
+- Lint/typecheck: Not yet configured in `pyproject.toml`.
+
+## 7. Environment and configuration
+- Required environment variables (names only; never values): `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `OROS_NUM_CTX`, `OROS_WHISPER_MODEL`, `OROS_CFG__*` (typed config overrides).
+- Local services: `ollama.service` (CUDA inference), `oros-server.service` (Django UI/API), `oros-wake.service` (PipeWire wake daemon).
+
+## 8. Current capabilities
+- Implemented: Existing Django/OpenJarvis orchestrator, STT/TTS/wake voice pipeline, Obsidian vault CRUD/graph, Arch Sentinel, Guardian approval table, Antigravity `agy` delegation, RAG/learned memory FTS5, Frontend Studio; Etapa 1 Phase 1.1 Foundation (`OROS-F11`), Phase 1.2 Dual Runtime (`OROS-F12`), and Phase 1.3 Local Models (`OROS-F13`).
+- Pending: Cognitive Engine, Proactivity/Evidence Tracker, Personality Engine, Focus Guardian, Self-Evolution, Knowledge Mode, integrated validation (`OROS-F14`..`OROS-F19`).
+- Planned: Cloud enhancement, advanced semantic memory, broad MCP ecosystem (out of Etapa 1 core scope per §19).
+
+## 9. Constraints and non-goals
+- Enforce all 10 non-negotiable O.R.O.S. principles (`etapa_1_oros.md` §22): no execution claims without evidence, no model self-permission, never block user autonomy, never sacrifice honesty for personality, model-agnostic core, non-blocking conversation vs background tasks, validated-only evolution with rollback, purposeful modularity, distinguish planned vs implemented capabilities, keep user goals central.
+- Preserve existing uncommitted changes in `backend/` and `frontend/`.
+
+## 10. Important decisions
+- [ADR-0001](.session-manager/decisions/0001-in-place-backend-evolution.md): In-place modular evolution inside `backend/` package.
+- [ADR-0002](.session-manager/decisions/0002-pydantic-v2-contracts-and-yaml-config.md): Strict Pydantic v2 schemas and layered YAML settings.
+
+## 11. Known issues and risks
+- `tests/test_api.py::test_vault_notes_endpoint` fails inside isolated filesystem sandboxes when `/home/borges/minha-mente` is unreachable (returns HTTP 400).
+- Repository has pre-existing uncommitted modifications across ~35 files; edits must stay strictly scoped.
+
+## 12. Context maintenance
+- Update this file when stable architecture, stack, domain rules, or workflows change.
+- Keep transient task progress in `.session-manager/SESSION.md`.
