@@ -212,6 +212,7 @@ def create_application(
         notification_manager=notification_manager,
         response_handler=ResponseHandler(),
         direct_responder=direct_responder,
+        focus_guardian=focus_guardian,
     )
 
     app = OrosApplication(

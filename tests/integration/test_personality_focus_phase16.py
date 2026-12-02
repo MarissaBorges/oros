@@ -139,3 +139,40 @@ def test_sensitive_profile_requires_explicit_consent_and_can_be_erased():
     assert profile.get("health") is None
     with pytest.raises(PermissionError):
         profile.set("health", "outro dado")
+
+
+def test_conversation_captures_explicit_commitment_and_advises_without_blocking(tmp_path):
+    app = _app(tmp_path)
+    try:
+        captured = app.conversational_runtime.handle_message("Preciso terminar implementação NOMOS esta semana")
+        assert captured.intent == "focus_objective"
+        goal = app.objective_manager.active()[0]
+        assert goal.description == "implementação NOMOS"
+        assert goal.deadline is not None and goal.deadline.weekday() == 6
+        repeated = app.conversational_runtime.handle_message(
+            "Preciso terminar implementação NOMOS esta semana", session_id=captured.session_id,
+        )
+        assert "Já acompanho" in repeated.reply
+        assert len(app.objective_manager.active()) == 1
+        activity = app.conversational_runtime.handle_message(
+            "Vou desenvolver um jogo espacial", session_id=captured.session_id,
+        )
+        assert activity.intent == "direct"
+        assert "É uma mudança de prioridade ou uma ideia" in activity.reply
+        assert app.objective_manager.require(goal.id).priority == 3
+        sensitive = app.conversational_runtime.handle_message(
+            "Preciso terminar tratamento médico esta semana", session_id=captured.session_id,
+        )
+        assert "consentimento explícito" in sensitive.reply
+        assert len(app.objective_manager.active()) == 1
+        diagnostic = app.conversational_runtime.handle_message(
+            "Preciso concluir diagnóstico médico esta semana", session_id=captured.session_id,
+        )
+        assert diagnostic.intent == "focus_objective"
+        assert diagnostic.task_id is None
+        assert len(app.objective_manager.active()) == 1
+        messages = app.context.conversations.get_messages(captured.session_id, limit=20)
+        assert all("tratamento médico" not in item["content"] and "diagnóstico médico" not in item["content"]
+                   for item in messages)
+    finally:
+        app.stop()

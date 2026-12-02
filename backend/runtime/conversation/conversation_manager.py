@@ -5,11 +5,16 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Callable
+from zoneinfo import ZoneInfo
 
 from backend.contracts.events import Event, StandardEventType
 from backend.contracts.tasks import Task, TaskState
 from backend.core.application_context import ApplicationContext
+from backend.focus import FocusGuardian
+from backend.focus.commitment_parser import parse_commitment
+from backend.personality.affective_expression import InteractionContext, classify_context
 
 from .notification_manager import NotificationManager
 from .response_handler import ResponseHandler
@@ -32,6 +37,7 @@ _ACTIVE_STATES = frozenset(
 _CANCEL_RE = re.compile(r"\bcancelar\s+(?:a\s+)?tarefa\s+([a-zA-Z0-9_-]+)", re.I)
 _PAUSE_RE = re.compile(r"\bpausar\s+(?:a\s+)?tarefa\s+([a-zA-Z0-9_-]+)", re.I)
 _RESUME_RE = re.compile(r"\bretomar\s+(?:a\s+)?tarefa\s+([a-zA-Z0-9_-]+)", re.I)
+_ACTIVITY_RE = re.compile(r"^\s*(?:vou|comecei|estou\s+(?:fazendo|trabalhando)|quero\s+(?:desenvolver|criar|fazer))\b", re.I)
 
 
 @dataclass(frozen=True)
@@ -68,12 +74,14 @@ class ConversationManager:
         notification_manager: NotificationManager,
         response_handler: ResponseHandler | None = None,
         direct_responder: DirectResponder | None = None,
+        focus_guardian: FocusGuardian | None = None,
     ) -> None:
         self.context = context
         self.background_runtime = background_runtime
         self.notification_manager = notification_manager
         self.response_handler = response_handler or ResponseHandler()
         self.direct_responder = direct_responder
+        self.focus_guardian = focus_guardian
         self._triggers: list[_BackgroundTrigger] = []
         self.register_background_trigger(
             (
@@ -142,8 +150,13 @@ class ConversationManager:
         t_start = time.monotonic()
         meta = dict(metadata or {})
         sid = self._ensure_session(session_id)
+        commitment = parse_commitment(
+            clean_msg,
+            now=datetime.now(ZoneInfo(self.context.config_manager.get().system.timezone)),
+        ) if self.focus_guardian is not None else None
+        stored_message = "[objetivo sensível omitido sem consentimento]" if commitment is not None and commitment.sensitive else clean_msg
 
-        self.context.conversations.add_message(sid, "user", clean_msg, metadata=meta)
+        self.context.conversations.add_message(sid, "user", stored_message, metadata=meta)
         self.context.event_bus.publish(
             Event(
                 event_type=StandardEventType.CONVERSATION_MESSAGE_RECEIVED,
@@ -158,7 +171,7 @@ class ConversationManager:
         active_tasks = [t for t in all_tasks if t.state in _ACTIVE_STATES]
 
         explicit_handler = meta.get("handler_name")
-        trigger = None if explicit_handler else self._match_trigger(clean_msg)
+        trigger = None if explicit_handler or commitment is not None else self._match_trigger(clean_msg)
 
         intent = "direct"
         task_id: str | None = None
@@ -203,6 +216,22 @@ class ConversationManager:
             if control_outcome is not None:
                 intent = "task_control"
                 reply, task_id = control_outcome
+            elif self.focus_guardian is not None and commitment is not None:
+                intent = "focus_objective"
+                if commitment.sensitive:
+                    reply = "Esse objetivo pode conter informação pessoal sensível. Só vou registrá-lo com seu consentimento explícito."
+                else:
+                    existing = next((goal for goal in self.focus_guardian.objectives.active()
+                                     if goal.description.casefold() == commitment.description.casefold()
+                                     and goal.deadline == commitment.deadline), None)
+                    objective = existing or self.focus_guardian.objectives.create(
+                        commitment.description, deadline=commitment.deadline,
+                    )
+                    reply = (
+                        f"{'Já acompanho' if existing else 'Registrei'} o objetivo '{objective.description}' até "
+                        f"{objective.deadline.strftime('%d/%m/%Y')}. "
+                        "Quais etapas e próxima ação você quer definir?"
+                    )
             elif self.direct_responder is not None:
                 reply = self.direct_responder(clean_msg, history, active_tasks)
             else:
@@ -211,6 +240,11 @@ class ConversationManager:
                     history=history,
                     active_tasks=active_tasks,
                 )
+            if self.focus_guardian is not None and intent == "direct" and _ACTIVITY_RE.search(clean_msg):
+                if classify_context(clean_msg) not in {InteractionContext.SENSITIVE, InteractionContext.SECURITY, InteractionContext.CRITICAL}:
+                    advice = self.focus_guardian.review_activity(clean_msg)
+                    if advice is not None:
+                        reply += " " + advice.message
 
         self.context.conversations.add_message(
             sid,
