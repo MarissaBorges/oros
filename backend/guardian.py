@@ -42,7 +42,7 @@ class Guardian:
     def classify(self, action: str, resource: str = "") -> int:
         text = f"{action} {resource}".casefold()
         destructive = (
-            "rm ", "rm -", "delete ", "trash ", "git push", "pacman -s",
+            "rm ", "rm -", "delete ", "trash ", "git push",
             "pacman -r", "shutdown", "reboot", "poweroff", "send_email",
             "send email", "post ", "publish", "wipe", "mkfs", "dd if=",
         )
