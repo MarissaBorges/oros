@@ -15,7 +15,7 @@
 - Existing OpenJarvis path continues to use the same local Ollama service; new runtime is exposed via `OrosApplication.inference_runtime`.
 - Benchmarked `qwen2.5:3b` and `qwen3:4b-instruct`: 6/6 smoke cases each; details in `notes/fase-1-3-benchmark.md`.
 - Full regression suite passed after final additions, excluding the vault test that accesses a path outside the workspace.
-- Local commits: Phase 1.3 (`6dfa27c`), foundation (`449ef5b`), runtime (`c38f5a7`), operational modules (`da1663c`), API (`0449b96`), frontend (`f3ed137`), docs (`7da3a9d`), prototype (`39dce8c`).
+- Local commits: Phase 1.3 (`6dfa27c`), foundation (`449ef5b`), runtime (`c38f5a7`), operational modules (`da1663c`), API (`0449b96`), frontend (`f3ed137`), docs (`7da3a9d`), prototype (`39dce8c`), Guardian SQLite (`178e58a`).
 
 ## Decisions and limitations
 - Kept existing model defaults. Six smoke cases per model do not justify changing them.
