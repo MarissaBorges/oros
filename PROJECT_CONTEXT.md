@@ -79,7 +79,7 @@
 ## 11. Known issues and risks
 - `tests/test_api.py::test_vault_notes_endpoint` fails inside isolated filesystem sandboxes when `/home/borges/minha-mente` is unreachable (returns HTTP 400).
 - The new ExecutionGateway governs registered actions on the Etapa 1 path. Legacy Django/OpenJarvis tool paths still use their existing Guardian flow; migration of those paths remains an integration item.
-- Focus advice is available as an Etapa 1 application service, but the legacy Django/OpenJarvis conversation path does not yet invoke it. Sensitive profile data is held in memory only after explicit consent.
+- Etapa 1 conversations capture explicit time-bound commitments and show advisory focus prompts; the legacy Django/OpenJarvis conversation path does not yet invoke them. Sensitive commitments are withheld from objective storage and conversation history, and sensitive profile data is held in memory only after explicit consent.
 
 ## 12. Context maintenance
 - Update this file when stable architecture, stack, domain rules, or workflows change.

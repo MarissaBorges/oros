@@ -63,11 +63,11 @@
   - [x] 1.6.3 [Testes Comportamentais & Foco] Validar `PER-01` a `PER-05` e `FOC-01` a `FOC-07` garantindo persistência entre sessões e preservação da autonomia do usuário
 - Progress:
   - Orientações de personalidade entram no prompt cognitivo; parâmetros persistem pela configuração local e feedback explícito gera proposta de mudança.
-  - Objetivos, etapas, prazos, prioridades, bloqueios e ideias paralelas usam o repositório SQLite; alertas de desvio são consultivos.
+  - Objetivos, etapas, prazos, prioridades, bloqueios e ideias paralelas usam o repositório SQLite; compromissos explícitos com prazo são capturados na conversa Etapa 1 e alertas de desvio são consultivos.
 - Evidence:
-  - `tests/integration/test_personality_focus_phase16.py`: 5 testes passaram; regressão: 83 testes passaram com teste de vault externo excluído.
+  - `tests/integration/test_personality_focus_phase16.py`: 6 testes passaram; regressão: 84 testes passaram com teste de vault externo excluído.
   - Configuração e objetivos verificados após reinício; alteração de prioridade exige justificativa; dado sensível requer consentimento explícito.
-  - Commit local `6e135cd`.
+  - Commits locais `6e135cd`, `2bda605` e `6915e5b` (primeiro registro de documentação).
 - Next action: Aguardar aprovação do usuário para iniciar OROS-F17.
 
 ### OROS-F15 — [Fase 1.5 · Autonomy & Proactivity] Proatividade, Evidence Tracker e Execution Gateway

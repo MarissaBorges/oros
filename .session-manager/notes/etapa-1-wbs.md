@@ -82,7 +82,7 @@
 | Proatividade | `backend/autonomy/proactivity/` | `AUT-05` | `completed` | `tests/integration/test_autonomy_phase15.py`: `task.completed` publica `initiative.detected` com evidência e objetivo original, sem executar a proposta |
 | Raciocínio | `backend/cognition/`, `backend/prompts/`, `backend/security/input_validation.py` | `COG-01..07` | `completed` | `tests/behavioral/test_cog_phase14.py` (6/6) + regressão completa (72 passed, vault externo excluído); smoke Ollama de resposta e decomposição estruturada |
 | Personalidade | `backend/personality/` | `PER-01..05` | `completed` | `tests/integration/test_personality_focus_phase16.py`: identidade estável, parâmetros persistidos, humor contextual, bloqueio em situações sensíveis e compromisso de honestidade |
-| Acompanhamento | `backend/focus/` | `FOC-01..07` | `completed` | `tests/integration/test_personality_focus_phase16.py`: objetivo/prazo, alerta consultivo, mudança justificada, ideia estacionada, conclusão, autonomia e persistência após reinício |
+| Acompanhamento | `backend/focus/` | `FOC-01..07` | `completed` | `tests/integration/test_personality_focus_phase16.py`: compromisso com prazo capturado na conversa Etapa 1, alerta consultivo, mudança justificada, ideia estacionada, conclusão, autonomia, proteção de dado sensível e persistência após reinício |
 | Evolução | `backend/evolution/` | `EVO-01..08` | `backlog` | — |
 | Conhecimento | `backend/knowledge/` | `KNOW-01..05` | `backlog` | — |
 | Segurança | `backend/security/` | `AUT-10`, `COG-06`, `EVO-07` | `partial` | `COG-06`: conteúdo externo isolado; `AUT-10`: gateway com aprovações persistentes vinculadas e uso único, bloqueio P4 e evidência; `EVO-07` pendente |
