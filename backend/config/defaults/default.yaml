@@ -1,0 +1,98 @@
+system:
+  operation_mode: local_first
+  offline_mode: hybrid
+  timezone: America/Sao_Paulo
+  data_dir: data
+
+models:
+  default_provider: local
+  local_endpoint: http://127.0.0.1:11434
+  default_model: qwen2.5:3b
+  num_ctx: 4096
+  profiles:
+    knowledge: qwen2.5:3b
+    general: qwen2.5:3b
+    deep_reasoning: qwen3:4b-instruct
+
+routing:
+  strategy: adaptive
+  default_profile: general
+  preserve_context_on_switch: true
+
+personality:
+  current_tone: adaptive
+  humor_level: 0.35
+  sarcasm_level: 0.15
+  empathy_level: 0.70
+  formality_level: 0.50
+  energy_level: 0.65
+  interaction_context: adaptive
+
+autonomy:
+  default_level: collaborator
+  domain_levels:
+    notes: autonomous
+    research: autonomous
+    diagnostics: autonomous
+    packages: collaborator
+    files_delete: observer
+    security: observer
+
+permissions:
+  default_max_auto: P1
+  allowed_project_dirs:
+    - /home/borges/dev
+  allowed_shell_dirs:
+    - /home/borges/dev
+    - /home/borges/minha-mente
+  blocked_shell_patterns:
+    - "rm -rf /"
+    - "mkfs."
+    - "dd if="
+    - ":(){"
+    - "shutdown"
+    - "reboot"
+    - "poweroff"
+  allow_model_self_grant: false
+
+communication:
+  immediate_acknowledgement: true
+  progress_updates: adaptive
+  notify_on_discovery: true
+  notify_on_failure: true
+  notify_on_completion: true
+  suppress_redundant_updates: true
+  allow_background_interaction: true
+  browser_mode: ambos
+  browser_preferred: zen-browser
+  capture_dir: /tmp/oros-captures
+
+memory:
+  persistent_enabled: true
+  fts5_enabled: true
+  retention_days: 365
+  max_short_term_turns: 12
+
+execution:
+  max_concurrent_tasks: 3
+  resource_aware: true
+  persistent_jobs: true
+  default_timeout_seconds: 60
+
+resources:
+  max_cpu_percent: 85
+  max_ram_percent: 85
+  max_vram_mb: 3800
+  gpu_inference_exclusive: true
+
+knowledge:
+  vault_path: /home/borges/minha-mente
+  selective_retrieval: true
+  backup_before_edit: true
+
+evolution:
+  enabled: true
+  prompt_changes: configurable
+  personality_changes: configurable
+  core_changes_require_approval: true
+  security_changes_require_approval: true

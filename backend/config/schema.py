@@ -1,0 +1,135 @@
+"""Typed Pydantic v2 configuration schema covering all Section 3.2 categories."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field, field_validator
+
+from backend.contracts.common import BaseContract
+from backend.contracts.models import ModelProfile
+from backend.contracts.policies import AutonomyLevel, PermissionLevel
+
+
+class SystemConfig(BaseContract):
+    operation_mode: Literal["local_first", "hybrid"] = "local_first"
+    offline_mode: Literal["strict", "hybrid"] = "hybrid"
+    timezone: str = Field(default="America/Sao_Paulo", min_length=1)
+    data_dir: str = Field(default="data", min_length=1)
+
+
+class ModelsConfig(BaseContract):
+    default_provider: str = Field(default="local", min_length=1)
+    local_endpoint: str = Field(default="http://127.0.0.1:11434", min_length=1)
+    default_model: str = Field(default="qwen2.5:3b", min_length=1)
+    num_ctx: int = Field(default=4096, ge=512, le=131072)
+    profiles: dict[str, str] = Field(
+        default_factory=lambda: {
+            "knowledge": "qwen2.5:3b",
+            "general": "qwen2.5:3b",
+            "deep_reasoning": "qwen3:4b-instruct",
+        }
+    )
+
+
+class RoutingConfig(BaseContract):
+    strategy: Literal["adaptive", "fixed"] = "adaptive"
+    default_profile: ModelProfile = ModelProfile.GENERAL
+    preserve_context_on_switch: bool = True
+
+
+class PersonalityConfig(BaseContract):
+    current_tone: str = Field(default="adaptive", min_length=1)
+    humor_level: float = Field(default=0.35, ge=0.0, le=1.0)
+    sarcasm_level: float = Field(default=0.15, ge=0.0, le=1.0)
+    empathy_level: float = Field(default=0.70, ge=0.0, le=1.0)
+    formality_level: float = Field(default=0.50, ge=0.0, le=1.0)
+    energy_level: float = Field(default=0.65, ge=0.0, le=1.0)
+    interaction_context: str = Field(default="adaptive", min_length=1)
+
+
+class AutonomyConfig(BaseContract):
+    default_level: AutonomyLevel = AutonomyLevel.COLLABORATOR
+    domain_levels: dict[str, AutonomyLevel] = Field(default_factory=dict)
+
+
+class PermissionsConfig(BaseContract):
+    default_max_auto: PermissionLevel = PermissionLevel.P1
+    allowed_project_dirs: list[str] = Field(default_factory=lambda: ["/home/borges/dev"])
+    allowed_shell_dirs: list[str] = Field(
+        default_factory=lambda: ["/home/borges/dev", "/home/borges/minha-mente"]
+    )
+    blocked_shell_patterns: list[str] = Field(default_factory=list)
+    allow_model_self_grant: Literal[False] = False
+
+    @field_validator("default_max_auto")
+    @classmethod
+    def _reject_sensitive_default(cls, value: PermissionLevel) -> PermissionLevel:
+        if value in (PermissionLevel.P3, PermissionLevel.P4):
+            raise ValueError("default_max_auto cannot be P3 or P4")
+        return value
+
+
+class CommunicationConfig(BaseContract):
+    immediate_acknowledgement: bool = True
+    progress_updates: Literal["adaptive", "verbose", "minimal"] = "adaptive"
+    notify_on_discovery: bool = True
+    notify_on_failure: bool = True
+    notify_on_completion: bool = True
+    suppress_redundant_updates: bool = True
+    allow_background_interaction: bool = True
+    browser_mode: str = "ambos"
+    browser_preferred: str = "zen-browser"
+    capture_dir: str = "/tmp/oros-captures"
+
+
+class MemoryConfig(BaseContract):
+    persistent_enabled: bool = True
+    fts5_enabled: bool = True
+    retention_days: int = Field(default=365, ge=1, le=3650)
+    max_short_term_turns: int = Field(default=12, ge=1, le=200)
+
+
+class ExecutionConfig(BaseContract):
+    max_concurrent_tasks: int = Field(default=3, ge=1, le=64)
+    resource_aware: bool = True
+    persistent_jobs: bool = True
+    default_timeout_seconds: int = Field(default=60, ge=1, le=3600)
+
+
+class ResourcesConfig(BaseContract):
+    max_cpu_percent: int = Field(default=85, ge=10, le=100)
+    max_ram_percent: int = Field(default=85, ge=10, le=100)
+    max_vram_mb: int = Field(default=3800, ge=256, le=262144)
+    gpu_inference_exclusive: bool = True
+
+
+class KnowledgeConfig(BaseContract):
+    vault_path: str = Field(default="/home/borges/minha-mente", min_length=1)
+    selective_retrieval: bool = True
+    backup_before_edit: bool = True
+
+
+class EvolutionConfig(BaseContract):
+    enabled: bool = True
+    prompt_changes: Literal["configurable", "approval_required", "disabled"] = "configurable"
+    personality_changes: Literal["configurable", "approval_required", "disabled"] = "configurable"
+    core_changes_require_approval: Literal[True] = True
+    security_changes_require_approval: Literal[True] = True
+
+
+class OrosConfig(BaseContract):
+    """Root validated O.R.O.S. configuration model."""
+
+    system: SystemConfig = Field(default_factory=SystemConfig)
+    models: ModelsConfig = Field(default_factory=ModelsConfig)
+    routing: RoutingConfig = Field(default_factory=RoutingConfig)
+    personality: PersonalityConfig = Field(default_factory=PersonalityConfig)
+    autonomy: AutonomyConfig = Field(default_factory=AutonomyConfig)
+    permissions: PermissionsConfig = Field(default_factory=PermissionsConfig)
+    communication: CommunicationConfig = Field(default_factory=CommunicationConfig)
+    memory: MemoryConfig = Field(default_factory=MemoryConfig)
+    execution: ExecutionConfig = Field(default_factory=ExecutionConfig)
+    resources: ResourcesConfig = Field(default_factory=ResourcesConfig)
+    knowledge: KnowledgeConfig = Field(default_factory=KnowledgeConfig)
+    evolution: EvolutionConfig = Field(default_factory=EvolutionConfig)
