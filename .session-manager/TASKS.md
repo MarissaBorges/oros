@@ -6,20 +6,6 @@
 
 ## Backlog
 
-### OROS-F16 — [Fase 1.6 · Personality & Focus] Personalidade Consistente e Focus Guardian
-
-- Status: backlog
-- Created: 2026-11-27T13:15:00-03:00
-- Updated: 2026-11-27T13:15:00-03:00
-- Objective: Estruturar identidade comportamental parametrizável sem comprometer honestidade (`PER-01..05`) e implementar acompanhamento persistente de objetivos, prioridades e desvios sem coerção (`FOC-01..07`).
-- Acceptance criteria:
-  - [ ] 1.6.1 [Personality Engine · PER-01..05] Implementar `backend/personality/` (`identity.py`, `affective_expression.py`, `humor.py`, `communication.py`, `adaptation.py`) com sarcasmo/humor contextuais
-  - [ ] 1.6.2 [Focus Guardian · FOC-01..07] Implementar `backend/focus/` (`objective_manager.py`, `milestone_manager.py`, `focus_guardian.py`, `deviation_detector.py`, `priority_manager.py`, `user_profile.py` com consentimento explícito para dados sensíveis)
-  - [ ] 1.6.3 [Testes Comportamentais & Foco] Validar `PER-01` a `PER-05` e `FOC-01` a `FOC-07` garantindo persistência entre sessões e preservação da autonomia do usuário
-- Progress:
-- Evidence:
-- Next action: Aguardar conclusão da Fase 1.5 (`OROS-F15`)
-
 ### OROS-F17 — [Fase 1.7 · Self-Evolution] Evolução Supervisionada com Versionamento e Rollback
 
 - Status: backlog
@@ -32,7 +18,7 @@
   - [ ] 1.7.3 [Testes de Evolução · EVO-01..08] Validar `EVO-01` a `EVO-08` comprovando bloqueio de ativação quando testes falham e restauração via rollback
 - Progress:
 - Evidence:
-- Next action: Aguardar conclusão da Fase 1.6 (`OROS-F16`)
+- Next action: Aguardar aprovação do usuário para iniciar OROS-F17.
 
 ### OROS-F18 — [Fase 1.8 · Knowledge Foundation] Knowledge Mode, Economia de Contexto e Vault Verificável
 
@@ -65,6 +51,25 @@
 
 ## Completed
 
+### OROS-F16 — [Fase 1.6 · Personality & Focus] Personalidade Consistente e Focus Guardian
+
+- Status: completed
+- Created: 2026-11-27T13:15:00-03:00
+- Updated: 2026-12-01
+- Objective: Estruturar identidade comportamental parametrizável sem comprometer honestidade (`PER-01..05`) e implementar acompanhamento persistente de objetivos, prioridades e desvios sem coerção (`FOC-01..07`).
+- Acceptance criteria:
+  - [x] 1.6.1 [Personality Engine · PER-01..05] Implementar `backend/personality/` (`identity.py`, `affective_expression.py`, `humor.py`, `communication.py`, `adaptation.py`) com sarcasmo/humor contextuais
+  - [x] 1.6.2 [Focus Guardian · FOC-01..07] Implementar `backend/focus/` (`objective_manager.py`, `milestone_manager.py`, `focus_guardian.py`, `deviation_detector.py`, `priority_manager.py`, `user_profile.py` com consentimento explícito para dados sensíveis)
+  - [x] 1.6.3 [Testes Comportamentais & Foco] Validar `PER-01` a `PER-05` e `FOC-01` a `FOC-07` garantindo persistência entre sessões e preservação da autonomia do usuário
+- Progress:
+  - Orientações de personalidade entram no prompt cognitivo; parâmetros persistem pela configuração local e feedback explícito gera proposta de mudança.
+  - Objetivos, etapas, prazos, prioridades, bloqueios e ideias paralelas usam o repositório SQLite; alertas de desvio são consultivos.
+- Evidence:
+  - `tests/integration/test_personality_focus_phase16.py`: 5 testes passaram; regressão: 83 testes passaram com teste de vault externo excluído.
+  - Configuração e objetivos verificados após reinício; alteração de prioridade exige justificativa; dado sensível requer consentimento explícito.
+  - Commit local `6e135cd`.
+- Next action: Aguardar aprovação do usuário para iniciar OROS-F17.
+
 ### OROS-F15 — [Fase 1.5 · Autonomy & Proactivity] Proatividade, Evidence Tracker e Execution Gateway
 
 - Status: completed
@@ -82,7 +87,7 @@
 - Evidence:
   - `tests/integration/test_autonomy_phase15.py`: 6 passed; regressão completa: 78 passed, teste de vault externo excluído.
   - Migração v002 validada em banco v001 existente; app executou diagnóstico P0 com evidência e publicou iniciativa fundamentada.
-- Next action: Aguardar aprovação do usuário para iniciar OROS-F16.
+- Next action: Fase 1.6 concluída; aguardar aprovação para OROS-F17.
 
 ### OROS-F14 — [Fase 1.4 · Cognitive Core] Engenharia de Contexto, Prompts Versionados e Estratégias Cognitivas
 

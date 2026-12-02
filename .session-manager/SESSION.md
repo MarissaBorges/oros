@@ -3,31 +3,29 @@
 - Updated: 2026-12-01 (America/Sao_Paulo)
 - Project: oros
 - Branch: main
-- Working tree: Phase 1.5 committed locally as `88f9148`.
+- Working tree: Phase 1.6 code committed locally as `6e135cd`; documentation updated in this snapshot.
 
 ## Current task
-- ID: OROS-F15
-- Goal: Grounded initiatives, strict execution evidence, and policy-bound action gateway.
-- Status: completed; awaiting user approval before Phase 1.6.
+- ID: OROS-F16
+- Goal: Contextual personality and persistent, advisory focus tracking.
+- Status: completed; awaiting user approval before Phase 1.7.
 
 ## Progress and evidence
-- Added `backend/autonomy/proactivity/`, `backend/autonomy/permissions/`, `backend/security/execution_gateway.py`, and additive SQLite migration v002.
-- Completed task events publish evidence-backed initiative proposals and retain the original goal.
-- Approval records persist the task, action, arguments and permission level; they expire and can be consumed only once for the exact action.
-- Gateway allows only registered handlers, applies domain permission floors, audits decisions, and ties completion to observed evidence.
-- `tests/integration/test_autonomy_phase15.py`: 6 passed; full regression passed with one vault test excluded because it requires a path outside the workspace.
+- `backend/personality/` provides stable identity, safe expression by context, configurable style, and reviewable feedback proposals; `ContextEngine` injects guidance into the trusted prompt.
+- `backend/focus/` manages persisted goals, milestones, priority justifications, idea parking, non-coercive deviation advice and explicit consent for sensitive profile fields.
+- `tests/integration/test_personality_focus_phase16.py`: 5 passed; full regression 83 passed, with the external vault test excluded. One transient resource-release failure occurred in the first regression run; the isolated test and second full run passed.
+- `git diff --check` and `compileall` passed.
 
 ## Decisions and limitations
-- P4 is blocked. Package, delete and security domains require at least P3 even if callers request a lower level.
-- The gateway exposes one read-only diagnostic action at bootstrap. Additional actions must be registered by trusted code.
-- Legacy Django/OpenJarvis action paths still use Guardian; migration to the new gateway is a later integration item.
-- ApprovalManager.approve must be called only by trusted, authenticated controller code; no public approval endpoint was added.
+- Personality changes proposed from feedback are not automatically persisted; a trusted caller must apply the reviewed configuration change.
+- User profile values are local and in memory only; consented sensitive values are not persisted across restarts.
+- Focus advice is exposed as an application service; the legacy Django/OpenJarvis conversation path is not yet connected to it.
+- Push remains blocked by prior automatic approval review; commits are local.
 
 ## Next actions
-1. Obtain user approval for Phase 1.6 (`OROS-F16`).
-2. On approval, implement personality and focus modules.
+1. Await user approval for Phase 1.7 (`OROS-F17`).
 
 ## Read first next session
 - `.session-manager/TASKS.md`
-- `backend/security/execution_gateway.py`
-- `backend/autonomy/proactivity/`
+- `backend/personality/`
+- `backend/focus/`
