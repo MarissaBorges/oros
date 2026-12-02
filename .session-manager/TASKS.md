@@ -4,26 +4,32 @@
 
 ## Active
 
-_Nenhuma tarefa ativa no momento; aguardando aprovação do usuário para iniciar `OROS-F19` (Fase 1.9 · Validação Integrada)._
+_Nenhuma tarefa ativa no momento; Etapa 1 (`OROS-F11`..`OROS-F19`) concluída localmente._
 
 ## Backlog
 
-### OROS-F19 — [Fase 1.9 · Validação Integrada] Suíte End-to-End, Tracing/Metrics, Matriz Final e Aceite
-
-- Status: backlog
-- Created: 2026-11-27T13:15:00-03:00
-- Updated: 2026-11-27T13:15:00-03:00
-- Objective: Consolidar observabilidade (`tracing/`, `metrics/`, `evidence/`), executar toda a pirâmide de validação (unitário, integração, comportamental, regressão, concorrência, recuperação, segurança e benchmarks) e fechar a Matriz de Rastreabilidade e Critérios da Etapa 1 (§17–§21).
-- Acceptance criteria:
-  - [ ] 1.9.1 [Observabilidade Completa] Implementar `backend/observability/tracing/`, `metrics/` e `evidence/` coletando métricas baseline de §14.3
-  - [ ] 1.9.2 [Validação E2E & Não-Funcional] Executar suíte completa (unitários, integração, comportamentais, regressão, benchmarks locais, concorrência, recuperação e segurança) em modo offline/local
-  - [ ] 1.9.3 [Matriz de Rastreabilidade] Atualizar `.session-manager/notes/etapa-1-wbs.md` ligando todos os 48 testes (`FND`, `AUT`, `COG`, `EVO`, `FOC`, `KNOW`, `PER`) às evidências observadas
-  - [ ] 1.9.4 [Definição de Conclusão §21] Validar os 18 critérios de conclusão da Etapa 1 e documentar limitações conhecidas
-- Progress:
-- Evidence:
-- Next action: Aguardar conclusão das Fases 1.1–1.8
+_Backlog da Etapa 1 vazio; aguardando direcionamento do usuário para a Etapa 2._
 
 ## Completed
+
+### OROS-F19 — [Fase 1.9 · Validação Integrada] Suíte End-to-End, Tracing/Metrics, Matriz Final e Aceite
+
+- Status: completed
+- Created: 2026-11-27T13:15:00-03:00
+- Updated: 2026-12-02
+- Objective: Consolidar observabilidade (`tracing/`, `metrics/`, `evidence/`), executar toda a pirâmide de validação (unitário, integração, comportamental, regressão, concorrência, recuperação, segurança e benchmarks) e fechar a Matriz de Rastreabilidade e Critérios da Etapa 1 (§17–§21).
+- Acceptance criteria:
+  - [x] 1.9.1 [Observabilidade Completa] Implementar `backend/observability/tracing/`, `metrics/` e `evidence/` coletando métricas baseline de §14.3
+  - [x] 1.9.2 [Validação E2E & Não-Funcional] Executar suíte completa (unitários, integração, comportamentais, regressão, benchmarks locais, concorrência, recuperação e segurança) em modo offline/local
+  - [x] 1.9.3 [Matriz de Rastreabilidade] Atualizar `.session-manager/notes/etapa-1-wbs.md` ligando todos os 48 testes (`FND`, `AUT`, `COG`, `EVO`, `FOC`, `KNOW`, `PER`) às evidências observadas
+  - [x] 1.9.4 [Definição de Conclusão §21] Validar os 18 critérios de conclusão da Etapa 1 e documentar limitações conhecidas
+- Progress:
+  - `backend/observability/{tracing,metrics,evidence}/` implementados e integrados a `bootstrap.py`/`lifecycle.py` com spans JSONL redigidos, coleta das 11 métricas baseline de §14.3 e auditoria `EvidenceAuditor`.
+  - Matriz completa dos 48 critérios de §17 e dos 18 critérios da Definição de Conclusão §21 fechada em `.session-manager/notes/etapa-1-wbs.md` com limitações conhecidas documentadas.
+- Evidence:
+  - `tests/integration/test_phase19_e2e_observability.py`: 3 passed; suíte completa offline/local (`--ignore=vendor --deselect=tests/test_api.py::test_vault_notes_endpoint`): 109 passed, 0 falhas.
+  - `python -m compileall -q backend tests`, `git diff --check` e `session_manager.py audit` aprovados sem pendências bloqueantes.
+- Next action: Aguardar direcionamento do usuário para próxima etapa ou push remoto.
 
 ### OROS-F18 — [Fase 1.8 · Knowledge Foundation] Knowledge Mode, Economia de Contexto e Vault Verificável
 

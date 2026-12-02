@@ -7,7 +7,7 @@
 - Name: O.R.O.S. (Operational Reasoning and Orchestration System)
 - Purpose: Local-first, modular, event-driven personal operating assistant and voice command deck for Arch Linux (Hyprland + PipeWire), evolving from the existing Django + OpenJarvis assistant into the full Etapa 1 architecture (`etapa_1_oros.md` v2.0).
 - Users: Single local operator ("Senhor").
-- Current status: Active codebase on branch `main`; Etapa 1 Phases 1.1–1.8 implemented locally. Phase 1.9 awaits user approval.
+- Current status: Active codebase on branch `main`; Etapa 1 Phases 1.1–1.9 implemented and validated locally.
 
 ## 2. Technology stack
 - Languages: Python 3.12 (`>=3.12,<3.14`), JavaScript/HTML/CSS (vanilla frontend).
@@ -22,7 +22,7 @@
   - `backend/wake_daemon.py` (PipeWire always-on wake-word daemon)
 - Main components:
   - Existing operational stack: `backend/orchestrator.py` (OpenJarvis `OrchestratorAgent` + `OllamaEngine`), `backend/voice.py`, `backend/vault.py`, `backend/rag.py`, `backend/guardian.py`, `backend/sentinel.py`, `backend/shell.py`, `backend/desktop.py`, `backend/coder.py`, `backend/memory.py`, `frontend/`.
-  - Etapa 1 layers in `backend/`: `contracts/` (Pydantic v2), `config/` (layered YAML/JSON/DB/env), `infrastructure/persistence/` (SQLite WAL + migrations + repositories), `infrastructure/models/` (local Ollama provider), `core/` (EventBus, PolicyManager, ModelRouter), `runtime/` (conversation and background), `cognition/` (prompts, context, strategies, gated tool use), `autonomy/proactivity/` (discoveries, initiatives, evidence), `autonomy/permissions/` (persistent approvals), `security/` (external data isolation and ExecutionGateway), `personality/` (contextual expression), `focus/` (objective tracking), `evolution/` (supervised feedback planning, isolated testing, approval barriers, versioned activation and rollback), `knowledge/` (research mode, checkpoints, selective retrieval, context economy and verifiable vault manager), `observability/logging/` (structured JSONL), `app/` (bootstrap & lifecycle).
+  - Etapa 1 layers in `backend/`: `contracts/` (Pydantic v2), `config/` (layered YAML/JSON/DB/env), `infrastructure/persistence/` (SQLite WAL + migrations + repositories), `infrastructure/models/` (local Ollama provider), `core/` (EventBus, PolicyManager, ModelRouter), `runtime/` (conversation and background), `cognition/` (prompts, context, strategies, gated tool use), `autonomy/proactivity/` (discoveries, initiatives, evidence), `autonomy/permissions/` (persistent approvals), `security/` (external data isolation and ExecutionGateway), `personality/` (contextual expression), `focus/` (objective tracking), `evolution/` (supervised feedback planning, isolated testing, approval barriers, versioned activation and rollback), `knowledge/` (research mode, checkpoints, selective retrieval, context economy and verifiable vault manager), `observability/` (`logging/`, `tracing/`, `metrics/`, `evidence/`), `app/` (bootstrap & lifecycle).
 - Data flow:
   - Existing: Web UI / Wake Daemon -> Django `backend/views.py` -> `backend/orchestrator.py` -> OpenJarvis + Ollama + tools -> SSE stream.
   - Etapa 1 Foundation: `backend/app/bootstrap.py` wires `ConfigManager` -> `SQLiteDatabase` + `MigrationRunner` -> SQLite repositories -> `EventBus` + `PolicyManager` + `CoreOrchestrator` -> `OrosApplication`.
@@ -40,7 +40,7 @@
 | `backend/evolution/` | Supervised self-evolution (`FeedbackInterpreter`, `BehaviorAnalyzer`, `ComponentMapper`, `ChangePlanner`, `PatchGenerator`, `TestRunner`, `VersionManager`, `RollbackManager`) |
 | `backend/knowledge/` | Knowledge Mode (`ResearchMode`, `KnowledgeContextManager`, `KnowledgeRetriever`, `VaultManager`) |
 | `backend/infrastructure/persistence/` | SQLite WAL database, versioned migrations, repository protocols and SQLite implementations |
-| `backend/observability/` | Structured JSONL logger with secret redaction |
+| `backend/observability/` | Structured JSONL logger with secret redaction, execution span tracer, 11 baseline §14.3 metrics, and `EvidenceAuditor` |
 | `backend/views.py`, `backend/urls.py` | Existing Django API/SSE routes + `/api/foundation/health` & `/api/runtime/*` |
 | `backend/orchestrator.py`, `backend/voice.py`, etc. | Existing OROS assistant, voice, vault, guardian, sentinel, coder modules |
 | `config/oros.json` | Existing local workspace/vault/shell allowlist & denylist JSON |
@@ -66,8 +66,8 @@
 - Local services: `ollama.service` (CUDA inference), `oros-server.service` (Django UI/API), `oros-wake.service` (PipeWire wake daemon).
 
 ## 8. Current capabilities
-- Implemented: Existing Django/OpenJarvis orchestrator, STT/TTS/wake voice pipeline, Obsidian vault CRUD/graph, Arch Sentinel, Guardian approval table, Antigravity `agy` delegation, RAG/learned memory FTS5, Frontend Studio; Etapa 1 Foundation (`OROS-F11`), Dual Runtime (`OROS-F12`), Local Models (`OROS-F13`), Cognitive Core (`OROS-F14`), Autonomy & Proactivity (`OROS-F15`), Personality & Focus (`OROS-F16`), Self-Evolution (`OROS-F17`), Knowledge Foundation (`OROS-F18`).
-- Pending: Integrated validation (`OROS-F19`).
+- Implemented: Existing Django/OpenJarvis orchestrator, STT/TTS/wake voice pipeline, Obsidian vault CRUD/graph, Arch Sentinel, Guardian approval table, Antigravity `agy` delegation, RAG/learned memory FTS5, Frontend Studio; full Etapa 1 foundation (`OROS-F11`..`OROS-F19`: Foundation, Dual Runtime, Local Models, Cognitive Core, Autonomy & Proactivity, Personality & Focus, Self-Evolution, Knowledge Foundation, Observability & E2E Validation).
+- Pending: Etapa 2 features and legacy Django/OpenJarvis path unification.
 - Planned: Cloud enhancement, advanced semantic memory, broad MCP ecosystem (out of Etapa 1 core scope per §19).
 
 ## 9. Constraints and non-goals

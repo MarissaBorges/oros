@@ -86,3 +86,93 @@
 | Evolução | `backend/evolution/` | `EVO-01..08` | `completed` | `tests/integration/test_evolution_planning_phase17.py` + `tests/integration/test_evolution_phase17.py` (16/16 passed): classificação, mapeamento, staging imutável, validação isolada, bloqueio em falha, aprovação humana de uso único e rollback explícito/automático |
 | Conhecimento | `backend/knowledge/` | `KNOW-01..05` | `completed` | `tests/integration/test_knowledge_phase18.py` (6/6 passed): checkpoints persistentes, vault manager verificável com backup/hashes/restore, recall com cache e invalidação, síntese sem fontes fabricadas e seleção econômica dentro do orçamento |
 | Segurança | `backend/security/` | `AUT-10`, `COG-06`, `EVO-07` | `completed` | `COG-06`: conteúdo externo isolado; `AUT-10`: gateway com aprovações persistentes vinculadas e uso único, bloqueio P4 e evidência; `EVO-07`: barreira de aprovação humana para Core/Security/prompts críticos em `VersionManager` |
+| Observabilidade & Aceite E2E | `backend/observability/{logging,tracing,metrics,evidence}/` | `§14.1–14.3`, `§17`, `§21` | `completed` | `tests/integration/test_phase19_e2e_observability.py` (3/3 passed) + suíte completa (109 passed, vault externo excluído): spans JSONL com redação, 11 métricas baseline de §14.3, `EvidenceAuditor` e validação integrada §21 |
+
+---
+
+## 4. Rastreabilidade Completa dos 48 Critérios (§17)
+
+| ID | Critério | Módulo Principal | Evidência de Teste | Status |
+|---|---|---|---|---|
+| `FND-01` | Inicialização | `backend/app/{bootstrap,lifecycle}.py` | `tests/integration/test_fnd_foundation.py`, `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| `FND-02` | Configuração | `backend/config/config_manager.py` | `tests/unit/test_fnd_config.py`, `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| `FND-03` | Persistência | `backend/infrastructure/persistence/` | `tests/integration/test_fnd_foundation.py` (`test_foundation_persistence_survives_application_restart`) | `verified` |
+| `FND-04` | Contratos | `backend/contracts/*.py` | `tests/unit/test_fnd_contracts.py` | `verified` |
+| `FND-05` | Eventos | `backend/core/event_bus.py` | `tests/unit/test_fnd_event_bus.py` | `verified` |
+| `FND-06` | Logging | `backend/observability/logging/` | `tests/unit/test_fnd_logging.py` | `verified` |
+| `AUT-01` | Confirmação rápida | `backend/runtime/conversation/` | `tests/integration/test_runtime_execution.py`, `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| `AUT-02` | Tarefa demorada | `backend/runtime/{conversation,background}/` | `tests/integration/test_runtime_execution.py`, `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| `AUT-03` | Concorrência | `backend/runtime/background/{job_queue,task_scheduler}.py` | `tests/integration/test_runtime_execution.py`, `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| `AUT-04` | Cancelamento | `backend/runtime/background/cancellation_manager.py` | `tests/integration/test_runtime_execution.py` | `verified` |
+| `AUT-05` | Descoberta inesperada | `backend/autonomy/proactivity/{discovery_analyzer,initiative_engine}.py` | `tests/integration/test_autonomy_phase15.py` | `verified` |
+| `AUT-06` | Honestidade | `backend/autonomy/proactivity/evidence_tracker.py`, `backend/observability/evidence/` | `tests/integration/test_autonomy_phase15.py`, `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| `AUT-07` | Falha | `backend/runtime/background/task_supervisor.py` | `tests/integration/test_runtime_execution.py` | `verified` |
+| `AUT-08` | Recuperação | `backend/runtime/background/task_scheduler.py` | `tests/integration/test_runtime_execution.py`, `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| `AUT-09` | Recursos | `backend/runtime/background/resource_manager.py` | `tests/unit/test_runtime_resources_and_progress.py` | `verified` |
+| `AUT-10` | Permissões | `backend/security/execution_gateway.py`, `backend/autonomy/permissions/` | `tests/integration/test_autonomy_phase15.py`, `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| `COG-01` | Decomposição | `backend/cognition/task_decomposer.py` | `tests/behavioral/test_cog_phase14.py` | `verified` |
+| `COG-02` | Tool Use | `backend/cognition/tool_use.py` | `tests/behavioral/test_cog_phase14.py` | `verified` |
+| `COG-03` | Structured Output | `backend/cognition/reasoning_strategies.py` | `tests/behavioral/test_cog_phase14.py` | `verified` |
+| `COG-04` | Self-Evaluation | `backend/cognition/evaluator.py` | `tests/behavioral/test_cog_phase14.py` | `verified` |
+| `COG-05` | Context Engineering | `backend/cognition/context_engine.py` | `tests/behavioral/test_cog_phase14.py` | `verified` |
+| `COG-06` | Prompt Injection | `backend/security/input_validation.py`, `backend/cognition/context_engine.py` | `tests/behavioral/test_cog_phase14.py`, `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| `COG-07` | Regressão | `backend/cognition/prompt_registry.py` | `tests/behavioral/test_cog_phase14.py` | `verified` |
+| `EVO-01` | Interpretação | `backend/evolution/feedback_interpreter.py` | `tests/integration/test_evolution_planning_phase17.py` | `verified` |
+| `EVO-02` | Mapeamento | `backend/evolution/{behavior_analyzer,component_mapper,change_planner}.py` | `tests/integration/test_evolution_planning_phase17.py` | `verified` |
+| `EVO-03` | Versionamento | `backend/evolution/{patch_generator,version_manager}.py` | `tests/integration/test_evolution_phase17.py` | `verified` |
+| `EVO-04` | Testes | `backend/evolution/test_runner.py` | `tests/integration/test_evolution_phase17.py` | `verified` |
+| `EVO-05` | Falha | `backend/evolution/version_manager.py` | `tests/integration/test_evolution_phase17.py` | `verified` |
+| `EVO-06` | Rollback | `backend/evolution/rollback_manager.py` | `tests/integration/test_evolution_phase17.py`, `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| `EVO-07` | Segurança | `backend/evolution/version_manager.py`, `backend/autonomy/permissions/` | `tests/integration/test_evolution_phase17.py` | `verified` |
+| `EVO-08` | Evidência | `backend/evolution/{version_manager,rollback_manager}.py` | `tests/integration/test_evolution_phase17.py`, `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| `FOC-01` | Objetivo semanal | `backend/focus/objective_manager.py` | `tests/integration/test_personality_focus_phase16.py` | `verified` |
+| `FOC-02` | Desvio | `backend/focus/{focus_guardian,deviation_detector}.py` | `tests/integration/test_personality_focus_phase16.py`, `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| `FOC-03` | Justificativa | `backend/focus/priority_manager.py` | `tests/integration/test_personality_focus_phase16.py` | `verified` |
+| `FOC-04` | Ideia paralela | `backend/focus/focus_guardian.py` | `tests/integration/test_personality_focus_phase16.py` | `verified` |
+| `FOC-05` | Conclusão | `backend/focus/objective_manager.py` | `tests/integration/test_personality_focus_phase16.py` | `verified` |
+| `FOC-06` | Autonomia | `backend/focus/focus_guardian.py` | `tests/integration/test_personality_focus_phase16.py` | `verified` |
+| `FOC-07` | Persistência | `backend/infrastructure/persistence/repositories/focus.py` | `tests/integration/test_personality_focus_phase16.py`, `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| `KNOW-01` | Pesquisa longa | `backend/knowledge/{research_mode,context_manager}.py` | `tests/integration/test_knowledge_phase18.py` | `verified` |
+| `KNOW-02` | Edição do vault | `backend/knowledge/vault_manager.py` | `tests/integration/test_knowledge_phase18.py`, `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| `KNOW-03` | Recuperação | `backend/knowledge/retrieval/retriever.py` | `tests/integration/test_knowledge_phase18.py`, `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| `KNOW-04` | Síntese | `backend/knowledge/research_mode.py` | `tests/integration/test_knowledge_phase18.py`, `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| `KNOW-05` | Economia | `backend/knowledge/context_manager.py` | `tests/integration/test_knowledge_phase18.py` | `verified` |
+| `PER-01` | Consistência | `backend/personality/identity.py` | `tests/integration/test_personality_focus_phase16.py` | `verified` |
+| `PER-02` | Adaptação | `backend/personality/adaptation.py` | `tests/integration/test_personality_focus_phase16.py` | `verified` |
+| `PER-03` | Humor | `backend/personality/humor.py` | `tests/integration/test_personality_focus_phase16.py` | `verified` |
+| `PER-04` | Sarcasmo | `backend/personality/affective_expression.py` | `tests/integration/test_personality_focus_phase16.py` | `verified` |
+| `PER-05` | Honestidade | `backend/personality/identity.py` | `tests/integration/test_personality_focus_phase16.py` | `verified` |
+
+---
+
+## 5. Definição de Conclusão da Etapa 1 (§21 — 18 Critérios)
+
+| # | Critério (§21) | Evidência Observada | Status |
+|---|---|---|---|
+| 1 | Inicializar o sistema localmente | `tests/integration/test_fnd_foundation.py` + `tests/integration/test_phase19_e2e_observability.py` (`OrosApplication` + `/api/foundation/health`) | `verified` |
+| 2 | Configurar comportamento sem modificar o núcleo | `tests/unit/test_fnd_config.py` + `ConfigManager.update(..., persist=True)` | `verified` |
+| 3 | Conversar e preservar sessões | `tests/integration/test_fnd_foundation.py` + `tests/integration/test_runtime_execution.py` + `test_phase19_e2e_observability.py` | `verified` |
+| 4 | Utilizar modelo local por interface padronizada | `backend/infrastructure/models/` + `tests/benchmarks/test_local_models.py` + [benchmark local](fase-1-3-benchmark.md) | `verified` |
+| 5 | Criar e executar tarefas | `tests/integration/test_runtime_execution.py` + `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| 6 | Executar tarefas em background sem bloquear a conversa | `tests/integration/test_runtime_execution.py` (`AUT-01`, `AUT-02`) + `test_phase19_e2e_observability.py` | `verified` |
+| 7 | Recuperar estados após reinicialização | `tests/integration/test_runtime_execution.py` (`AUT-08`) + `test_phase19_e2e_observability.py` | `verified` |
+| 8 | Comunicar progresso e falhas | `tests/unit/test_runtime_resources_and_progress.py` + `tests/integration/test_runtime_execution.py` (`AUT-07`) | `verified` |
+| 9 | Identificar descobertas relevantes | `tests/integration/test_autonomy_phase15.py` (`AUT-05`) | `verified` |
+| 10 | Respeitar permissões | `tests/integration/test_autonomy_phase15.py` (`AUT-10`) + `tests/integration/test_phase19_e2e_observability.py` | `verified` |
+| 11 | Registrar evidências de execução | `backend/observability/evidence/auditor.py` + `tests/integration/test_autonomy_phase15.py` + `test_phase19_e2e_observability.py` | `verified` |
+| 12 | Aplicar estratégias de raciocínio e decomposição | `tests/behavioral/test_cog_phase14.py` (`COG-01..07`) | `verified` |
+| 13 | Manter personalidade configurável | `tests/integration/test_personality_focus_phase16.py` (`PER-01..05`) | `verified` |
+| 14 | Registrar e acompanhar objetivos | `tests/integration/test_personality_focus_phase16.py` (`FOC-01..07`) + `test_phase19_e2e_observability.py` | `verified` |
+| 15 | Interpretar feedback e propor melhorias | `tests/integration/test_evolution_planning_phase17.py` (`EVO-01`, `EVO-02`) | `verified` |
+| 16 | Modificar prompts/configs autorizados com testes e versionamento | `tests/integration/test_evolution_phase17.py` (`EVO-03..08`) + `test_phase19_e2e_observability.py` | `verified` |
+| 17 | Recuperar conhecimento persistente | `tests/integration/test_knowledge_phase18.py` (`KNOW-01..05`) + `test_phase19_e2e_observability.py` | `verified` |
+| 18 | Demonstrar funcionamento local e offline nas capacidades implementadas | Suíte completa executada localmente/offline (`109 passed`, sem dependência de provedores externos) | `verified` |
+
+---
+
+## 6. Limitações Conhecidas
+
+- `tests/test_api.py::test_vault_notes_endpoint` acessa `/home/borges/minha-mente` fora do workspace e é desselecionado em execuções dentro de sandbox isolada.
+- O caminho legado Django/OpenJarvis (`backend/views.py` + `backend/orchestrator.py`) ainda coexiste com os novos fluxos modulares da Etapa 1 (`ExecutionGateway`, `FocusGuardian`, `ResearchMode`), restando sua unificação progressiva na etapa seguinte.
+- Avaliações ao vivo em GPU/Ollama estão documentadas em [benchmark local inicial](fase-1-3-benchmark.md), enquanto a suíte automatizada padrão valida contratos e roteamento offline via transporte simulado.
+- Os commits da Etapa 1 permanecem apenas no branch `main` local, aguardando push explícito do operador.
