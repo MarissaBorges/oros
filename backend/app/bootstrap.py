@@ -159,11 +159,18 @@ def create_application(
         local_model_provider, model_router, providers=provider_pool
     )
     prompt_registry = PromptRegistry(repos.prompts)
-    tool_registry = ToolRegistry(policy_manager)
+    evidence_tracker = EvidenceTracker(repos.evidences, repos.execution_logs)
+    approval_manager = ApprovalManager(db)
+    execution_gateway = ExecutionGateway(
+        PermissionManager(policy_manager), approval_manager, evidence_tracker, repos.execution_logs,
+    )
+    tool_registry = ToolRegistry(policy_manager, gateway=execution_gateway)
     tool_registry.register(ToolDefinition(
         name="get_current_time", description="Read the current local date and time",
-        parameters={"type": "object", "properties": {}}, domain="diagnostics",
+        parameters={"type": "object", "properties": {}, "additionalProperties": False},
+        domain="diagnostics",
         permission=PermissionLevel.P0,
+        specialist="diagnostics",
         handler=lambda _: {"now": datetime.now(ZoneInfo(config_manager.get().system.timezone)).isoformat()},
     ))
     cognitive_engine = CognitiveEngine(
@@ -191,15 +198,10 @@ def create_application(
         execution_logs=repos.execution_logs,
     )
 
-    evidence_tracker = EvidenceTracker(repos.evidences, repos.execution_logs)
     objective_manager = ObjectiveManager(repos.focus)
     focus_guardian = FocusGuardian(objective_manager)
     initiative_engine = InitiativeEngine(DiscoveryAnalyzer())
     initiative_engine.observe_completed_tasks(event_bus, repos.tasks, repos.evidences)
-    approval_manager = ApprovalManager(db)
-    execution_gateway = ExecutionGateway(
-        PermissionManager(policy_manager), approval_manager, evidence_tracker, repos.execution_logs,
-    )
     evolution_changes = SQLiteEvolutionChangeSetRepository(db)
     evolution_planner = ChangePlanner(repos.evolution, config_manager)
     evolution_patch_generator = PatchGenerator(

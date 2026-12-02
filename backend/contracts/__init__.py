@@ -20,6 +20,13 @@ from .models import (
 )
 from .policies import AutonomyLevel, ExecutionPolicy, PermissionLevel
 from .tasks import Task, TaskState
+from .tools import (
+    StructuredOutputValidation,
+    ToolCallRequest,
+    ToolCallStatus,
+    ToolExecutionResult,
+    ToolSpecSummary,
+)
 
 __all__ = [
     "AutonomyLevel",
@@ -45,8 +52,13 @@ __all__ = [
     "PermissionLevel",
     "ProviderHealth",
     "StandardEventType",
+    "StructuredOutputValidation",
     "Task",
     "TaskState",
+    "ToolCallRequest",
+    "ToolCallStatus",
+    "ToolExecutionResult",
+    "ToolSpecSummary",
     "make_id",
     "utc_now",
 ]

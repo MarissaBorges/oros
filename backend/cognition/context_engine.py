@@ -47,7 +47,6 @@ class ContextEngine:
         trusted.append(self._load(f"modes/{profile.value}"))
         if self._personality_guidance is not None:
             trusted.append(self._personality_guidance(message))
-        trusted.append(EXTERNAL_DATA_RULE)
         selected: list[str] = []
         remaining = self._budget
         for item in sorted(context, key=lambda x: self._relevance(message, x), reverse=True):
@@ -58,6 +57,8 @@ class ContextEngine:
                 continue
             selected.append(encoded)
             remaining -= len(encoded)
+        if selected:
+            trusted.append(EXTERNAL_DATA_RULE)
         turns = [turn.model_copy(deep=True) for turn in history if turn.role in ("user", "assistant")]
         turns = turns[-self._history_limit:] if self._history_limit else []
         if turns and turns[-1].role == "user" and turns[-1].content == message:

@@ -142,7 +142,9 @@ class OpenAIModelProvider:
             if not isinstance(content, str):
                 raise ValueError("invalid content")
             structured = (
-                parse_structured_content(content) if request.response_schema is not None else None
+                parse_structured_content(content, request.response_schema)
+                if request.response_schema is not None
+                else None
             )
             tool_calls = normalize_openai_tool_calls(message.get("tool_calls"))
             usage = data.get("usage") or {}

@@ -7,7 +7,13 @@ from .inference_runtime import InferenceRuntime
 from .llama_cpp_provider import LlamaCppModelProvider
 from .local_provider import LocalModelProvider
 from .openai_provider import OpenAIModelProvider
-from .provider import CloudBudgetExceededError, ModelProvider, ModelProviderError
+from .provider import (
+    CloudBudgetExceededError,
+    ModelProvider,
+    ModelProviderError,
+    validate_json_schema,
+    validate_structured_output,
+)
 
 
 def create_model_provider(config_manager: ConfigManager) -> ModelProvider:
@@ -31,4 +37,6 @@ __all__ = [
     "ModelProviderError",
     "OpenAIModelProvider",
     "create_model_provider",
+    "validate_json_schema",
+    "validate_structured_output",
 ]

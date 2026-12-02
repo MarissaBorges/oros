@@ -12,6 +12,7 @@ from backend.contracts.models import (
     ProviderHealth,
     ProviderMetrics,
 )
+from backend.contracts.tools import validate_json_schema, validate_structured_output
 
 
 class ModelProviderError(RuntimeError):
@@ -39,11 +40,17 @@ def compute_tokens_per_second(
     return None
 
 
-def parse_structured_content(content: str) -> dict[str, Any]:
-    """Parse and verify that structured JSON output is an object."""
+def parse_structured_content(
+    content: str, schema: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Parse JSON object and optionally enforce the requested response schema."""
     parsed = json.loads(content)
     if not isinstance(parsed, dict):
         raise ValueError("structured output is not an object")
+    if schema is not None:
+        errors = validate_json_schema(parsed, schema)
+        if errors:
+            raise ValueError("Structured output failed schema validation: " + "; ".join(errors))
     return parsed
 
 
