@@ -40,8 +40,7 @@ from backend.core.orchestrator import CoreOrchestrator
 from backend.core.planning_engine import BasicPlanningEngine
 from backend.core.policy_manager import PolicyManager
 from backend.infrastructure.persistence.database import MigrationRunner, SQLiteDatabase
-from backend.infrastructure.models.inference_runtime import InferenceRuntime
-from backend.infrastructure.models.local_provider import LocalModelProvider
+from backend.infrastructure.models import InferenceRuntime, create_model_provider
 from backend.infrastructure.persistence.migrations import ALL_MIGRATIONS
 from backend.infrastructure.persistence.repositories import (
     SQLiteEvolutionChangeSetRepository,
@@ -142,7 +141,7 @@ def create_application(
         logger=logger.with_context(component="policy_manager"),
     )
     model_router = DefaultModelRouter(config_manager)
-    local_model_provider = LocalModelProvider(config_manager)
+    local_model_provider = create_model_provider(config_manager)
     inference_runtime = InferenceRuntime(local_model_provider, model_router)
     prompt_registry = PromptRegistry(repos.prompts)
     tool_registry = ToolRegistry(policy_manager)
@@ -357,6 +356,8 @@ def reset_application() -> None:
     with _APP_LOCK:
         if _APP_SINGLETON is not None:
             _APP_SINGLETON.stop()
-            if _APP_SINGLETON.local_model_provider is not None:
+            if _APP_SINGLETON.local_model_provider is not None and hasattr(
+                _APP_SINGLETON.local_model_provider, "close"
+            ):
                 _APP_SINGLETON.local_model_provider.close()
             _APP_SINGLETON = None

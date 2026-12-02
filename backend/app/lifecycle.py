@@ -36,7 +36,7 @@ from backend.infrastructure.persistence.repositories.knowledge import (
     SQLiteKnowledgeRepository,
 )
 from backend.infrastructure.models.inference_runtime import InferenceRuntime
-from backend.infrastructure.models.local_provider import LocalModelProvider
+from backend.infrastructure.models.provider import ModelProvider
 from backend.observability import EvidenceAuditor, ExecutionTracer, MetricsCollector
 from backend.runtime.background.task_scheduler import BackgroundExecutionRuntime
 from backend.runtime.conversation.conversation_manager import ConversationalRuntime
@@ -64,7 +64,7 @@ class OrosApplication:
         conversational_runtime: ConversationalRuntime,
         notification_manager: NotificationManager,
         inference_runtime: InferenceRuntime | None = None,
-        local_model_provider: LocalModelProvider | None = None,
+        local_model_provider: ModelProvider | None = None,
         cognitive_engine: CognitiveEngine | None = None,
         evidence_tracker: EvidenceTracker | None = None,
         initiative_engine: InitiativeEngine | None = None,

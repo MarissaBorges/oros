@@ -1,19 +1,95 @@
-"""Provider boundary for model inference."""
+"""Provider boundary and shared parsing helpers for model inference."""
 
 from __future__ import annotations
 
-from typing import Protocol
+import json
+from typing import Any, Protocol
 
-from backend.contracts.models import ModelCapabilities, ModelRequest, ModelResponse, ProviderMetrics
+from backend.contracts.models import (
+    ModelCapabilities,
+    ModelRequest,
+    ModelResponse,
+    ProviderHealth,
+    ProviderMetrics,
+)
 
 
 class ModelProviderError(RuntimeError):
     """Inference failed or a requested capability is unavailable."""
 
 
+class CloudBudgetExceededError(ModelProviderError):
+    """Monthly cloud expenditure limit reached; request blocked."""
+
+
+def compute_tokens_per_second(
+    completion_tokens: int,
+    latency_ms: float,
+    *,
+    eval_duration_ns: int | float | None = None,
+    predicted_per_second: float | None = None,
+) -> float | None:
+    """Compute generation throughput from engine timings or measured request latency."""
+    if predicted_per_second is not None and predicted_per_second > 0:
+        return round(float(predicted_per_second), 2)
+    if eval_duration_ns is not None and eval_duration_ns > 0 and completion_tokens > 0:
+        return round(completion_tokens / (float(eval_duration_ns) / 1_000_000_000), 2)
+    if completion_tokens > 0 and latency_ms > 0:
+        return round(completion_tokens / (latency_ms / 1000.0), 2)
+    return None
+
+
+def parse_structured_content(content: str) -> dict[str, Any]:
+    """Parse and verify that structured JSON output is an object."""
+    parsed = json.loads(content)
+    if not isinstance(parsed, dict):
+        raise ValueError("structured output is not an object")
+    return parsed
+
+
+def normalize_openai_tool_calls(raw_calls: Any) -> list[dict[str, Any]]:
+    """Normalize OpenAI-format tool calls so function arguments are dicts."""
+    if raw_calls is None:
+        return []
+    if not isinstance(raw_calls, list):
+        raise ValueError("invalid tool calls")
+    normalized: list[dict[str, Any]] = []
+    for call in raw_calls:
+        if not isinstance(call, dict):
+            raise ValueError("invalid tool call entry")
+        item = dict(call)
+        fn = item.get("function")
+        if isinstance(fn, dict):
+            fn_copy = dict(fn)
+            args = fn_copy.get("arguments")
+            if isinstance(args, str):
+                stripped = args.strip()
+                parsed_args = json.loads(stripped) if stripped else {}
+                if not isinstance(parsed_args, dict):
+                    raise ValueError("tool call arguments must decode to an object")
+                fn_copy["arguments"] = parsed_args
+            item["function"] = fn_copy
+        normalized.append(item)
+    return normalized
+
+
 class ModelProvider(Protocol):
+    """Provider-agnostic inference and lifecycle contract."""
+
     def infer(self, request: ModelRequest) -> ModelResponse: ...
+
+    def generate_structured(
+        self, request: ModelRequest, schema: dict[str, Any]
+    ) -> ModelResponse: ...
+
+    def generate_with_tools(
+        self, request: ModelRequest, tools: list[dict[str, Any]]
+    ) -> ModelResponse: ...
 
     def capabilities(self, model_name: str) -> ModelCapabilities: ...
 
     def metrics(self) -> ProviderMetrics: ...
+
+    def health_check(self) -> ProviderHealth: ...
+
+    def unload(self, model_name: str | None = None) -> bool: ...

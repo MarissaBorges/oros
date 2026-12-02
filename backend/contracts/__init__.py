@@ -8,13 +8,22 @@ from .evidence import Evidence, EvidenceType
 from .evolution import EvolutionCategory, EvolutionProposal, EvolutionStatus
 from .focus import FocusObjective, FocusStatus, FocusStep
 from .initiative import InitiativeProposal
-from .models import ModelMessage, ModelProfile, ModelRequest, ModelResponse, ModelUsage
+from .models import (
+    CloudBudgetStatus,
+    ModelMessage,
+    ModelProfile,
+    ModelRequest,
+    ModelResponse,
+    ModelUsage,
+    ProviderHealth,
+)
 from .policies import AutonomyLevel, ExecutionPolicy, PermissionLevel
 from .tasks import Task, TaskState
 
 __all__ = [
     "AutonomyLevel",
     "BaseContract",
+    "CloudBudgetStatus",
     "Event",
     "Evidence",
     "EvidenceType",
@@ -32,6 +41,7 @@ __all__ = [
     "ModelResponse",
     "ModelUsage",
     "PermissionLevel",
+    "ProviderHealth",
     "StandardEventType",
     "Task",
     "TaskState",

@@ -21,6 +21,9 @@ class SystemConfig(BaseContract):
 class ModelsConfig(BaseContract):
     default_provider: str = Field(default="local", min_length=1)
     local_endpoint: str = Field(default="http://127.0.0.1:11434", min_length=1)
+    llama_cpp_endpoint: str = Field(default="http://127.0.0.1:8080", min_length=1)
+    models_dir: str = Field(default="data/models", min_length=1)
+    cloud_monthly_budget_usd: float = Field(default=10.0, ge=0.0)
     default_model: str = Field(default="qwen2.5:3b", min_length=1)
     num_ctx: int = Field(default=4096, ge=512, le=131072)
     profiles: dict[str, str] = Field(

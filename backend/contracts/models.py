@@ -51,6 +51,28 @@ class ModelUsage(BaseContract):
     total_tokens: int = Field(default=0, ge=0)
     latency_ms: float = Field(default=0.0, ge=0.0)
     estimated_cost_usd: float = Field(default=0.0, ge=0.0)
+    actual_cost_usd: float | None = Field(default=None, ge=0.0)
+    tokens_per_second: float | None = Field(default=None, ge=0.0)
+
+
+class ProviderHealth(BaseContract):
+    """Health and loaded-model status reported by a ModelProvider."""
+
+    provider: str = Field(min_length=1)
+    healthy: bool
+    endpoint: str = ""
+    loaded_models: list[str] = Field(default_factory=list)
+    latency_ms: float = Field(default=0.0, ge=0.0)
+    detail: str = ""
+
+
+class CloudBudgetStatus(BaseContract):
+    """Monthly cloud expenditure tracking for budget-capped providers."""
+
+    monthly_limit_usd: float = Field(default=10.0, ge=0.0)
+    spent_usd: float = Field(default=0.0, ge=0.0)
+    blocked: bool = False
+    requests_recorded: int = Field(default=0, ge=0)
 
 
 class ModelResponse(BaseContract):
