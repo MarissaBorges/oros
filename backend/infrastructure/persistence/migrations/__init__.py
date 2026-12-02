@@ -5,7 +5,14 @@ from __future__ import annotations
 from .v001_initial_foundation import MIGRATION_V001
 from .v002_approvals import MIGRATION_V002
 from .v003_evolution_changes import MIGRATION_V003
+from .v004_knowledge_foundation import MIGRATION_V004
 
-ALL_MIGRATIONS = [MIGRATION_V001, MIGRATION_V002, MIGRATION_V003]
+ALL_MIGRATIONS = [MIGRATION_V001, MIGRATION_V002, MIGRATION_V003, MIGRATION_V004]
 
-__all__ = ["ALL_MIGRATIONS", "MIGRATION_V001", "MIGRATION_V002", "MIGRATION_V003"]
+__all__ = [
+    "ALL_MIGRATIONS",
+    "MIGRATION_V001",
+    "MIGRATION_V002",
+    "MIGRATION_V003",
+    "MIGRATION_V004",
+]

@@ -16,6 +16,12 @@ from backend.evolution import (
     VersionManager,
 )
 from backend.focus import FocusGuardian, ObjectiveManager
+from backend.knowledge import (
+    KnowledgeContextManager,
+    KnowledgeRetriever,
+    ResearchMode,
+    VaultManager,
+)
 from backend.personality import PersonalityEngine
 from backend.autonomy.permissions import ApprovalManager
 from backend.autonomy.proactivity.evidence_tracker import EvidenceTracker
@@ -25,6 +31,9 @@ from backend.core.orchestrator import CoreOrchestrator
 from backend.infrastructure.persistence.database import MigrationRunner, SQLiteDatabase
 from backend.infrastructure.persistence.repositories.evolution_changes import (
     SQLiteEvolutionChangeSetRepository,
+)
+from backend.infrastructure.persistence.repositories.knowledge import (
+    SQLiteKnowledgeRepository,
 )
 from backend.infrastructure.models.inference_runtime import InferenceRuntime
 from backend.infrastructure.models.local_provider import LocalModelProvider
@@ -69,6 +78,11 @@ class OrosApplication:
         evolution_patch_generator: PatchGenerator | None = None,
         evolution_version_manager: VersionManager | None = None,
         evolution_rollback_manager: RollbackManager | None = None,
+        knowledge_store: SQLiteKnowledgeRepository | None = None,
+        vault_manager: VaultManager | None = None,
+        knowledge_retriever: KnowledgeRetriever | None = None,
+        knowledge_context_manager: KnowledgeContextManager | None = None,
+        research_mode: ResearchMode | None = None,
         recover_on_start: bool | None = None,
     ) -> None:
         self.context = context
@@ -94,6 +108,11 @@ class OrosApplication:
         self.evolution_patch_generator = evolution_patch_generator
         self.evolution_version_manager = evolution_version_manager
         self.evolution_rollback_manager = evolution_rollback_manager
+        self.knowledge_store = knowledge_store
+        self.vault_manager = vault_manager
+        self.knowledge_retriever = knowledge_retriever
+        self.knowledge_context_manager = knowledge_context_manager
+        self.research_mode = research_mode
         self._recover_on_start = recover_on_start
         self.state = LifecycleState.CREATED
         self._lock = threading.Lock()

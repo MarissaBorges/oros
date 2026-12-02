@@ -23,6 +23,7 @@ from .evolution import SQLiteEvolutionProposalRepository
 from .evolution_changes import SQLiteEvolutionChangeSetRepository
 from .execution_logs import SQLiteExecutionLogRepository
 from .focus import SQLiteFocusObjectiveRepository
+from .knowledge import SQLiteKnowledgeRepository
 from .prompts import SQLitePromptVersionRepository
 from .tasks import SQLiteTaskRepository
 
@@ -60,6 +61,7 @@ __all__ = [
     "SQLiteEvolutionProposalRepository",
     "SQLiteExecutionLogRepository",
     "SQLiteFocusObjectiveRepository",
+    "SQLiteKnowledgeRepository",
     "SQLitePromptVersionRepository",
     "SQLiteTaskRepository",
     "TaskRepositoryProtocol",

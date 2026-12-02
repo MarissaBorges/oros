@@ -24,6 +24,12 @@ from backend.evolution import (
     VersionManager,
 )
 from backend.focus import FocusGuardian, ObjectiveManager
+from backend.knowledge import (
+    KnowledgeContextManager,
+    KnowledgeRetriever,
+    ResearchMode,
+    VaultManager,
+)
 from backend.personality import PersonalityEngine
 from backend.contracts.evidence import Evidence, EvidenceType
 from backend.contracts.policies import PermissionLevel
@@ -39,6 +45,7 @@ from backend.infrastructure.models.local_provider import LocalModelProvider
 from backend.infrastructure.persistence.migrations import ALL_MIGRATIONS
 from backend.infrastructure.persistence.repositories import (
     SQLiteEvolutionChangeSetRepository,
+    SQLiteKnowledgeRepository,
     create_sqlite_repositories,
 )
 from backend.observability.logging.structured_logger import StructuredLogger
@@ -209,6 +216,24 @@ def create_application(
         evidences=repos.evidences,
         event_bus=event_bus,
     )
+    knowledge_store = SQLiteKnowledgeRepository(db)
+    vault_manager = VaultManager(
+        config_manager,
+        knowledge_store,
+        evidences=repos.evidences,
+        execution_logs=repos.execution_logs,
+    )
+    knowledge_retriever = KnowledgeRetriever(knowledge_store, vault_manager=vault_manager)
+    knowledge_context_manager = KnowledgeContextManager(
+        knowledge_store, knowledge_retriever
+    )
+    research_mode = ResearchMode(
+        knowledge_store,
+        knowledge_context_manager,
+        vault_manager,
+        cognitive_engine=cognitive_engine,
+        config_manager=config_manager,
+    )
 
     orchestrator = CoreOrchestrator(context)
     notification_manager = NotificationManager()
@@ -281,6 +306,11 @@ def create_application(
         evolution_patch_generator=evolution_patch_generator,
         evolution_version_manager=evolution_version_manager,
         evolution_rollback_manager=evolution_rollback_manager,
+        knowledge_store=knowledge_store,
+        vault_manager=vault_manager,
+        knowledge_retriever=knowledge_retriever,
+        knowledge_context_manager=knowledge_context_manager,
+        research_mode=research_mode,
         recover_on_start=recover_on_start,
     )
     if auto_start:
