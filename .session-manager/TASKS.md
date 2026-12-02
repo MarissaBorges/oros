@@ -4,21 +4,9 @@
 
 ## Active
 
-_Nenhuma tarefa ativa no momento; `OROS-F23` concluída localmente. Próxima tarefa do backlog: `OROS-F24`._
+_Nenhuma tarefa ativa no momento; `OROS-F24` concluída localmente. Próxima tarefa do backlog: `OROS-F25`._
 
 ## Backlog
-
-### OROS-F24 — [Etapa 2.4 · Knowledge Mode] Busca Web Controlada, Checkpoints Markdown e VaultManager
-
-- Status: backlog
-- Created: 2026-12-02T14:20:00-03:00
-- Updated: 2026-12-02
-- Objective: Integrar busca web em `backend/tools/web/` ao `ResearchMode` via `ExecutionGateway` com isolamento de conteúdo externo, implementar checkpoints em pasta `research_session/` (`objective.md`, `hypotheses.md`, `sources.md`, `findings.md`, `decisions.md`, `checkpoint.md`) e evoluir `VaultManager` com atualização de índices e detecção de desatualização.
-- Acceptance criteria:
-  - [ ] 2.4.1 Conectar busca/extração web (`backend/tools/web/`, `backend/research.py`) ao `ResearchMode` via `ExecutionGateway` com sanitização anti-injeção (`E2-08`)
-  - [ ] 2.4.2 Implementar persistência de checkpoints em estrutura `research_session/*.md` e recuperação contínua de sessões longas (`E2-03`, `E2-08`)
-  - [ ] 2.4.3 Adicionar atualização de índices e detecção de informações desatualizadas/duplicadas no `VaultManager` mantendo backup e restauração (`E2-07`)
-- Next action: Depende da conclusão de `OROS-F23`.
 
 ### OROS-F25 — [Etapa 2.5 · Terminal Specialist] Executor Controlado, Permissões e Cancelamento
 
@@ -77,6 +65,26 @@ _Nenhuma tarefa ativa no momento; `OROS-F23` concluída localmente. Próxima tar
 - Next action: Depende da conclusão de `OROS-F21`..`OROS-F28`.
 
 ## Completed
+
+### OROS-F24 — [Etapa 2.4 · Knowledge Mode] Busca Web Controlada, Checkpoints Markdown e VaultManager
+
+- Status: completed
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-02
+- Objective: Integrar busca web em `backend/tools/web/` ao `ResearchMode` via `ExecutionGateway` com isolamento de conteúdo externo, implementar checkpoints em pasta `research_session/` (`objective.md`, `hypotheses.md`, `sources.md`, `findings.md`, `decisions.md`, `checkpoint.md`) e evoluir `VaultManager` com atualização de índices e detecção de desatualização.
+- Acceptance criteria:
+  - [x] 2.4.1 Conectar busca/extração web (`backend/tools/web/`, `backend/research.py`) ao `ResearchMode` via `ExecutionGateway` com sanitização anti-injeção (`E2-08`)
+  - [x] 2.4.2 Implementar persistência de checkpoints em estrutura `research_session/*.md` e recuperação contínua de sessões longas (`E2-03`, `E2-08`)
+  - [x] 2.4.3 Adicionar atualização de índices e detecção de informações desatualizadas/duplicadas no `VaultManager` mantendo backup e restauração (`E2-07`)
+- Progress:
+  - Criadas ferramentas web `web_search` e `web_extract` em `backend/tools/web/web_tools.py` com schemas estritos, proteção SSRF (`validate_public_http_url`), bloqueio em `offline_mode="strict"`, isolamento `isolate_external(..., trust="untrusted")` e roteamento exclusivo pelo `ExecutionGateway`.
+  - Criado `backend/knowledge/session_files.py` com escrita atômica e manifesto SHA-256 dos 6 arquivos em `research_session/<session_id>/*.md`, verificação cruzada com SQLite, detecção de adulteração/ausência e fallback SQLite auditado.
+  - Evoluídos `ResearchMode` (hipóteses ativas/descartadas, decisões, fontes, descobertas, retomada e submissão background), `VaultManager` (`detect_outdated_notes`, `update_index` com backup/SHA-256/Evidence/restore) e `bootstrap.py` (handler `knowledge_research` sem bloquear `ConversationalRuntime`).
+- Evidence:
+  - `.venv/bin/pytest -v tests/knowledge/ tests/integration/test_knowledge_phase18.py`: `25 passed in 2.02s`.
+  - Suíte completa offline `.venv/bin/pytest --ignore=vendor --deselect=tests/test_api.py::test_vault_notes_endpoint`: `142 passed, 1 deselected in 13.55s`.
+  - Relatório detalhado e smoke check web registrados em [fase-2-4-validation.md](notes/fase-2-4-validation.md).
+- Next action: Aguardar autorização do usuário para iniciar `OROS-F25` (Etapa 2.5 · `TerminalSpecialist` + `CommandExecutor` controlado via `ExecutionGateway`).
 
 ### OROS-F23 — [Etapa 2.3 · Tool Calling] Contratos Estruturados, Validação e Integração ao Execution Gateway
 
