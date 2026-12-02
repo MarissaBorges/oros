@@ -35,7 +35,9 @@ class Guardian:
         connection.close()
 
     def _connection(self) -> sqlite3.Connection:
-        return sqlite3.connect(self.db_path)
+        conn = sqlite3.connect(self.db_path, timeout=15)
+        conn.execute("PRAGMA journal_mode=WAL")
+        return conn
 
     def classify(self, action: str, resource: str = "") -> int:
         text = f"{action} {resource}".casefold()
