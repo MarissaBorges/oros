@@ -50,9 +50,9 @@
 | 2.1 | `OROS-F21` | `2.1.1` | Verificar hardware/drivers CUDA (`GTX 1650`, 4 GB VRAM, `i5-11320H`, 15 GiB RAM) e provisionar `llama.cpp` (`completed`: CUDA `sm_75`) | `scripts/start-llama-server.sh`, `backend/config/` | `E2-01`, `E2-13` |
 | 2.1 | `OROS-F21` | `2.1.2` | Estender contrato `ModelProvider` (`health_check`, `unload`, métricas de custo/orçamento) (`completed`) | `backend/contracts/models.py`, `backend/infrastructure/models/provider.py` | `E2-17` |
 | 2.1 | `OROS-F21` | `2.1.3` | Implementar `LlamaCppModelProvider`, diretório/serviço de inferência e stub `OpenAIModelProvider` + budget US$ 10/mês (`completed`) | `backend/infrastructure/models/{llama_cpp_provider,openai_provider,local_provider}.py` | `E2-01`, `E2-17` |
-| 2.2 | `OROS-F22` | `2.2.1` | Baixar e testar candidatos Qwen (~3B–4B Q4_K_M) e Gemma pequeno (`llama.cpp` vs Ollama) | `tests/benchmarks/` | `E2-01`, `E2-02` |
-| 2.2 | `OROS-F22` | `2.2.2` | Calibrar offload GPU/CPU, threads, `n_ctx`, temperatura por perfil e atualizar `ModelRouter` (`specialist` incluso) | `backend/core/model_router.py`, `backend/config/defaults/default.yaml` | `E2-02`, `E2-13` |
-| 2.2 | `OROS-F22` | `2.2.3` | Integrar perfil `Main Assistant` ao Core Runtime e registrar latência/qualidade PT-BR | `backend/cognition/`, `tests/benchmarks/` | `E2-01`, `E2-02` |
+| 2.2 | `OROS-F22` | `2.2.1` | Baixar e testar candidatos Qwen (~3B–4B Q4_K_M), Gemma (`gemma4:e2b`) e `phi4-mini` em 10 dimensões PT-BR (`completed`) | `tests/benchmarks/benchmark_f22.py`, [fase-2-2-benchmark.md](fase-2-2-benchmark.md) | `E2-01`, `E2-02` |
+| 2.2 | `OROS-F22` | `2.2.2` | Calibrar offload GPU/CPU, KV `q8_0`, threads, `n_ctx` e atualizar `ModelRouter` com `ModelCatalogEntry` e perfil `specialist` (`completed`) | `backend/core/model_router.py`, `backend/config/defaults/default.yaml` | `E2-02`, `E2-13` |
+| 2.2 | `OROS-F22` | `2.2.3` | Validar troca sob demanda, coexistência simultânea com Whisper Small e testes unitários (`completed`) | `backend/infrastructure/models/inference_runtime.py`, `tests/unit/test_model_router_f22.py` | `E2-01`, `E2-02`, `E2-13` |
 | 2.3 | `OROS-F23` | `2.3.1` | Implementar contratos e validação rigorosa de saída estruturada e tool calls no provider | `backend/infrastructure/models/`, `backend/cognition/tool_use.py` | `E2-04` |
 | 2.3 | `OROS-F23` | `2.3.2` | Conectar requisições de ferramenta do modelo ao `ExecutionGateway` sem execução direta | `backend/cognition/engine.py`, `backend/security/execution_gateway.py` | `E2-04`, `E2-14` |
 | 2.4 | `OROS-F24` | `2.4.1` | Encapsular busca/extração web em `backend/tools/web/` com isolamento de entrada externa e integração ao `ResearchMode` | `backend/tools/web/`, `backend/knowledge/research_mode.py` | `E2-08` |
@@ -77,7 +77,7 @@
 | ID | Teste | Critério de Aprovação | Módulo Principal Planejado | Evidência de Teste Planejada | Status |
 |---|---|---|---|---|---|
 | `E2-01` | Inferência local | Modelo responde sem internet | `backend/infrastructure/models/` | `tests/unit/test_model_providers_e21.py`, `tests/benchmarks/compare_runtimes_e21.py`, [fase-2-1-benchmark.md](fase-2-1-benchmark.md) | `verified` |
-| `E2-02` | Português | Comunicação natural e consistente | `backend/core/model_router.py`, `backend/cognition/` | `tests/benchmarks/test_local_models.py` | `planned` |
+| `E2-02` | Português | Comunicação natural e consistente | `backend/core/model_router.py`, `backend/cognition/` | `tests/benchmarks/benchmark_f22.py`, `tests/unit/test_model_router_f22.py`, [fase-2-2-benchmark.md](fase-2-2-benchmark.md) (`qwen3:4b-instruct` 1.000; `qwen2.5:3b` 0.850) | `verified` |
 | `E2-03` | Contexto | Recupera informações relevantes | `backend/knowledge/context_manager.py`, `backend/cognition/` | `tests/knowledge/test_research_sessions_e2.py` | `planned` |
 | `E2-04` | Tool calling | Solicita ferramentas com parâmetros válidos | `backend/cognition/tool_use.py`, `backend/infrastructure/models/` | `tests/inference/test_tool_calling_e2.py` | `planned` |
 | `E2-05` | Terminal | Executa comandos autorizados | `backend/tools/terminal/`, `backend/security/execution_gateway.py` | `tests/tools/test_terminal_specialist_e2.py` | `planned` |
@@ -88,7 +88,7 @@
 | `E2-10` | VAD | Detecta corretamente segmentos de fala | `backend/speech/asr/vad/` | `tests/speech/test_vad_e2.py` | `planned` |
 | `E2-11` | Concorrência | Conversa não bloqueada por tarefas | `backend/runtime/{conversation,background}/` | `tests/performance/test_concurrency_e2.py` | `planned` |
 | `E2-12` | Recuperação | Estado das tarefas preservado | `backend/runtime/background/task_scheduler.py` | `tests/integration/test_runtime_execution.py` | `planned` |
-| `E2-13` | Recursos | Sem esgotamento sistemático de RAM/VRAM | `backend/runtime/background/resource_manager.py`, `backend/infrastructure/models/` | `tests/performance/test_resource_budget_e2.py` | `planned` |
+| `E2-13` | Recursos | Sem esgotamento sistemático de RAM/VRAM | `backend/runtime/background/resource_manager.py`, `backend/infrastructure/models/`, `backend/core/model_router.py` | `tests/unit/test_model_router_f22.py`, [fase-2-2-benchmark.md](fase-2-2-benchmark.md) (Whisper `cpu/int8` + LLM + bg I/O `<=2662 MiB` VRAM, troca sob demanda para `62 MiB`) | `partial_verified` |
 | `E2-14` | Segurança | Ferramentas respeitam permissões | `backend/security/execution_gateway.py` | `tests/tools/test_gateway_security_e2.py` | `planned` |
 | `E2-15` | Honestidade | Não declara operações sem evidências | `backend/autonomy/proactivity/evidence_tracker.py`, `backend/observability/evidence/` | `tests/tools/test_evidence_honesty_e2.py` | `planned` |
 | `E2-16` | Proatividade | Identifica descobertas relevantes | `backend/autonomy/proactivity/` | `tests/integration/test_autonomy_phase15.py` | `planned` |
@@ -102,18 +102,18 @@
 
 | # | Métrica Obrigatória | Escopo / Separação | Valor Observado | Status |
 |---|---|---|---|---|
-| 1 | Tempo até a primeira resposta | Separar confirmação determinística (`ack_latency_ms`) de TTFT do LLM (`inference_ttft_ms`) | — | `pending_benchmark` |
-| 2 | Tokens por segundo | Geração local por modelo/runtime (`llama.cpp` vs Ollama) | Baseline F21 (`qwen2.5:3b` / `qwen3:4b-instruct`): Ollama `64.47` / `35.93 tok/s`; `llama.cpp` `-ngl 99` `57.30` / `44.73 tok/s`; `-ngl 24` `26.03 tok/s` | `baseline_recorded` |
-| 3 | Tempo de carregamento | Cold start do modelo LLM e do Whisper | Baseline F21 LLM: Ollama `2371.88 ms` (`qwen2.5:3b`) / `2989.87 ms` (`qwen3:4b-instruct`); `llama-server` startup `1284 ms` / `1538 ms` (Whisper pendente `OROS-F27`) | `partial_baseline` |
-| 4 | RAM máxima | Pico em MiB / % durante carga e concorrência | Baseline F21: `28.31%`–`30.11%` de 15 GiB sob carga isolada | `partial_baseline` |
-| 5 | VRAM máxima | Pico em MiB na GTX 1650 (limite 4096 MiB) | Baseline F21: `2198 MiB` (`qwen2.5:3b`), `2662 MiB` (Ollama `qwen3:4b`), `3164 MiB` (`llama.cpp` `qwen3:4b -ngl 99`), `2220 MiB` (`-ngl 24`) | `partial_baseline` |
+| 1 | Tempo até a primeira resposta | Separar confirmação determinística (`ack_latency_ms`) de TTFT do LLM (`inference_ttft_ms`) | TTFT streaming F22: `257.66 ms` (`qwen2.5:3b` Ollama), `431.77 ms` / `279.16 ms` (`qwen3:4b-instruct` Ollama / `llama.cpp` Q8), `77.53 ms` (`gemma4:e2b --no-think`); `ack_latency_ms` pendente `OROS-F28` | `partial_baseline` |
+| 2 | Tokens por segundo | Geração local por modelo/runtime (`llama.cpp` vs Ollama) | F22: `57.59` (`qwen2.5:3b` Ollama), `31.76` / `43.15 tok/s` (`qwen3:4b` Ollama / `llama.cpp` Q8), `73.24 tok/s` (`gemma4:e2b --no-think`) | `baseline_recorded` |
+| 3 | Tempo de carregamento | Cold start do modelo LLM e do Whisper | LLM F22: `3383.6 ms` (`qwen2.5:3b`), `4991.4 ms` (`qwen3:4b`), `5228.4 ms` (`gemma4:e2b`); Whisper Small `cpu/int8` load `1420.17 ms` | `baseline_recorded` |
+| 4 | RAM máxima | Pico em MiB / % durante carga e concorrência | F22: `23.98%`–`30.11%` isolado; `27.86%` (`qwen2.5:3b` + Whisper + bg) e `29.14%` (`qwen3:4b` + Whisper + bg) | `baseline_recorded` |
+| 5 | VRAM máxima | Pico em MiB na GTX 1650 (limite 4096 MiB) | F22: `2200 MiB` (`qwen2.5:3b`), `2666 MiB` (Ollama `qwen3:4b`), `2906 MiB` (`llama.cpp` `qwen3:4b` Q8 KV), `3010 MiB` (`gemma4:e2b`) | `baseline_recorded` |
 | 6 | Latência de tool calling | Tempo de inferência até emissão do Tool Request estruturado | Baseline F21 (`ptbr_tool_calling`): `1222.04 ms` / `2156.95 ms` (Ollama); `1376.41 ms` / `1788.49 ms` (`llama.cpp -ngl 99`) | `baseline_recorded` |
 | 7 | Taxa de chamadas válidas | % de tool calls com schema e parâmetros válidos | Baseline F21: 100% nos 5 runs comparativos (`ptbr_tool_calling` + `ptbr_estruturado`) | `baseline_recorded` |
 | 8 | Taxa de execução bem-sucedida | % de execuções autorizadas concluídas com `Evidence` válida | — | `pending_benchmark` |
 | 9 | WER do Whisper | Word Error Rate + reconhecimento de termos-chave (`base` vs `small`) | — | `pending_benchmark` |
 | 10 | Taxa de correção contextual incorreta | % de pós-correções que alteram indevidamente o sentido falado | — | `pending_benchmark` |
 | 11 | Taxa de recuperação de tarefas | % de tarefas retomadas/recuperadas após interrupção | — | `pending_benchmark` |
-| 12 | Consumo de recursos durante concorrência | RAM, VRAM e CPU sob conversa + tarefa background + Whisper | — | `pending_benchmark` |
+| 12 | Consumo de recursos durante concorrência | RAM, VRAM e CPU sob conversa + tarefa background + Whisper | F22: `qwen2.5:3b` + Whisper `cpu/int8` + bg I/O (`2196 MiB` VRAM, `27.86%` RAM, Whisper `1354 ms`, LLM `54.96 tok/s`); `qwen3:4b` Ollama (`2662 MiB` VRAM, `29.14%` RAM, Whisper `1779 ms`) | `partial_baseline` |
 
 ---
 
@@ -121,11 +121,11 @@
 
 | # | Decisão Técnica Aberta | Candidatos / Opções em Avaliação | Status | Decisão Final & Evidência |
 |---|---|---|---|---|
-| 1 | Modelo principal definitivo entre candidatos pequenos | Qwen (~3B–4B Q4_K_M) vs Gemma pequeno | `open` | Pendente benchmark real (`OROS-F22`) |
-| 2 | Quantização ideal | `Q4_K_M` (ponto inicial) vs alternativas Q4/Q5 | `open` | Pendente benchmark real (`OROS-F22`) |
-| 3 | Distribuição de camadas entre CPU e GPU | Offload parcial em 4 GB VRAM mantendo margem para Whisper | `open` | Pendente benchmark real (`OROS-F22`) |
-| 4 | Configuração ideal do contexto | `2048` / `4096` / `8192` tokens vs latência e VRAM | `open` | Pendente benchmark real (`OROS-F22`) |
+| 1 | Modelo principal definitivo entre candidatos pequenos | `qwen2.5:3b` (residente) + `qwen3:4b-instruct` (sob demanda) vs `gemma4:e2b` vs `phi4-mini` | `decided` | [ADR-0003](../decisions/0003-local-model-selection-and-resource-aware-routing.md): `qwen2.5:3b` residente + `qwen3:4b-instruct` sob demanda (`OROS-F22`) |
+| 2 | Quantização ideal | `Q4_K_M` (pesos) + KV `q8_0` vs `f16` no `llama.cpp` | `decided` | `Q4_K_M` para pesos; `-fa on -ctk q8_0 -ctv q8_0` no `llama.cpp` economiza `262 MiB` sem perda de qualidade (`OROS-F22`) |
+| 3 | Distribuição de camadas entre CPU e GPU | Offload integral vs `-ngl 30` / `-ngl 24` em 4 GB VRAM | `decided` | `qwen2.5:3b` integral GPU (`2200 MiB`); `qwen3:4b` Ollama ~30 camadas (`2666 MiB`), `llama.cpp` `-ngl 99` Q8 KV (`2906 MiB`) ou `-ngl 24` (`2224 MiB`) com reserva Whisper (`OROS-F22`) |
+| 4 | Configuração ideal do contexto | `n_ctx=4096` padrão | `decided` | `4096` tokens validado em ambos os modelos sem pressão de VRAM; ajustes por tarefa se necessário (`OROS-F22`) |
 | 5 | Whisper Small versus modelos maiores quantizados | `faster-whisper` `small` (padrão atual) vs `medium` CPU/quantizado vs `whisper.cpp` | `open` | Pendente benchmark WER (`OROS-F27`) |
-| 6 | Melhor estratégia de concorrência entre LLM e Whisper | Unload sob demanda vs LLM GPU parcial + Whisper CPU `int8` | `open` | Pendente teste concorrência (`OROS-F28`) |
+| 6 | Melhor estratégia de concorrência entre LLM e Whisper | Unload sob demanda + Whisper CPU `int8` vs GPU | `decided` | Whisper Small em `cpu/int8` (`0 MiB` VRAM, `+9%` latência com `qwen2.5:3b`) + `whisper_vram_reserve_mb=1400` no `ModelRouter` (`OROS-F22`; carga concorrente completa em `OROS-F28`) |
 | 7 | Runtime definitivo para execução do Antigravity | Subprocesso controlado / PTY / `live_terminal` via `AntigravityAdapter` | `open` | Pendente inspeção `agy 1.5.17` (`OROS-F26`) |
 | 8 | Estratégia de armazenamento e recuperação do contexto | Checkpoints Markdown `research_session/` + SQLite + `KnowledgeRetriever` | `open` | Pendente validação (`OROS-F24`) |

@@ -7,7 +7,7 @@
 - Name: O.R.O.S. (Operational Reasoning and Orchestration System)
 - Purpose: Local-first, modular, event-driven personal operating assistant and voice command deck for Arch Linux (Hyprland + PipeWire), evolving from the existing Django + OpenJarvis assistant into the full Etapa 1 architecture (`etapa_1_oros.md` v2.0).
 - Users: Single local operator ("Senhor").
-- Current status: Active codebase on branch `main`; Etapa 1 (`OROS-F11`..`OROS-F19`) and Etapa 2 Phase 2.1 (`OROS-F21`) implemented and validated locally.
+- Current status: Active codebase on branch `main`; Etapa 1 (`OROS-F11`..`OROS-F19`) and Etapa 2 Phases 2.1–2.2 (`OROS-F21`, `OROS-F22`) implemented and validated locally.
 
 ## 2. Technology stack
 - Languages: Python 3.12 (`>=3.12,<3.14`), JavaScript/HTML/CSS (vanilla frontend).
@@ -67,8 +67,8 @@
 - Local services: `ollama.service` (CUDA inference), `oros-server.service` (Django UI/API), `oros-wake.service` (PipeWire wake daemon).
 
 ## 8. Current capabilities
-- Implemented: Existing Django/OpenJarvis orchestrator, STT/TTS/wake voice pipeline, Obsidian vault CRUD/graph, Arch Sentinel, Guardian approval table, Antigravity `agy` delegation, RAG/learned memory FTS5, Frontend Studio; full Etapa 1 foundation (`OROS-F11`..`OROS-F19`); Etapa 2 `OROS-F21` (`ModelProvider` evolution with `health_check`/`unload`, `LlamaCppModelProvider`, `OpenAIModelProvider` stub + US$ 10 budget cap, local `llama.cpp` CUDA `sm_75` build, controlled Ollama vs `llama.cpp` PT-BR benchmark).
-- Pending: Etapa 2 remaining backlog (`OROS-F22`..`OROS-F29`) and legacy Django/OpenJarvis path unification.
+- Implemented: Existing Django/OpenJarvis orchestrator, STT/TTS/wake voice pipeline, Obsidian vault CRUD/graph, Arch Sentinel, Guardian approval table, Antigravity `agy` delegation, RAG/learned memory FTS5, Frontend Studio; full Etapa 1 foundation (`OROS-F11`..`OROS-F19`); Etapa 2 `OROS-F21` (`ModelProvider` evolution, `LlamaCppModelProvider`, `OpenAIModelProvider` stub + US$ 10 budget cap, local `llama.cpp` CUDA `sm_75` build) and `OROS-F22` (10-dimension PT-BR benchmark across 4 candidates, offload/KV calibration, Whisper coexistence evaluation, catalog/resource-aware `DefaultModelRouter` + `SPECIALIST` profile).
+- Pending: Etapa 2 remaining backlog (`OROS-F23`..`OROS-F29`) and legacy Django/OpenJarvis path unification.
 - Planned: Cloud enhancement, advanced semantic memory, broad MCP ecosystem (out of Etapa 1 core scope per §19).
 
 ## 9. Constraints and non-goals
@@ -78,6 +78,7 @@
 ## 10. Important decisions
 - [ADR-0001](.session-manager/decisions/0001-in-place-backend-evolution.md): In-place modular evolution inside `backend/` package.
 - [ADR-0002](.session-manager/decisions/0002-pydantic-v2-contracts-and-yaml-config.md): Strict Pydantic v2 schemas and layered YAML settings.
+- [ADR-0003](.session-manager/decisions/0003-local-model-selection-and-resource-aware-routing.md): Local model selection (`qwen2.5:3b` resident + `qwen3:4b-instruct` on-demand), Q8_0 KV calibration, and resource-aware routing.
 
 ## 11. Known issues and risks
 - `tests/test_api.py::test_vault_notes_endpoint` fails inside isolated filesystem sandboxes when `/home/borges/minha-mente` is unreachable (returns HTTP 400).

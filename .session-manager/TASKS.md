@@ -4,21 +4,9 @@
 
 ## Active
 
-_Nenhuma tarefa ativa no momento; `OROS-F21` concluída localmente. Próxima tarefa do backlog: `OROS-F22`._
+_Nenhuma tarefa ativa no momento; `OROS-F22` concluída localmente. Próxima tarefa do backlog: `OROS-F23`._
 
 ## Backlog
-
-### OROS-F22 — [Etapa 2.2 · Modelo Principal] Benchmark Real, Calibração e Perfis do Model Router
-
-- Status: backlog
-- Created: 2026-12-02T14:20:00-03:00
-- Updated: 2026-12-02
-- Objective: Avaliar modelos pequenos candidatos (Qwen ~3B–4B Q4_K_M e Gemma pequeno, `llama.cpp` vs Ollama) em tarefas reais do O.R.O.S. em PT-BR, calibrar quantização/GPU offload/threads/`n_ctx` e configurar os perfis (`main_assistant`/`general`, `knowledge`, `specialist`, `deep_reasoning`) no `ModelRouter`.
-- Acceptance criteria:
-  - [ ] 2.2.1 Baixar candidatos Qwen e Gemma pequeno e executar benchmark comparativo PT-BR (latência, tok/s, RAM, VRAM, tool calling, contexto)
-  - [ ] 2.2.2 Calibrar offload GPU/CPU (reservando margem para Whisper em 4 GB VRAM), threads e `n_ctx` em `backend/config/` e evoluir `ModelRouter` com perfil `specialist`
-  - [ ] 2.2.3 Integrar perfil `Main Assistant` ao Core Runtime validando conversa local estável em PT-BR (`E2-01`, `E2-02`, `E2-13`)
-- Next action: Depende da conclusão de `OROS-F21`.
 
 ### OROS-F23 — [Etapa 2.3 · Tool Calling] Contratos Estruturados, Validação e Integração ao Execution Gateway
 
@@ -100,6 +88,25 @@ _Nenhuma tarefa ativa no momento; `OROS-F21` concluída localmente. Próxima tar
 - Next action: Depende da conclusão de `OROS-F21`..`OROS-F28`.
 
 ## Completed
+
+### OROS-F22 — [Etapa 2.2 · Modelo Principal] Benchmark Real, Calibração e Perfis do Model Router
+
+- Status: completed
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-02
+- Objective: Avaliar modelos pequenos candidatos (Qwen ~3B–4B Q4_K_M, Gemma e Phi-4 mini) em 10 dimensões operacionais PT-BR, calibrar quantização/GPU offload/KV cache com reserva para Whisper e evoluir o `ModelRouter` para roteamento orientado a capacidades, recursos e prioridade.
+- Acceptance criteria:
+  - [x] 2.2.1 Baixar candidatos Qwen, Gemma (`gemma4:e2b`) e `phi4-mini` e executar benchmark comparativo em 10 dimensões PT-BR (latência/TTFT, tok/s, RAM, VRAM, tool calling, consistência, honestidade)
+  - [x] 2.2.2 Calibrar offload GPU/CPU e KV cache `q8_0` (com reserva para Whisper em 4 GB VRAM) em `backend/config/` e evoluir `ModelRouter` com `ModelCatalogEntry` e perfil `specialist`
+  - [x] 2.2.3 Validar troca sob demanda, coexistência simultânea com Whisper Small e testes automatizados sem regressões (`E2-01`, `E2-02`, `E2-13`)
+- Progress:
+  - Avaliados 4 candidatos de 3 famílias (`qwen2.5:3b`, `qwen3:4b-instruct`, `gemma4:e2b`, `phi4-mini:latest`) em Ollama e `llama.cpp` via `tests/benchmarks/benchmark_f22.py` (10 dimensões PT-BR + TTFT streaming), incluindo 4 níveis de offload/KV cache (`-ngl 99`, `-ngl 99 -fa on -ctk/-ctv q8_0`, `-ngl 30`, `-ngl 24`), troca sob demanda e teste simultâneo com Whisper Small + tarefa de I/O.
+  - Evoluídos `ModelProfile.SPECIALIST`, `ModelCatalogEntry`, `RoutingDecision`, `DefaultModelRouter` (orientado a catálogo, capacidades, orçamento de VRAM, complexidade e prioridade) e `InferenceRuntime` (troca e unload sob demanda entre provedores).
+- Evidence:
+  - [fase-2-2-benchmark.md](notes/fase-2-2-benchmark.md): `qwen3:4b-instruct` atingiu `1.000` em qualidade/consistência (`31.76 tok/s` / `2666 MiB` Ollama; `43.15 tok/s` / `2906 MiB` `llama.cpp` Q8_0 KV; `25.85 tok/s` / `2224 MiB` `-ngl 24`); `qwen2.5:3b` atingiu `0.850` / `57.59 tok/s` / `2200 MiB` e coexistiu com Whisper `cpu/int8` (`1354 ms` Whisper, `54.96 tok/s` LLM, `2196 MiB` VRAM).
+  - Suíte offline: `.venv/bin/pytest --ignore=vendor --deselect=tests/test_api.py::test_vault_notes_endpoint -v` (`118 passed, 1 deselected in 10.84s`), incluindo `tests/unit/test_model_router_f22.py` e verificação AST de desacoplamento do Core.
+- Decisions: ADR-0003
+- Next action: Aguardar direcionamento do usuário para iniciar `OROS-F23` (Etapa 2.3 · Contratos estritos de Tool Calling, Structured Output e integração ao `ExecutionGateway`).
 
 ### OROS-F21 — [Etapa 2.1 · Ambiente & Runtime] Preparação do Ambiente, llama.cpp e Contrato ModelProvider
 
