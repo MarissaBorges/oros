@@ -802,12 +802,11 @@
         function setCognitiveState(newState, accent, accent2) {
             if (!STATES[newState]) return;
             sim.state = newState;
-            if (accent) accentOverride = accent;
-            if (accent2) accentSecondaryOverride = accent2;
-            for (const key of Object.keys(STATES)) {
-                if (accentOverride) STATES[key].primary = accentOverride;
-                if (accentSecondaryOverride) STATES[key].secondary = accentSecondaryOverride;
-            }
+            // Sync theme accent ONLY on the idle state so listening (emerald),
+            // processing (amber/solar), and speaking (violet/magenta) ALWAYS
+            // keep their distinct cognitive state colors!
+            if (accent) STATES.idle.primary = accent;
+            if (accent2) STATES.idle.secondary = accent2;
 
             document.querySelectorAll('.state-btn').forEach(btn => {
                 btn.classList.toggle('active', btn.dataset.state === newState);
@@ -869,15 +868,42 @@
 
             window.addEventListener('pointerup', () => {
                 if (sim.cam.isDragging && sim.cam.dragDistance < 6) {
-                    // Foi um clique limpo: dispara Ping Sináptico manual!
+                    // Foi um clique limpo: dispara Ping Sináptico e avisa o app pai!
                     PingSystem.fire();
+                    try { window.parent?.postMessage({ type: 'OROS_CORE_CLICK' }, '*'); } catch {}
                 }
                 sim.cam.isDragging = false;
             });
         }
 
         // Loop Principal de Renderização a 60 FPS
+        // Estado de áudio em tempo real (alimentado via Web Audio AnalyserNode do app pai)
+        const liveAudio = {
+            active: false,
+            level: 0,
+            low: 0,
+            mid: 0,
+            high: 0,
+            smooth: 0,
+            lastPeakAt: 0,
+        };
+
+        let isPaused = false;
+        let animFrameId = null;
+        const cachedDom = {};
+
+        function ensureCachedDom() {
+            if (!cachedDom.gradCore2) cachedDom.gradCore2 = document.getElementById('grad-core-2');
+            if (!cachedDom.gradCore3) cachedDom.gradCore3 = document.getElementById('grad-core-3');
+            if (!cachedDom.singularityCore) cachedDom.singularityCore = document.getElementById('singularity-core');
+            if (!cachedDom.singularityHalo) cachedDom.singularityHalo = document.getElementById('singularity-halo');
+            if (!cachedDom.teleSynapses) cachedDom.teleSynapses = document.getElementById('tele-synapses');
+            if (!cachedDom.teleAlignment) cachedDom.teleAlignment = document.getElementById('tele-alignment');
+            if (!cachedDom.teleFreq) cachedDom.teleFreq = document.getElementById('tele-freq');
+        }
+
         function animate(now) {
+            if (isPaused || document.hidden) { animFrameId = null; return; }
             const dt = Math.min(0.05, (now - sim.lastTime) / 1000);
             sim.lastTime = now;
             sim.time += dt;
@@ -904,8 +930,9 @@
             const secondaryColor = rgbToHex(...sim.cur.secondaryRgb);
 
             // Atualiza gradiente da singularidade central
-            document.getElementById('grad-core-2').setAttribute('stop-color', primaryColor);
-            document.getElementById('grad-core-3').setAttribute('stop-color', secondaryColor);
+            ensureCachedDom();
+            if (cachedDom.gradCore2) cachedDom.gradCore2.setAttribute('stop-color', primaryColor);
+            if (cachedDom.gradCore3) cachedDom.gradCore3.setAttribute('stop-color', secondaryColor);
 
             // Física de rotação 3D com inércia suave
             if (!sim.cam.isDragging) {
@@ -916,16 +943,35 @@
                 sim.cam.velX = lerp(sim.cam.velX, 0, 0.06);
             }
 
-            // Simulação procedural de modulação de voz / frequência
-            const rawWave = Math.sin(sim.time * 8.2) * 0.45 +
-                            Math.sin(sim.time * 15.4) * 0.35 +
-                            Math.cos(sim.time * 4.1) * 0.20;
-            const audioWave = Math.max(0, rawWave) * sim.cur.audioAmp;
+            // Modulação de voz REAL sincronizada com as vibrações do áudio (Web Audio FFT)
+            let audioWave = 0;
+            if (liveAudio.active) {
+                // Ataque rápido na sílaba (0.48) e decaimento limpo nas pausas (0.24)
+                const targetLevel = Math.min(1.35, liveAudio.level * 1.15 + liveAudio.low * 0.35 + liveAudio.mid * 0.25);
+                const rate = targetLevel > liveAudio.smooth ? 0.48 : 0.24;
+                liveAudio.smooth = lerp(liveAudio.smooth, targetLevel, rate);
+                audioWave = liveAudio.smooth < 0.015 ? 0 : liveAudio.smooth;
+                if (sim.state === 'speaking' && audioWave > 0.42 && (now - liveAudio.lastPeakAt) > 220) {
+                    liveAudio.lastPeakAt = now;
+                    const peripherals = SynapticCore.getPeripheralNodes();
+                    const pick = peripherals[Math.floor(Math.random() * peripherals.length)];
+                    if (pick) HybridBridges.spawn(pick, false);
+                }
+            } else if (sim.state === 'speaking' || sim.state === 'listening') {
+                // Sem sinal de áudio real = repouso limpo (zero pulso falso fora de sincronia!)
+                liveAudio.smooth = lerp(liveAudio.smooth, 0, 0.25);
+                audioWave = liveAudio.smooth < 0.01 ? 0 : liveAudio.smooth;
+            } else {
+                // Respiração sutil apenas em idle / processing
+                const breath = Math.max(0, Math.sin(sim.time * 2.4) * 0.5 + 0.5);
+                audioWave = breath * sim.cur.audioAmp * 0.55;
+            }
 
-            // Pulso da Singularidade Central
-            const coreR = (8.5 + Math.sin(sim.time * 2.5) * 1.2 + audioWave * 9.5) * sim.cur.contraction;
-            document.getElementById('singularity-core').setAttribute('r', coreR.toFixed(2));
-            document.getElementById('singularity-halo').setAttribute('r', (coreR * 15.5).toFixed(1));
+            // Pulso da Singularidade Central fiel à envoltória vocal real
+            const baseBreath = liveAudio.active ? 0.35 : Math.sin(sim.time * 2.2) * 0.9;
+            const coreR = (8.5 + baseBreath + audioWave * 14.5) * sim.cur.contraction;
+            if (cachedDom.singularityCore) cachedDom.singularityCore.setAttribute('r', coreR.toFixed(2));
+            if (cachedDom.singularityHalo) cachedDom.singularityHalo.setAttribute('r', (coreR * 15.5).toFixed(1));
 
             // 1. Atualiza Rede Sináptica Central
             const synResult = SynapticCore.update(dt, audioWave, primaryColor, secondaryColor, (energizedNode) => {
@@ -948,32 +994,69 @@
             const activeBridges = HybridBridges.update(primaryColor);
             PingSystem.update(primaryColor);
 
-            // Atualiza Telemetria do HUD a cada ~6 frames
-            if (Math.floor(sim.time * 60) % 6 === 0) {
+            // Atualiza Telemetria do HUD a cada ~6 frames e transmite ao app pai a cada ~12 frames
+            const tickIdx = Math.floor(sim.time * 60);
+            if (tickIdx % 6 === 0) {
                 const totalSyn = Math.min(48, synResult.activeCount + activeBridges);
-                const teleSynapses = document.getElementById('tele-synapses'); if (teleSynapses) teleSynapses.textContent = `${String(totalSyn).padStart(2, '0')} / 48`;
+                if (cachedDom.teleSynapses) cachedDom.teleSynapses.textContent = `${String(totalSyn).padStart(2, '0')} / 48`;
 
-                const alignPct = (32 + sim.cur.alignment * 67.8 + Math.sin(sim.time * 2) * 1.4).toFixed(1);
-                const teleAlignment = document.getElementById('tele-alignment'); if (teleAlignment) teleAlignment.textContent = `${Math.min(99.9, alignPct)}%`;
+                const alignNum = Math.min(99.9, 32 + sim.cur.alignment * 67.8 + Math.sin(sim.time * 2) * 1.4);
+                if (cachedDom.teleAlignment) cachedDom.teleAlignment.textContent = `${alignNum.toFixed(1)}%`;
 
-                const freqVal = (targetCfg.baseFreq + audioWave * 24.5).toFixed(1);
-                const teleFreq = document.getElementById('tele-freq'); if (teleFreq) teleFreq.textContent = `${freqVal} Hz`;
+                const freqNum = targetCfg.baseFreq + audioWave * 24.5;
+                if (cachedDom.teleFreq) cachedDom.teleFreq.textContent = `${freqNum.toFixed(1)} Hz`;
+
+                if (tickIdx % 12 === 0) {
+                    try {
+                        window.parent?.postMessage({
+                            type: 'OROS_TELEMETRY',
+                            synapses: totalSyn,
+                            alignment: Number(alignNum.toFixed(1)),
+                            frequency: Number(freqNum.toFixed(1)),
+                            state: sim.state,
+                        }, '*');
+                    } catch {}
+                }
             }
 
-            requestAnimationFrame(animate);
+            animFrameId = requestAnimationFrame(animate);
         }
 
         // Inicialização
         window.addEventListener('DOMContentLoaded', () => {
+            ensureCachedDom();
             SynapticCore.init();
             AstrolabeRings.init();
             HybridBridges.init();
             setupInteractions();
-            requestAnimationFrame(animate);
+            animFrameId = requestAnimationFrame(animate);
+        });
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && !isPaused && animFrameId === null) {
+                sim.lastTime = performance.now();
+                animFrameId = requestAnimationFrame(animate);
+            }
         });
     
 window.setOrosCognitiveState=setCognitiveState;
-window.addEventListener('message',(event)=>{if(event.data?.type==='OROS_COGNITIVE_STATE') setCognitiveState(event.data.state,event.data.accent,event.data.accent2); if(event.data?.type==='OROS_PING' && window.PingSystem) PingSystem.fire();});
+window.addEventListener('message',(event)=>{
+    if(event.data?.type==='OROS_COGNITIVE_STATE') setCognitiveState(event.data.state,event.data.accent,event.data.accent2);
+    if(event.data?.type==='OROS_AUDIO_LEVEL') {
+        liveAudio.active = Boolean(event.data.active);
+        liveAudio.level = Number(event.data.level) || 0;
+        liveAudio.low = Number(event.data.low) || 0;
+        liveAudio.mid = Number(event.data.mid) || 0;
+        liveAudio.high = Number(event.data.high) || 0;
+    }
+    if(event.data?.type==='OROS_PING') PingSystem.fire();
+    if(event.data?.type==='OROS_PAUSE') {
+        isPaused = Boolean(event.data.paused);
+        if (!isPaused && animFrameId === null) {
+            sim.lastTime = performance.now();
+            animFrameId = requestAnimationFrame(animate);
+        }
+    }
+});
 
 ]]></script>
 </svg>

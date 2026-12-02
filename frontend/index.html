@@ -1,20 +1,27 @@
 <!DOCTYPE html>
-<html lang="pt-BR" data-theme="midnight">
+<html lang="pt-BR" data-theme="artemis-void" data-corner-ticks="on" data-spotlight="on" data-scanlines="off">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OROS Workspace</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://unpkg.com/@phosphor-icons/web"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
-  <link href="css/style.css" rel="stylesheet">
-  <script src="js/app.js" defer></script>
+  <link href="css/style.css?v=17" rel="stylesheet">
+  <script src="js/studio-themes.js?v=17" defer></script>
+  <script src="js/studio-backgrounds.js?v=17" defer></script>
+  <script src="js/studio-boots.js?v=17" defer></script>
+  <script src="js/studio-effects.js?v=17" defer></script>
+  <script src="js/app.js?v=17" defer></script>
 </head>
 <body>
   <canvas id="holo-canvas" class="holo-canvas" aria-hidden="true"></canvas>
+  <div id="scanline-overlay" class="oros-scanlines" aria-hidden="true"></div>
   <div class="atmosphere" aria-hidden="true">
     <div class="atmosphere-orb atmosphere-orb-a"></div>
     <div class="atmosphere-orb atmosphere-orb-b"></div>
@@ -23,8 +30,17 @@
   </div>
 
   <div id="boot" class="boot" aria-hidden="true">
-    <div class="boot-mark"><span></span><span></span><span></span></div>
-    <div class="boot-copy">OROS</div>
+    <canvas id="boot-canvas" class="boot-canvas"></canvas>
+    <div class="boot-hud">
+      <div class="boot-caption" id="boot-caption">OROS // INICIALIZANDO NÚCLEO</div>
+      <button id="boot-skip" class="boot-skip">Pular [ESC]</button>
+    </div>
+  </div>
+
+  <div id="admire-bar" class="admire-bar" aria-hidden="true">
+    <span class="admire-hint"><i class="ph ph-sparkle"></i> Mova e clique no fundo para interagir</span>
+    <button id="admire-next" class="admire-btn"><i class="ph ph-skip-forward"></i> Próximo fundo</button>
+    <button id="admire-exit" class="admire-btn primary"><i class="ph ph-layout"></i> Restaurar interface</button>
   </div>
 
   <div class="app-shell">
@@ -34,40 +50,43 @@
       </button>
 
       <nav class="rail-nav" aria-label="Principal">
-        <button class="rail-button active" data-view="home" title="Início"><i class="ph ph-house"></i></button>
-        <button class="rail-button" data-view="chat" title="Chat"><i class="ph ph-chat-circle-dots"></i></button>
+        <button class="rail-button active" data-view="home" title="Painel de Controle"><i class="ph ph-squares-four"></i></button>
+        <button class="rail-button" data-view="core" title="Câmara OROS"><i class="ph ph-atom"></i></button>
+        <button class="rail-button" data-view="chat" title="Conversas"><i class="ph ph-chat-circle-dots"></i></button>
         <button class="rail-button" data-view="vault" title="Vault"><i class="ph ph-notebook"></i></button>
         <button class="rail-button" data-view="projects" title="Projetos"><i class="ph ph-code-block"></i></button>
         <button class="rail-button" data-view="desktop" title="Desktop"><i class="ph ph-monitor"></i></button>
       </nav>
 
       <div class="rail-bottom">
-        <button class="rail-button" id="global-voice-button" title="Ativar OROS por voz"><i class="ph ph-microphone"></i></button>
-        <button class="rail-button" id="sidebar-collapse" title="Recolher barra lateral"><i class="ph ph-sidebar-simple"></i></button>
-        <button class="rail-button" data-view="settings" title="Configurações"><i class="ph ph-gear"></i></button>
-        <button class="user-avatar" title="Marissa Borges">MB</button>
+        <button type="button" class="rail-button" id="global-voice-button" title="Ativar OROS por voz"><i class="ph ph-microphone"></i></button>
+        <button type="button" class="rail-button" id="sidebar-collapse" title="Recolher barra lateral (Ctrl+B)"><i class="ph ph-sidebar-simple"></i></button>
+        <button type="button" class="rail-button" data-view="settings" title="Estúdio & Configurações"><i class="ph ph-palette"></i></button>
+        <button type="button" class="user-avatar" id="user-avatar-btn" title="Perfil & Estúdio"><i class="ph ph-user"></i></button>
       </div>
     </aside>
 
     <aside class="context-panel">
       <div class="context-head">
-        <button class="workspace-switcher">
+        <button type="button" class="workspace-switcher" id="workspace-switcher-btn">
           <span class="workspace-dot"></span>
           <span>
             <strong>OROS</strong>
-            <small>Personal workspace</small>
+            <small>Mission Control</small>
           </span>
           <i class="ph ph-caret-down"></i>
         </button>
-        <button class="icon-button" id="quick-search" title="Busca rápida"><i class="ph ph-magnifying-glass"></i></button>
+        <button type="button" class="icon-button" id="quick-search" title="Paleta de comandos (Ctrl+K)"><i class="ph ph-magnifying-glass"></i></button>
       </div>
 
       <nav class="context-nav">
-        <button data-view="home"><i class="ph ph-sparkle"></i><span>Começo</span><kbd>⌘ H</kbd></button>
+        <button data-view="home"><i class="ph ph-squares-four"></i><span>Painel</span><kbd>⌘ 1</kbd></button>
+        <button data-view="core"><i class="ph ph-atom"></i><span>Câmara OROS</span><kbd>⌘ 2</kbd></button>
         <button data-view="chat"><i class="ph ph-chat-centered-text"></i><span>Conversas</span><span class="nav-count" id="chat-count">0</span></button>
         <button data-view="vault"><i class="ph ph-files"></i><span>Meu vault</span><kbd>⌘ V</kbd></button>
         <button data-view="projects"><i class="ph ph-terminal-window"></i><span>Projetos</span></button>
         <button data-view="desktop"><i class="ph ph-desktop"></i><span>Desktop</span></button>
+        <button data-view="settings"><i class="ph ph-palette"></i><span>Estúdio</span></button>
       </nav>
 
       <div class="context-section">
@@ -80,82 +99,356 @@
 
       <div class="context-foot">
         <div class="status-line"><span class="status-pulse"></span><span>Local runtime</span></div>
-        <button class="privacy-button"><i class="ph ph-shield-check"></i><span>Privado</span></button>
+        <button type="button" class="privacy-button" id="privacy-status-btn"><i class="ph ph-shield-check"></i><span>Privado</span></button>
       </div>
     </aside>
 
     <main class="workspace">
       <header class="topbar">
-        <div class="breadcrumbs" id="breadcrumbs"><span>Workspace</span><i class="ph ph-caret-right"></i><strong>Começo</strong></div>
+        <div class="topbar-left">
+          <button type="button" class="icon-button" id="sidebar-toggle-top" title="Recolher ou abrir barra lateral (Ctrl+B)" aria-label="Alternar barra lateral" aria-expanded="true"><i class="ph ph-sidebar-simple"></i></button>
+          <div class="breadcrumbs" id="breadcrumbs"><span>Workspace</span><i class="ph ph-caret-right"></i><strong>Painel</strong></div>
+        </div>
         <div class="top-actions">
+          <button class="top-button cmd-trigger" id="cmd-palette-trigger" title="Paleta de comandos (Ctrl+K)"><i class="ph ph-command"></i><span>Comandos</span><kbd>Ctrl K</kbd></button>
           <button class="top-button" id="capture-button"><i class="ph ph-camera"></i><span>Ver tela</span></button>
-          <button class="top-button" id="focus-oros"><i class="ph ph-crosshair"></i><span>Focar</span></button>
-          <button class="icon-button" id="theme-button" title="Alternar tema"><i class="ph ph-circle-half"></i></button>
+          <button class="top-button" id="focus-oros"><i class="ph ph-atom"></i><span>Câmara</span></button>
+          <button class="icon-button" id="theme-button" title="Alternar pacote de tema"><i class="ph ph-circle-half"></i></button>
         </div>
       </header>
 
       <div class="view-stack">
         <section id="view-home" class="view active">
-          <div class="home-scroll">
-            <div class="home-hero">
-              <div class="home-banner" aria-hidden="true">
-                <span class="banner-scan"></span>
-                <span class="banner-circuit circuit-a"></span>
-                <span class="banner-circuit circuit-b"></span>
+          <div class="home-scroll mission-scroll">
+            <!-- HERO COMMAND BANNER -->
+            <section class="mission-hero panel spotlight-card oros-ticks glow-bloom-accent">
+              <div class="mission-hero-copy">
+                <div class="hero-meta-row">
+                  <p class="eyebrow" id="home-eyebrow"><span></span> OROS // COMMAND DECK</p>
+                  <span class="meta-dot">•</span>
+                  <span class="hero-status-pill" id="home-active-theme-badge">DEFAULT // HUD</span>
+                </div>
+                <h1 id="home-greeting">Boa noite, <em>Senhor.</em></h1>
+                <p class="hero-subtitle" id="home-subtitle">Todos os subsistemas sincronizados e prontos para comando.</p>
               </div>
-              <div>
-                <p class="eyebrow"><span></span> Segunda-feira · 21:45</p>
-                <h1>Bom dia, <em>Marissa.</em></h1>
+              <div class="mission-hero-actions">
+                <button class="btn-primary" id="hero-talk-btn"><i class="ph ph-atom"></i><span>Câmara OROS</span></button>
+                <button class="btn-secondary" id="hero-agy-btn"><i class="ph ph-terminal-window"></i><span>Antigravity</span></button>
+                <button class="btn-secondary" data-view="settings"><i class="ph ph-palette"></i><span>20 Temas</span></button>
+                <button class="btn-ghost" id="hero-garden-btn"><i class="ph ph-notebook"></i><span>Nota do dia</span></button>
               </div>
-              <div class="hero-actions">
-                <button class="glass-button" data-view="chat"><i class="ph ph-sparkle"></i> Conversar com OROS</button>
-                <iframe id="oros-core-frame" class="oros-core-frame" src="/oros-core.svg" title="Núcleo orbital do OROS"></iframe>
+              <div class="mission-hero-cmd">
+                <div class="command-card">
+                  <div class="command-spark"><i class="ph ph-sparkle"></i></div>
+                  <input id="home-command" autocomplete="off" placeholder="Dê uma ordem, pergunte ou delegue código ao Antigravity...">
+                  <button type="button" class="command-mic" id="home-command-mic" title="Falar com o OROS"><i class="ph ph-microphone"></i></button>
+                  <button type="button" class="command-send" id="home-command-send" title="Enviar comando"><i class="ph ph-arrow-up"></i></button>
+                </div>
+                <div class="home-reply-tray" id="home-reply-tray" hidden>
+                  <div class="home-reply-head">
+                    <div class="home-reply-status"><span class="presence"><i></i> <strong id="home-reply-title">OROS</strong></span></div>
+                    <div class="home-reply-actions">
+                      <button type="button" class="icon-button" id="home-reply-speak" title="Ouvir resposta"><i class="ph ph-speaker-high"></i></button>
+                      <button type="button" class="btn-ghost" id="home-reply-chamber"><i class="ph ph-atom"></i><span>Câmara</span></button>
+                      <button type="button" class="btn-ghost" id="home-reply-chat"><i class="ph ph-chat-circle-dots"></i><span>Conversas</span></button>
+                      <button type="button" class="icon-button" id="home-reply-close" title="Fechar resposta"><i class="ph ph-x"></i></button>
+                    </div>
+                  </div>
+                  <div class="home-reply-prompt" id="home-reply-prompt"></div>
+                  <div class="home-reply-body message-content" id="home-reply-body"></div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 3-COLUMN ARTEMIS-7 MISSION CONTROL GRID -->
+            <div class="mission-grid">
+              <!-- LEFT COLUMN: SYSTEM STATUS KPIs + PIPELINE DE PROJETOS -->
+              <div class="mission-col">
+                <article class="panel spotlight-card oros-ticks mission-card">
+                  <div class="mission-card-head">
+                    <div>
+                      <span class="mission-kicker">SYSTEM STATUS: <strong class="status-ok" id="home-system-status">NOMINAL</strong></span>
+                      <small class="mission-subkicker">TELEMETRIA LOCAL EM TEMPO REAL</small>
+                    </div>
+                    <span class="mission-chip" id="home-wake-chip">ESCUTA ATIVA</span>
+                  </div>
+
+                  <div class="kpi-grid">
+                    <button class="kpi-card spotlight-card glow-bloom-amber" id="kpi-alerts-card" data-view="desktop">
+                      <div class="kpi-top">
+                        <span class="kpi-icon amber"><i class="ph ph-warning"></i></span>
+                        <span class="kpi-delta amber" id="kpi-alerts-delta">SENTINEL</span>
+                      </div>
+                      <strong id="home-alerts-count">0</strong>
+                      <small>Alertas & Pendências</small>
+                    </button>
+
+                    <button class="kpi-card spotlight-card glow-bloom-cyan" data-view="vault">
+                      <div class="kpi-top">
+                        <span class="kpi-icon cyan"><i class="ph ph-notebook"></i></span>
+                        <span class="kpi-delta ok">VAULT</span>
+                      </div>
+                      <strong id="note-count">0</strong>
+                      <small>Notas no Cortex</small>
+                    </button>
+
+                    <button class="kpi-card spotlight-card" data-view="desktop">
+                      <div class="kpi-top">
+                        <span class="kpi-icon"><i class="ph ph-hard-drives"></i></span>
+                        <span class="kpi-delta ok" id="home-updates-delta">ARCH</span>
+                      </div>
+                      <strong id="home-disk-percent">--</strong>
+                      <small>Disco Raiz (/)</small>
+                    </button>
+
+                    <button class="kpi-card spotlight-card" data-view="projects">
+                      <div class="kpi-top">
+                        <span class="kpi-icon ok"><i class="ph ph-code"></i></span>
+                        <span class="kpi-delta" id="home-windows-delta">0 WIN</span>
+                      </div>
+                      <strong id="project-count">0</strong>
+                      <small>Projetos em /dev</small>
+                    </button>
+                  </div>
+                </article>
+
+                <article class="panel spotlight-card oros-ticks mission-card">
+                  <div class="mission-card-head">
+                    <div class="mission-kicker-row">
+                      <i class="ph ph-git-branch"></i>
+                      <span class="mission-kicker">PIPELINE DE PROJETOS</span>
+                    </div>
+                    <button class="text-button" data-view="projects">Ver todos <i class="ph ph-arrow-right"></i></button>
+                  </div>
+
+                  <div id="recent-projects" class="pipeline-list"></div>
+
+                  <div class="pipeline-foot">
+                    <button class="sync-telemetry-btn" id="home-sync-telemetry">
+                      <i class="ph ph-arrows-clockwise"></i>
+                      <span>SINCRONIZAR TELEMETRIA</span>
+                    </button>
+                  </div>
+                </article>
+              </div>
+
+              <!-- CENTER COLUMN: OROS-PRIME READINESS + SUBSYSTEMS + SPLINE CHART + AI SUGGESTION -->
+              <div class="mission-col">
+                <article class="panel spotlight-card oros-ticks mission-card">
+                  <div class="readiness-head">
+                    <div>
+                      <span class="mission-kicker">WORKSPACE STATUS: <strong class="accent-txt">SINCRONIZADO</strong></span>
+                      <h2 class="mission-title">OROS-PRIME</h2>
+                      <small class="mission-sub">Orquestrador Local & Segundo Cérebro</small>
+                    </div>
+                    <div class="readiness-ring-wrap" title="Prontidão operacional dos subsistemas">
+                      <svg class="readiness-ring-svg" viewBox="0 0 56 56">
+                        <circle cx="28" cy="28" r="22" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="4"/>
+                        <circle id="home-readiness-ring" cx="28" cy="28" r="22" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" stroke-dasharray="118 138.2"/>
+                      </svg>
+                      <div class="readiness-ring-label">
+                        <strong id="home-readiness-pct">100%</strong>
+                        <span>READY</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="uptime-bar">
+                    <div>
+                      <span class="mission-subkicker">CICLO ORBITAL DA SESSÃO</span>
+                      <div class="uptime-clock" id="home-uptime-clock"><span>00</span>:<b>00</b>:<b>00</b></div>
+                    </div>
+                    <div class="uptime-meta">
+                      <span id="home-active-window">Hyprland ativo</span>
+                      <strong id="home-updates-count">-- atualizações</strong>
+                    </div>
+                  </div>
+
+                  <div class="subsys-grid">
+                    <button class="subsys-card spotlight-card glow-bloom-rose" id="cap-orchestrator">
+                      <div class="subsys-top"><span>CORE</span><b id="cap-model-badge">ATIVO</b></div>
+                      <strong id="cap-model-detail">OpenJarvis</strong>
+                      <small>Orquestrador Local</small>
+                    </button>
+                    <button class="subsys-card spotlight-card glow-bloom-amber" id="cap-voice">
+                      <div class="subsys-top"><span>VOICE</span><b id="cap-voice-badge">PRONTO</b></div>
+                      <strong id="cap-voice-detail">Whisper + HD</strong>
+                      <small>Matriz de Áudio</small>
+                    </button>
+                    <button class="subsys-card spotlight-card glow-bloom-cyan" id="cap-wake">
+                      <div class="subsys-top"><span>WAKE</span><b id="cap-wake-badge">ATIVO</b></div>
+                      <strong id="home-wake-status">Escuta Global</strong>
+                      <small id="cap-wake-detail">Diga "OROS"</small>
+                    </button>
+                    <button class="subsys-card spotlight-card" id="cap-agy">
+                      <div class="subsys-top"><span>CODE</span><b id="cap-agy-badge">PRONTO</b></div>
+                      <strong id="cap-agy-detail">Antigravity CLI</strong>
+                      <small id="cap-guardian-badge">Guardian 0 pend.</small>
+                    </button>
+                  </div>
+
+                  <div class="chart-block">
+                    <div class="mission-subkicker">TELEMETRIA DOS SUBSISTEMAS EM TEMPO REAL</div>
+                    <div id="home-telemetry-chart" class="telemetry-chart-host"></div>
+                  </div>
+                </article>
+
+                <article class="panel spotlight-card oros-ticks glow-bloom-ai ai-suggestion-card" id="home-ai-suggestion">
+                  <div class="ai-sug-left">
+                    <span class="ai-sug-icon"><i class="ph ph-sparkle"></i></span>
+                    <div class="ai-sug-copy">
+                      <span class="ai-sug-kicker">AI SUGGESTION // PROATIVO</span>
+                      <strong id="ai-sug-title">Briefing operacional disponível, Senhor</strong>
+                      <p id="ai-sug-desc">OROS monitora seu Arch Linux, Vault e projetos para sugerir ações rápidas.</p>
+                    </div>
+                  </div>
+                  <button class="ai-sug-btn" id="ai-sug-action">EXECUTAR</button>
+                </article>
+              </div>
+
+              <!-- RIGHT COLUMN: DEDICATED OROS MINI-CHAMBER + QUICK PROMPT -->
+              <div class="mission-col">
+                <article class="panel spotlight-card oros-ticks mission-card core-deck-card">
+                  <div class="mission-card-head">
+                    <strong class="mission-card-title">Núcleo OROS</strong>
+                    <div class="mini-tabs" role="tablist">
+                      <button class="mini-tab active" data-core-tab="orbit">Órbita</button>
+                      <button class="mini-tab" data-core-tab="specs">Estados</button>
+                      <button class="mini-tab" data-core-tab="vault">Vault</button>
+                    </div>
+                  </div>
+
+                  <div class="core-tab-pane active" id="core-pane-orbit">
+                    <div class="mini-core-stage" id="home-core-chamber" role="button" tabindex="0" title="Arraste em 3D ou clique para Ping">
+                      <iframe id="oros-core-frame" class="oros-core-frame mini-core-iframe" src="/oros-core.svg?v=9" title="Núcleo orbital do OROS"></iframe>
+                      <span class="mini-core-hint">ARRASTE 3D · CLIQUE PARA PING</span>
+                      <span class="mini-core-badge" id="core-hud-label">STATE // IDLE</span>
+                    </div>
+
+                    <div class="state-switcher" aria-label="Estados cognitivos do núcleo">
+                      <button class="state-chip active" data-set-state="idle"><i style="background:#00f0ff"></i><span>Repouso</span></button>
+                      <button class="state-chip" data-set-state="listening"><i style="background:#00ffaa"></i><span>Ouvir</span></button>
+                      <button class="state-chip" data-set-state="processing"><i style="background:#ffaa00"></i><span>Pensar</span></button>
+                      <button class="state-chip" data-set-state="speaking"><i style="background:#b84dff"></i><span>Falar</span></button>
+                    </div>
+                  </div>
+
+                  <div class="core-tab-pane" id="core-pane-specs">
+                    <div class="core-spec-list">
+                      <div class="core-spec-row"><div><strong>Rede Sináptica Central</strong><small>48 Nós Fibonacci 3D + FFT Voz</small></div><span>100%</span></div>
+                      <div class="core-spec-row"><div><strong>Astrolábio Giroscópico</strong><small>4 Anéis · 376 Partículas</small></div><span>ATIVO</span></div>
+                      <div class="core-spec-row"><div><strong>Armazenamento Raiz (/)</strong><small id="home-disk-bar-label">Monitorado pelo Arch Sentinel</small></div><span id="home-disk-spec">--</span></div>
+                      <div class="core-spec-row"><div><strong>Janelas Hyprland</strong><small id="window-submeta">Contexto ativo do desktop</small></div><span id="window-count">0</span></div>
+                    </div>
+                    <div class="sentinel-quick-actions" style="margin-top:10px;">
+                      <button class="mini-action-btn" id="home-quick-capture"><i class="ph ph-camera"></i> Ver tela</button>
+                      <button class="mini-action-btn" id="home-quick-warroom"><i class="ph ph-scan"></i> War Room</button>
+                    </div>
+                  </div>
+
+                  <div class="core-tab-pane" id="core-pane-vault">
+                    <div id="continue-list" class="continue-list compact-continue"></div>
+                  </div>
+
+                  <button class="expand-chamber-btn" id="home-expand-chamber" data-view="core">
+                    <i class="ph ph-atom"></i>
+                    <span>EXPANDIR CÂMARA OROS</span>
+                  </button>
+                </article>
+
+                <article class="panel spotlight-card oros-ticks glow-bloom-ai mission-card quick-ai-card">
+                  <div class="mission-card-head">
+                    <span class="mission-kicker">ATALHOS DE COMANDO</span>
+                    <span class="mission-subkicker">RESPOSTA NO PAINEL</span>
+                  </div>
+                  <div class="quick-prompt-chips">
+                    <button type="button" data-home-prompt="Verifique a saúde atual do meu Arch Linux.">Saúde Arch</button>
+                    <button type="button" data-home-prompt="Quais projetos eu tenho no diretório dev e em qual branch estão?">Projetos</button>
+                    <button type="button" data-home-prompt="Veja as janelas abertas no meu desktop agora.">Ver desktop</button>
+                    <button type="button" data-home-prompt="Liste minhas notas recentes no Obsidian.">Notas do Vault</button>
+                  </div>
+                  <button type="button" class="run-briefing-btn" id="home-run-briefing">
+                    <i class="ph ph-play"></i>
+                    <span>EXECUTAR BRIEFING DO DIA</span>
+                  </button>
+                </article>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- DEDICATED OROS CORE CHAMBER VIEW -->
+        <section id="view-core" class="view">
+          <div class="chamber-shell" id="chamber-shell">
+            <div class="chamber-stage">
+              <div class="chamber-ambient-ring" aria-hidden="true"></div>
+              <iframe id="chamber-oros-core" class="chamber-core-iframe" data-src="/oros-core.svg?v=9" title="Câmara Neural OROS"></iframe>
+            </div>
+
+            <!-- Top Floating Chamber HUD -->
+            <div class="chamber-top-hud">
+              <div class="chamber-glass oros-ticks chamber-id-pill">
+                <span class="chamber-led" id="chamber-led"></span>
+                <div class="chamber-id-copy">
+                  <div class="chamber-id-title"><strong>OROS</strong><span>CÂMARA NEURAL</span></div>
+                  <small id="chamber-state-hud">ESTADO // REPOUSO_ESTÁVEL</small>
+                </div>
+              </div>
+
+              <div class="chamber-top-right">
+                <div class="chamber-glass chamber-tele-pill">
+                  <div class="chamber-tele-item"><span>SINAPSES</span><strong id="chamber-tele-synapses">14 / 48</strong></div>
+                  <i></i>
+                  <div class="chamber-tele-item"><span>ALINHAMENTO</span><strong id="chamber-tele-alignment">34.2%</strong></div>
+                  <i></i>
+                  <div class="chamber-tele-item"><span>RESSONÂNCIA</span><strong id="chamber-tele-freq">14.8 Hz</strong></div>
+                </div>
+                <button type="button" class="chamber-glass chamber-hud-btn active" id="chamber-drawer-toggle" title="Abrir ou fechar chat lateral" aria-expanded="true"><i class="ph ph-chat-teardrop-text"></i><span>CHAT</span></button>
+                <button type="button" class="chamber-glass chamber-hud-btn" id="chamber-auto-speak" title="Alternar voz automática" aria-pressed="true"><i class="ph ph-speaker-high"></i></button>
+                <button type="button" class="chamber-glass chamber-hud-btn" id="chamber-stop-audio" title="Parar áudio / escuta" hidden><i class="ph ph-stop"></i></button>
+                <button type="button" class="chamber-glass chamber-hud-btn chamber-zen-btn" id="chamber-zen-toggle" title="Modo Zen (Núcleo Puro Centralizado)"><i class="ph ph-eye-slash"></i><span>MODO ZEN</span></button>
               </div>
             </div>
 
-            <div class="command-card">
-              <div class="command-spark"><i class="ph ph-sparkle"></i></div>
-              <input id="home-command" autocomplete="off" placeholder="Pergunte, planeje ou peça uma ação...">
-              <button id="home-command-send" title="Enviar"><i class="ph ph-arrow-up"></i></button>
-            </div>
+            <!-- Live Subtitle Caption in Chamber -->
+            <div id="chamber-caption" class="chamber-caption" aria-live="polite"></div>
 
-            <div class="home-grid">
-              <article class="panel continue-panel">
-                <div class="panel-head">
-                  <div>
-                    <span class="panel-kicker">ATIVIDADE</span>
-                    <h2>Continue de onde parou</h2>
-                  </div>
-                  <button class="icon-button"><i class="ph ph-dots-three"></i></button>
+            <!-- Right Floating Neural Stream Drawer -->
+            <aside class="chamber-glass oros-ticks chamber-drawer" id="chamber-drawer" aria-label="Chat lateral da Câmara">
+              <div class="chamber-drawer-head">
+                <div class="chamber-drawer-title"><i class="ph ph-sparkle"></i><span>STREAM NEURAL</span></div>
+                <div class="chamber-drawer-meta">
+                  <small id="chamber-msg-count">0 msgs</small>
+                  <button type="button" class="chamber-drawer-close" id="chamber-drawer-close" title="Fechar chat lateral" aria-label="Fechar chat lateral"><i class="ph ph-x"></i></button>
                 </div>
-                <div id="continue-list" class="continue-list"></div>
-              </article>
+              </div>
+              <div class="chamber-stream-list" id="chamber-stream-list">
+                <div class="chamber-empty">
+                  <p>Núcleo pronto, Senhor. Clique no núcleo para falar ou envie uma instrução abaixo.</p>
+                </div>
+              </div>
+              <div class="chamber-quick-chips">
+                <button type="button" data-chamber-prompt="Faça um resumo operacional rápido do meu ambiente hoje.">Briefing do dia</button>
+                <button type="button" data-chamber-prompt="Quais projetos eu tenho no meu diretório dev?">Projetos</button>
+                <button type="button" data-chamber-prompt="Verifique a saúde atual do meu Arch Linux.">Saúde Arch</button>
+              </div>
+            </aside>
 
-              <article class="panel pulse-panel">
-                <div class="panel-head">
-                  <div>
-                    <span class="panel-kicker">PULSO</span>
-                    <h2>Seu ambiente</h2>
-                  </div>
-                  <span class="live-pill"><i></i> LIVE</span>
-                </div>
-                <div class="pulse-grid">
-                  <div><i class="ph ph-code"></i><strong id="project-count">0</strong><span>projetos</span></div>
-                  <div><i class="ph ph-notebook"></i><strong id="note-count">0</strong><span>notas</span></div>
-                  <div><i class="ph ph-monitor"></i><strong id="window-count">0</strong><span>janelas</span></div>
-                </div>
-              </article>
+            <!-- Bottom Floating State + Command Dock -->
+            <div class="chamber-bottom-dock">
+              <div class="chamber-glass chamber-states-bar">
+                <button type="button" class="chamber-state-btn active" data-set-state="idle"><i style="background:#00f0ff"></i><span>Repouso</span><kbd>1</kbd></button>
+                <button type="button" class="chamber-state-btn" data-set-state="listening"><i style="background:#00ffaa"></i><span>Ouvindo</span><kbd>2</kbd></button>
+                <button type="button" class="chamber-state-btn" data-set-state="processing"><i style="background:#ffaa00"></i><span>Pensando</span><kbd>3</kbd></button>
+                <button type="button" class="chamber-state-btn" data-set-state="speaking"><i style="background:#b84dff"></i><span>Falando</span><kbd>4</kbd></button>
+              </div>
 
-              <article class="panel project-strip">
-                <div class="panel-head">
-                  <div>
-                    <span class="panel-kicker">DESENVOLVIMENTO</span>
-                    <h2>Projetos recentes</h2>
-                  </div>
-                  <button class="text-button" data-view="projects">Ver todos <i class="ph ph-arrow-right"></i></button>
-                </div>
-                <div id="recent-projects" class="project-row"></div>
-              </article>
+              <form class="chamber-glass chamber-input-bar" id="chamber-form">
+                <button type="button" class="chamber-mic-btn" id="chamber-mic-btn" title="Ouvir por voz"><i class="ph ph-microphone"></i></button>
+                <input id="chamber-input" autocomplete="off" placeholder="Converse com o OROS ou pressione Espaço para Ping...">
+                <button type="button" class="chamber-ping-btn" id="chamber-ping-btn" title="Disparar Ping Sináptico">PING</button>
+                <button type="submit" class="chamber-send-btn" id="chamber-send-btn" title="Enviar"><i class="ph ph-paper-plane-right"></i></button>
+              </form>
             </div>
           </div>
         </section>
@@ -177,14 +470,29 @@
                   <h2 id="chat-title">Nova conversa</h2>
                 </div>
                 <div class="chat-top-actions">
+                  <button class="icon-button" id="auto-speak-toggle" title="Responder por voz automaticamente" aria-pressed="true"><i class="ph ph-speaker-high"></i></button>
                   <button class="icon-button" id="immersive-chat-toggle" title="Modo imersivo" aria-pressed="false"><i class="ph ph-corners-out"></i></button>
                 </div>
               </div>
               <div id="chat-messages" class="chat-messages">
-                <iframe id="chat-oros-core" class="chat-oros-core" src="/oros-core.svg" title="Núcleo orbital do OROS"></iframe>
+                <iframe id="chat-oros-core" class="chat-oros-core" data-src="/oros-core.svg?v=9" title="Núcleo orbital do OROS"></iframe>
                 <div class="welcome-state">
-                  <div id="chat-live-caption" class="chat-live-caption"></div>
+                  <h2>OROS pronto, Senhor</h2>
+                  <p>Clique no núcleo para falar ou digite uma instrução abaixo.</p>
+                  <div class="suggestions">
+                    <button data-prompt="Quais projetos eu tenho no meu diretório dev e em qual branch estão?">Meus projetos</button>
+                    <button data-prompt="Verifique a saúde atual do meu Arch Linux">Saúde do sistema</button>
+                    <button data-prompt="Veja minha tela atual e me diga o que está aberto">Ver desktop</button>
+                    <button data-prompt="Liste minhas notas recentes no Obsidian">Notas do Vault</button>
+                  </div>
                 </div>
+              </div>
+              <div id="chat-live-caption" class="chat-live-caption" aria-live="polite"></div>
+              <div id="immersive-dock" class="immersive-dock" aria-label="Controles do modo voz">
+                <button class="dock-btn" id="immersive-mic-btn" title="Ouvir / Enviar fala"><i class="ph ph-microphone"></i></button>
+                <span class="dock-state" id="immersive-state-pill">Clique no núcleo ou fale</span>
+                <button class="dock-btn" id="immersive-stop-btn" title="Interromper áudio / pausar"><i class="ph ph-stop"></i></button>
+                <button class="dock-btn" id="immersive-exit-btn" title="Voltar ao chat (Esc)"><i class="ph ph-x"></i></button>
               </div>
               <div class="composer-wrap">
                 <div class="composer">
@@ -197,9 +505,10 @@
                   <div class="voice-orb" id="voice-orb"><span></span><span></span><span></span></div>
                   <div class="voice-bars" id="voice-bars" aria-hidden="true"></div>
                   <div class="voice-copy"><strong id="voice-state">Voz disponível</strong><span id="voice-transcript">Toque no microfone para falar</span></div>
-                  <button class="icon-button" id="voice-stop" title="Parar"><i class="ph ph-stop"></i></button>
+                  <button class="icon-button" id="voice-send-now" title="Enviar áudio agora"><i class="ph ph-paper-plane-tilt"></i></button>
+                  <button class="icon-button" id="voice-stop" title="Parar voz"><i class="ph ph-stop"></i></button>
                 </div>
-                <div class="composer-meta"><span><i class="ph ph-shield-check"></i> Ações sensíveis requerem confirmação</span><span id="chat-status">OROS 1.0</span></div>
+                <div class="composer-meta"><span><i class="ph ph-shield-check"></i> Guardian ativo</span><span id="chat-status">OROS</span></div>
               </div>
             </div>
           </div>
@@ -284,53 +593,244 @@
         </section>
 
         <section id="view-settings" class="view">
-          <div class="module-scroll settings-scroll">
-            <div class="module-header"><div><p class="eyebrow">PREFERÊNCIAS</p><h1>Personalização</h1></div></div>
-            <div class="settings-grid">
-              <article class="panel theme-panel">
-                <div class="panel-head"><div><span class="panel-kicker">APARÊNCIA</span><h2>Temas</h2></div></div>
-                <div class="theme-options">
-                  <button data-theme="midnight" class="theme-card active"><span class="theme-preview midnight-preview"></span><strong>Midnight</strong></button>
-                  <button data-theme="singularity" class="theme-card"><span class="theme-preview singularity-preview"></span><strong>Singularity</strong></button>
-                  <button data-theme="titanium" class="theme-card"><span class="theme-preview titanium-preview"></span><strong>Titanium</strong></button>
-                  <button data-theme="aurora" class="theme-card"><span class="theme-preview aurora-preview"></span><strong>Aurora</strong></button>
-                  <button data-theme="ember" class="theme-card"><span class="theme-preview ember-preview"></span><strong>Ember</strong></button>
-                  <button data-theme="paper" class="theme-card"><span class="theme-preview paper-preview"></span><strong>Paper</strong></button>
-                </div>
-              </article>
-              <article class="panel personal-panel">
-                <div class="panel-head"><div><span class="panel-kicker">MESTRE DA INTERFACE</span><h2>Personalização</h2></div></div>
-                <div class="personal-controls">
+          <div class="module-scroll studio-scroll">
+            <div class="studio-header panel spotlight-card oros-ticks glow-bloom-accent">
+              <div>
+                <p class="eyebrow"><span></span> OROS // PERSONALIZATION ENGINE & LIBRARIES</p>
+                <h1>Estúdio de Personalização Total</h1>
+                <p class="studio-lead">20 pacotes de tema, 16 fundos interativos, 14 sequências de boot, 7 pares tipográficos, vidro, HUD, som e voz neural.</p>
+              </div>
+              <div class="studio-header-actions">
+                <button class="btn-secondary" id="studio-admire-btn"><i class="ph ph-eye"></i><span>Admirar fundo</span></button>
+                <button class="btn-secondary" id="studio-replay-boot"><i class="ph ph-play-circle"></i><span>Testar boot</span></button>
+                <button class="btn-ghost" id="studio-export-btn"><i class="ph ph-export"></i><span>Exportar JSON</span></button>
+                <button class="btn-ghost" id="studio-import-toggle"><i class="ph ph-download-simple"></i><span>Importar</span></button>
+                <button class="btn-ghost" id="studio-reset-btn"><i class="ph ph-arrow-counter-clockwise"></i><span>Restaurar</span></button>
+              </div>
+            </div>
+
+            <div class="studio-import-drawer panel" id="studio-import-drawer" hidden>
+              <textarea id="studio-import-text" rows="2" placeholder="Cole aqui o JSON exportado de um preset OROS..."></textarea>
+              <button type="button" class="btn-primary" id="studio-import-apply">Aplicar Preset</button>
+            </div>
+
+            <div class="studio-tabs" role="tablist" aria-label="Categorias de personalização">
+              <button class="studio-tab active" data-studio-tab="themes"><i class="ph ph-palette"></i><span>Pacotes de Tema</span><b id="studio-theme-count">20</b></button>
+              <button class="studio-tab" data-studio-tab="surface"><i class="ph ph-sliders"></i><span>Cores, Vidro & HUD</span></button>
+              <button class="studio-tab" data-studio-tab="typography"><i class="ph ph-text-aa"></i><span>Fontes, Movimento & Som</span></button>
+              <button class="studio-tab" data-studio-tab="backgrounds"><i class="ph ph-planet"></i><span>Fundos Animados</span><b id="studio-bg-count">16</b></button>
+              <button class="studio-tab" data-studio-tab="boots"><i class="ph ph-lightning"></i><span>Boot, Alertas & Voz</span><b id="studio-boot-count">14</b></button>
+            </div>
+
+            <!-- PANE 1: 20 THEME PACKS WITH CATEGORY FILTERS -->
+            <div class="studio-pane active" id="studio-pane-themes">
+              <div class="studio-category-bar" id="studio-theme-categories">
+                <button class="cat-pill active" data-theme-cat="all">Todos (20)</button>
+                <button class="cat-pill" data-theme-cat="futuristic">Futurista & HUD</button>
+                <button class="cat-pill" data-theme-cat="modern">Moderno & Catppuccin</button>
+                <button class="cat-pill" data-theme-cat="minimal">Minimalista & Claro</button>
+                <button class="cat-pill" data-theme-cat="monochrome">Monocromático & Brutal</button>
+              </div>
+              <div id="studio-theme-grid" class="studio-theme-grid"></div>
+            </div>
+
+            <!-- PANE 2: COLORS, GLASSMORPHISM, GEOMETRY & HUD EFFECTS -->
+            <div class="studio-pane" id="studio-pane-surface">
+              <div class="studio-two-col">
+                <article class="panel spotlight-card oros-ticks studio-box">
+                  <div class="panel-head"><div><span class="panel-kicker">PALETA DE ACENTOS</span><h2>Cores & Geometria</h2></div><button type="button" class="btn-ghost" id="reset-theme-accent">Usar do tema</button></div>
+                  <div class="studio-box-body">
+                    <div class="color-control-group">
+                      <div class="color-control-head"><span>Cor Primária</span><div class="color-picker-wrap"><input id="accent-color" type="color" value="#00f0ff"><code id="accent-color-hex">#00f0ff</code></div></div>
+                      <div class="swatch-row" id="accent-swatches-primary"></div>
+                    </div>
+                    <div class="color-control-group">
+                      <div class="color-control-head"><span>Cor Secundária</span><div class="color-picker-wrap"><input id="accent-color-2" type="color" value="#3b82f6"><code id="accent-color-2-hex">#3b82f6</code></div></div>
+                      <div class="swatch-row" id="accent-swatches-secondary"></div>
+                    </div>
+                    <div class="color-control-group">
+                      <div class="color-control-head"><span>Geometria das Bordas</span></div>
+                      <div class="geometry-grid" id="geometry-grid"></div>
+                    </div>
+                  </div>
+                </article>
+
+                <article class="panel spotlight-card oros-ticks studio-box">
+                  <div class="panel-head"><div><span class="panel-kicker">MATERIAIS & TELEMETRIA</span><h2>Vidro & Efeitos HUD</h2></div></div>
+                  <div class="studio-box-body">
+                    <label class="studio-range-row">
+                      <span>Desfoque Glassmorphism (Blur) <strong id="glass-blur-val">18px</strong></span>
+                      <input id="glass-blur" type="range" min="0" max="32" value="18">
+                    </label>
+                    <label class="studio-range-row">
+                      <span>Opacidade dos Painéis <strong id="glass-opacity-val">68%</strong></span>
+                      <input id="glass-opacity" type="range" min="35" max="95" value="68">
+                    </label>
+                    <label class="studio-range-row">
+                      <span>Intensidade do Glow & Auras <strong id="glow-intensity-val">85%</strong></span>
+                      <input id="glow-intensity" type="range" min="0" max="140" value="85">
+                    </label>
+
+                    <div class="hud-toggles-grid">
+                      <button type="button" class="hud-toggle-card active" data-hud-toggle="cornerTicks"><span>Cantoneiras Técnicas HUD</span><i class="toggle-switch"></i></button>
+                      <button type="button" class="hud-toggle-card active" data-hud-toggle="spotlightCards"><span>Luz Spotlight no Mouse</span><i class="toggle-switch"></i></button>
+                      <button type="button" class="hud-toggle-card" data-hud-toggle="scanlines"><span>Linhas Scanline Retro-HUD</span><i class="toggle-switch"></i></button>
+                      <button type="button" class="hud-toggle-card active" data-hud-toggle="syncCoreToTheme"><span>Sincronizar Núcleo ao Tema</span><i class="toggle-switch"></i></button>
+                    </div>
+                  </div>
+                </article>
+              </div>
+            </div>
+
+            <!-- PANE 3: TYPOGRAPHY, MOTION PHYSICS & PROCEDURAL SOUND -->
+            <div class="studio-pane" id="studio-pane-typography">
+              <div class="studio-two-col">
+                <article class="panel spotlight-card oros-ticks studio-box">
+                  <div class="panel-head"><div><span class="panel-kicker">BIBLIOTECA TIPOGRÁFICA</span><h2>Pares de Fontes</h2></div></div>
+                  <div class="studio-box-body">
+                    <div id="font-pairing-list" class="choice-stack"></div>
+                    <label class="studio-range-row" style="margin-top:12px;">
+                      <span>Escala Geral da Interface <strong id="ui-scale-val">100%</strong></span>
+                      <input id="ui-scale" type="range" min="90" max="112" step="2" value="100">
+                    </label>
+                  </div>
+                </article>
+
+                <article class="panel spotlight-card oros-ticks studio-box">
+                  <div class="panel-head"><div><span class="panel-kicker">FÍSICA & FEEDBACK TÁTIL</span><h2>Animações & Micro-Sons</h2></div></div>
+                  <div class="studio-box-body">
+                    <div id="motion-preset-list" class="choice-stack"></div>
+                    <button type="button" class="hud-toggle-card" data-hud-toggle="soundEnabled" style="margin-top:12px;">
+                      <span>Efeitos Sonoros Táteis Web Audio (Cliques, Ping & Alertas)</span>
+                      <i class="toggle-switch"></i>
+                    </button>
+                  </div>
+                </article>
+              </div>
+            </div>
+
+            <!-- PANE 4: 16 INTERACTIVE BACKGROUNDS -->
+            <div class="studio-pane" id="studio-pane-backgrounds">
+              <div class="studio-toolbar-panel panel spotlight-card">
+                <div class="studio-sliders">
                   <label>
-                    <span>Tipografia</span>
-                    <select id="font-family">
-                      <option value="dm">DM Sans + Instrument Serif</option>
-                      <option value="inter">Inter</option>
-                      <option value="mono">JetBrains Mono</option>
-                      <option value="system">Sistema</option>
-                    </select>
+                    <span>Intensidade visual <strong id="bg-intensity-val">72%</strong></span>
+                    <input id="effect-intensity" type="range" min="15" max="100" value="72">
                   </label>
                   <label>
-                    <span>Intensidade dos efeitos</span>
-                    <input id="effect-intensity" type="range" min="20" max="100" value="72">
+                    <span>Velocidade da animação <strong id="bg-speed-val">1.0x</strong></span>
+                    <input id="bg-speed" type="range" min="20" max="240" value="100">
                   </label>
                   <label>
-                    <span>Cor de destaque</span>
-                    <input id="accent-color" type="color" value="#a6f4c5">
-                  </label>
-                  <label>
-                    <span>Fundo personalizado</span>
+                    <span>Papel de parede (imagem)</span>
                     <input id="background-image" type="file" accept="image/png,image/jpeg,image/webp">
                   </label>
-                  <button class="glass-button" id="clear-background"><i class="ph ph-broom"></i> Remover fundo</button>
+                  <button class="btn-ghost" id="clear-background"><i class="ph ph-broom"></i> Remover imagem</button>
                 </div>
-              </article>
-              <article class="panel">
-                <div class="panel-head"><div><span class="panel-kicker">INTEGRAÇÕES</span><h2>Conexões</h2></div></div>
+              </div>
+              <div id="studio-bg-grid" class="studio-card-grid"></div>
+            </div>
+
+            <!-- PANE 5: BOOT SEQUENCES, NOTIFICATIONS, VOICE STUDIO & CONNECTIONS -->
+            <div class="studio-pane" id="studio-pane-boots">
+              <div class="studio-toolbar-panel panel spotlight-card">
+                <div class="studio-boot-bar">
+                  <div>
+                    <strong>Sequência de inicialização do OROS</strong>
+                    <small>Escolha qual animação toca ao abrir a interface e clique em Testar para visualizar ao vivo.</small>
+                  </div>
+                  <label class="toggle-inline">
+                    <input type="checkbox" id="boot-on-load" checked>
+                    <span>Executar ao abrir o OROS</span>
+                  </label>
+                </div>
+              </div>
+              <div id="studio-boot-grid" class="studio-card-grid"></div>
+
+              <div class="studio-two-col" style="margin-top:16px;">
+                <article class="panel spotlight-card oros-ticks studio-box">
+                  <div class="panel-head">
+                    <div><span class="panel-kicker">ALERTAS & TOASTS</span><h2>Estilo de Notificações</h2></div>
+                    <button type="button" class="btn-secondary" id="test-notification-btn"><i class="ph ph-bell-ringing"></i><span>Testar Alerta</span></button>
+                  </div>
+                  <div class="studio-box-body">
+                    <div id="notification-style-list" class="choice-stack"></div>
+                    <div class="color-control-group" style="margin-top:10px;">
+                      <div class="color-control-head"><span>Posição dos Alertas</span></div>
+                      <div class="geometry-grid" style="grid-template-columns:repeat(3,1fr);">
+                        <button type="button" class="geo-btn active" data-notif-pos="top-right">Topo Dir.</button>
+                        <button type="button" class="geo-btn" data-notif-pos="top-center">Topo Centro</button>
+                        <button type="button" class="geo-btn" data-notif-pos="bottom-right">Base Dir.</button>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+
+                <article class="panel spotlight-card oros-ticks studio-box">
+                  <div class="panel-head">
+                    <div><span class="panel-kicker">VOZ & SÍNTESE NEURAL</span><h2>Voz do OROS</h2></div>
+                    <button type="button" class="btn-secondary" id="voice-test-btn"><i class="ph ph-play"></i><span>Testar voz</span></button>
+                  </div>
+                  <div class="personal-controls">
+                    <label style="grid-column: 1 / -1;">
+                      <span>Motor & Voz ativa (Online HD, Local Offline Piper ou ElevenLabs)</span>
+                      <select id="voice-select">
+                        <optgroup label="Naturais HD (Edge Multilíngue)">
+                          <option value="en-AU-WilliamMultilingualNeural" selected>William HD (Masculina · Tom Britânico / JARVIS · Padrão)</option>
+                          <option value="pt-BR-AntonioNeural">Antônio HD (Masculina · PT-BR Nativa &amp; Natural)</option>
+                          <option value="pt-BR-ThalitaMultilingualNeural">Thalita HD (Feminina · PT-BR Multilíngue)</option>
+                          <option value="en-US-AndrewMultilingualNeural">Andrew HD (Masculina · Natural &amp; Confiante)</option>
+                          <option value="en-US-BrianMultilingualNeural">Brian HD (Masculina · Calma &amp; Conversacional)</option>
+                          <option value="fr-FR-RemyMultilingualNeural">Remy HD (Masculina · Suave &amp; Culto)</option>
+                          <option value="en-US-AvaMultilingualNeural">Ava HD (Feminina · Expressiva &amp; Natural)</option>
+                          <option value="en-US-EmmaMultilingualNeural">Emma HD (Feminina · Clara &amp; Amigável)</option>
+                          <option value="pt-BR-FranciscaNeural">Francisca (Feminina · PT-BR Clássica)</option>
+                        </optgroup>
+                        <optgroup label="100% Locais Offline (Piper ONNX baixadas)">
+                          <option value="piper:pt_BR-cadu-medium">Cadu (Local Offline · Masculina PT-BR)</option>
+                          <option value="piper:pt_BR-faber-medium">Faber (Local Offline · Masculina PT-BR)</option>
+                          <option value="piper:pt_BR-jeff-medium">Jeff (Local Offline · Masculina Grave PT-BR)</option>
+                        </optgroup>
+                        <optgroup label="ElevenLabs Studio (API)">
+                          <option value="elevenlabs:JBFqnCBsd6RMkjVDRZzb">ElevenLabs · George (Britânico JARVIS)</option>
+                          <option value="elevenlabs:pNInz6obpgDQGcFmaJgB">ElevenLabs · Adam (Profunda & Natural)</option>
+                          <option value="elevenlabs:EXAVITQu4vr4xnSDxMaL">ElevenLabs · Sarah (Natural & Suave)</option>
+                        </optgroup>
+                      </select>
+                    </label>
+                    <label>
+                      <span>Conversa contínua por voz</span>
+                      <select id="voice-continuous">
+                        <option value="true">Ativada (mãos livres)</option>
+                        <option value="false">Um turno por clique</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span>Reconhecimento de voz (Whisper STT)</span>
+                      <select id="stt-model-select">
+                        <option value="small">Whisper Small (Preciso · ~2s · Melhor com soletragem &amp; termos técnicos · Recomendado)</option>
+                        <option value="base">Whisper Base (Ultra-rápido · ~0.8s · Menos preciso com termos técnicos)</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span>ElevenLabs API Key (salva fora do Git)</span>
+                      <input id="elevenlabs-key" type="password" placeholder="sk_... (cole e clique Salvar)" autocomplete="off">
+                    </label>
+                    <label>
+                      <span>ElevenLabs Voice ID (opcional)</span>
+                      <input id="elevenlabs-voice-id" type="text" placeholder="ex: JBFqnCBsd6RMkjVDRZzb">
+                    </label>
+                    <button type="button" class="btn-secondary" id="save-elevenlabs-btn" style="height:68px;justify-content:center;"><i class="ph ph-key"></i><span>Salvar & usar ElevenLabs</span></button>
+                  </div>
+                </article>
+              </div>
+
+              <article class="panel spotlight-card" style="margin-top:16px;">
+                <div class="panel-head"><div><span class="panel-kicker">INTEGRAÇÕES</span><h2>Conexões locais</h2></div></div>
                 <div class="integration-list">
-                  <button><span class="integration-icon obsidian"><i class="ph ph-diamond"></i></span><span><strong>Obsidian</strong><small>Vault local</small></span><b>Conectado</b></button>
-                  <button><span class="integration-icon google"><i class="ph ph-google-logo"></i></span><span><strong>Google</strong><small>Gmail, Agenda e Drive</small></span><b>Configurar</b></button>
-                  <button><span class="integration-icon github"><i class="ph ph-github-logo"></i></span><span><strong>GitHub</strong><small>Repositórios e PRs</small></span><b>Conectado</b></button>
+                  <button id="int-obsidian"><span class="integration-icon obsidian"><i class="ph ph-diamond"></i></span><span><strong>Obsidian</strong><small>Vault local</small></span><b>Conectado</b></button>
+                  <button id="int-google"><span class="integration-icon google"><i class="ph ph-google-logo"></i></span><span><strong>Google</strong><small>Gmail, Agenda e Drive</small></span><b id="int-google-badge">Verificar</b></button>
+                  <button id="int-agy"><span class="integration-icon github"><i class="ph ph-terminal-window"></i></span><span><strong>Antigravity CLI</strong><small>Agente de código (agy)</small></span><b id="int-agy-badge">Verificando</b></button>
                 </div>
               </article>
             </div>
@@ -340,10 +840,18 @@
     </main>
   </div>
 
-  <div id="toast-region" class="toast-region"></div>
-  <div id="core-focus-layer" class="core-focus-layer" aria-hidden="true">
-    <iframe id="core-focus-frame" src="/oros-core.svg" title="OROS em modo núcleo"></iframe>
-    <button id="core-focus-close" class="core-focus-close" title="Fechar modo núcleo"><i class="ph ph-x"></i></button>
+  <!-- COMMAND PALETTE (Ctrl+K) -->
+  <div id="cmd-palette" class="cmd-palette-backdrop" hidden>
+    <div class="cmd-palette-modal panel oros-ticks" role="dialog" aria-label="Paleta de comandos OROS">
+      <div class="cmd-palette-input-row">
+        <i class="ph ph-magnifying-glass"></i>
+        <input id="cmd-palette-input" autocomplete="off" placeholder="Digite um comando, tema, fundo ou navegue... (ESC fecha)">
+        <kbd>ESC</kbd>
+      </div>
+      <div id="cmd-palette-list" class="cmd-palette-list"></div>
+    </div>
   </div>
+
+  <div id="toast-region" class="toast-region pos-top-right"></div>
 </body>
 </html>
