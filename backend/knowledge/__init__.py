@@ -1,4 +1,4 @@
-"""Knowledge Mode, context economy, selective retrieval, and verifiable vault operations."""
+"""Knowledge Mode, context economy, selective retrieval, session checkpoints, and verifiable vault operations."""
 
 from .context_manager import (
     CitedFact,
@@ -19,14 +19,34 @@ from .retrieval import (
     extract_snippet,
     tokenize,
 )
+from .session_files import (
+    REQUIRED_SESSION_FILES,
+    CheckpointIntegrityError,
+    IntegrityReport,
+    RecoveredResearchState,
+    ResearchDecision,
+    ResearchFinding,
+    ResearchHypothesis,
+    ResearchSessionFiles,
+    ResearchSource,
+)
 from .vault_manager import VaultManager, VaultOperationResult
 
 __all__ = [
+    "CheckpointIntegrityError",
     "CitedFact",
     "ContextBundle",
+    "IntegrityReport",
     "KnowledgeContextManager",
     "KnowledgeRetriever",
+    "REQUIRED_SESSION_FILES",
+    "RecoveredResearchState",
+    "ResearchDecision",
+    "ResearchFinding",
+    "ResearchHypothesis",
     "ResearchMode",
+    "ResearchSessionFiles",
+    "ResearchSource",
     "ResearchStepResult",
     "ResearchSynthesis",
     "RetrievedChunk",

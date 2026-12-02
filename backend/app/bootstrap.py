@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -55,6 +56,7 @@ from backend.infrastructure.persistence.repositories import (
 from backend.observability import EvidenceAuditor, ExecutionTracer, MetricsCollector
 from backend.observability.logging.structured_logger import StructuredLogger
 from backend.security.execution_gateway import ActionOutcome, ExecutionGateway, RegisteredAction
+from backend.tools.web import register_web_tools
 from backend.runtime.background import (
     BackgroundExecutionRuntime,
     CancellationManager,
@@ -109,6 +111,125 @@ def _build_system_diagnostics_handler(
     return _system_diagnostics
 
 
+def _sleep_cancellable(exec_ctx: TaskExecutionContext, seconds: float) -> None:
+    if seconds <= 0:
+        return
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        exec_ctx.wait_if_paused()
+        exec_ctx.check_cancelled()
+        time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
+
+
+def _build_knowledge_research_handler(
+    research_mode: ResearchMode,
+    vault_manager: VaultManager,
+) -> Callable[[TaskExecutionContext], dict[str, Any]]:
+    def _knowledge_research(exec_ctx: TaskExecutionContext) -> dict[str, Any]:
+        args = dict(exec_ctx.task.metadata.get("handler_args") or {})
+        raw_queries = [str(q).strip() for q in (args.get("queries") or ()) if str(q).strip()]
+        if not raw_queries:
+            raise ValueError("knowledge_research requires at least one query")
+
+        session_id = args.get("session_id")
+        if not session_id or research_mode.get_session(str(session_id)) is None:
+            session = research_mode.start_session(
+                str(args.get("topic") or raw_queries[0]),
+                session_id=str(session_id) if session_id else None,
+                objective=args.get("objective"),
+            )
+            session_id = session["id"]
+        else:
+            session_id = str(session_id)
+
+        recovered = research_mode.resume_session(session_id)
+        already_done = set(recovered.researched_queries)
+        use_web = bool(args.get("use_web", True))
+        max_web_results = int(args.get("max_web_results", 3))
+        step_delay_seconds = float(args.get("step_delay_seconds", 0.0))
+
+        total = len(raw_queries)
+        executed_now: list[str] = []
+        source_refs: list[str] = []
+
+        for idx, query in enumerate(raw_queries, start=1):
+            exec_ctx.wait_if_paused()
+            exec_ctx.check_cancelled()
+            if query in already_done:
+                continue
+
+            _sleep_cancellable(exec_ctx, step_delay_seconds)
+            exec_ctx.wait_if_paused()
+            exec_ctx.check_cancelled()
+
+            step = research_mode.research(
+                session_id,
+                query,
+                use_web=use_web,
+                max_web_results=max_web_results,
+                task_id=exec_ctx.task.id,
+                persist_checkpoint=True,
+            )
+            executed_now.append(query)
+            source_refs.extend(step.cited_sources)
+            chk_seq = (
+                int(step.checkpoint_created["sequence"])
+                if step.checkpoint_created
+                else 0
+            )
+            exec_ctx.report_progress(
+                f"Pesquisa concluída ({idx}/{total}): {query}",
+                percent=round((idx / total) * 85.0, 1),
+                checkpoint={
+                    "session_id": session_id,
+                    "completed_queries": idx,
+                    "total_queries": total,
+                    "last_query": query,
+                    "checkpoint_sequence": chk_seq,
+                },
+            )
+
+        exec_ctx.wait_if_paused()
+        exec_ctx.check_cancelled()
+        synthesis = research_mode.synthesize(session_id)
+        vault_edit_id: str | None = None
+        save_path = args.get("save_to_vault_path")
+        if save_path:
+            saved_note = research_mode.save_synthesis_to_vault(
+                synthesis, str(save_path), overwrite=True
+            )
+            vault_edit_id = saved_note.edit_id
+        if args.get("update_vault_index"):
+            vault_manager.update_index()
+
+        integrity = research_mode.verify_session_integrity(session_id)
+        final_state = research_mode.resume_session(session_id)
+        outcome_payload = {
+            "session_id": session_id,
+            "executed_queries": executed_now,
+            "total_researched_queries": len(final_state.researched_queries),
+            "source_refs": list(dict.fromkeys([*source_refs, *synthesis.sources_used])),
+            "integrity_valid": integrity.valid,
+            "manifest_sha256": integrity.manifest_sha256,
+            "vault_edit_id": vault_edit_id,
+        }
+        exec_ctx.add_evidence(
+            Evidence(
+                task_id=exec_ctx.task.id,
+                evidence_type=EvidenceType.SYSTEM_OBSERVATION,
+                source="knowledge_research",
+                observed_result=json.dumps(outcome_payload, ensure_ascii=False),
+                metadata={
+                    "session_id": session_id,
+                    "manifest_sha256": integrity.manifest_sha256,
+                },
+            )
+        )
+        return outcome_payload
+
+    return _knowledge_research
+
+
 def create_application(
     *,
     db_path: Path | None = None,
@@ -119,10 +240,19 @@ def create_application(
     resource_probe: Callable[[], ResourceSnapshot] = default_linux_probe,
     recover_on_start: bool | None = None,
     direct_responder: DirectResponder | None = None,
+    research_sessions_dir: Path | str | None = None,
+    web_search_fn: Callable[[str, int], list[dict[str, Any]]] | None = None,
+    web_extract_fn: Callable[[str, int], dict[str, Any]] | None = None,
 ) -> OrosApplication:
     """Assemble and optionally start an isolated OrosApplication instance."""
     resolved_db = Path(db_path) if db_path is not None else DEFAULT_DB_PATH
     resolved_logs = Path(log_dir) if log_dir is not None else DEFAULT_LOG_DIR
+    if research_sessions_dir is not None:
+        resolved_research_dir = Path(research_sessions_dir)
+    elif resolved_db.parent.name == "database":
+        resolved_research_dir = resolved_db.parent.parent / "research_session"
+    else:
+        resolved_research_dir = resolved_db.parent / "research_session"
 
     db = SQLiteDatabase(resolved_db)
     migration_runner = MigrationRunner(db, ALL_MIGRATIONS)
@@ -173,6 +303,13 @@ def create_application(
         specialist="diagnostics",
         handler=lambda _: {"now": datetime.now(ZoneInfo(config_manager.get().system.timezone)).isoformat()},
     ))
+    register_web_tools(
+        tool_registry,
+        config_manager=config_manager,
+        search_fn=web_search_fn,
+        extract_fn=web_extract_fn,
+        allow_in_strict_offline=False,
+    )
     cognitive_engine = CognitiveEngine(
         inference_runtime,
         ContextEngine(prompt_registry.current, personality_guidance=personality_engine.guidance),
@@ -250,6 +387,10 @@ def create_application(
         vault_manager,
         cognitive_engine=cognitive_engine,
         config_manager=config_manager,
+        tool_registry=tool_registry,
+        execution_gateway=execution_gateway,
+        evidences=repos.evidences,
+        research_sessions_dir=resolved_research_dir,
     )
 
     orchestrator = CoreOrchestrator(context)
@@ -289,6 +430,11 @@ def create_application(
         "system_diagnostics",
         _build_system_diagnostics_handler(resource_manager),
     )
+    background_runtime.register_handler(
+        "knowledge_research",
+        _build_knowledge_research_handler(research_mode, vault_manager),
+    )
+    research_mode.attach_background_runtime(background_runtime)
 
     conversational_runtime = ConversationalRuntime(
         context,
@@ -348,6 +494,7 @@ def create_application(
         knowledge_retriever=knowledge_retriever,
         knowledge_context_manager=knowledge_context_manager,
         research_mode=research_mode,
+        tool_registry=tool_registry,
         tracer=tracer,
         metrics=metrics,
         evidence_auditor=evidence_auditor,

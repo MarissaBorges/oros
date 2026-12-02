@@ -6,7 +6,7 @@ import hashlib
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from typing import Any, Sequence
+from typing import Any, Iterable, Sequence
 
 from backend.config.config_manager import ConfigManager
 from backend.contracts.common import make_id
@@ -42,6 +42,29 @@ def _render_frontmatter(metadata: dict[str, str], body: str) -> str:
     lines.append("---")
     trimmed_body = body.lstrip("\r\n")
     return "\n".join(lines) + ("\n\n" + trimmed_body if trimmed_body else "\n")
+
+
+def _parse_date_utc(raw: Any) -> datetime | None:
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    normalized = text[:-1] + "+00:00" if text.endswith("Z") else text
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        for fmt in ("%Y-%m-%d", "%Y/%m/%d"):
+            try:
+                parsed = datetime.strptime(text, fmt)
+                break
+            except ValueError:
+                continue
+        else:
+            return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 @dataclass(frozen=True)
@@ -402,4 +425,188 @@ class VaultManager:
             source_refs=record["source_refs"],
             justification=reason,
             expected_hash=record["previous_hash"],
+        )
+
+    def detect_outdated_notes(
+        self,
+        *,
+        max_age_days: int = 30,
+        directory: str = "",
+        reference_time: datetime | None = None,
+        stale_statuses: Iterable[str] = ("outdated", "stale", "deprecated", "review_needed"),
+        exclude_paths: Iterable[str] = (),
+    ) -> list[dict[str, Any]]:
+        """Detect vault notes with stale status, expired review dates, or age past ``max_age_days``."""
+        if max_age_days < 0:
+            raise ValueError("max_age_days must be non-negative")
+        now = (
+            reference_time.astimezone(timezone.utc)
+            if reference_time is not None and reference_time.tzinfo is not None
+            else (
+                reference_time.replace(tzinfo=timezone.utc)
+                if reference_time is not None
+                else datetime.now(timezone.utc)
+            )
+        )
+        stale_set = {str(s).strip().casefold() for s in stale_statuses if str(s).strip()}
+        excluded = {str(p).strip().replace("\\", "/") for p in exclude_paths if str(p).strip()}
+        vault = self._vault()
+        notes = self.list_notes(directory)
+        outdated: list[dict[str, Any]] = []
+
+        for note in notes:
+            rel = note["path"]
+            if rel in excluded:
+                continue
+            try:
+                loaded = self.read_note(rel)
+            except (VaultError, OSError, UnicodeDecodeError):
+                continue
+            meta = loaded.get("metadata") or {}
+            status_val = str(meta.get("status") or "").strip()
+            review_raw = meta.get("review_by") or meta.get("expires_at") or meta.get("valid_until")
+            updated_raw = (
+                meta.get("updated") or meta.get("updated_at") or meta.get("last_reviewed")
+            )
+
+            disk_path = vault.root / rel
+            mtime_dt = datetime.fromtimestamp(disk_path.stat().st_mtime, tz=timezone.utc)
+            updated_dt = _parse_date_utc(updated_raw)
+            effective_dt = updated_dt if updated_dt is not None else mtime_dt
+            review_dt = _parse_date_utc(review_raw)
+            age_days = max(0.0, (now - effective_dt).total_seconds() / 86400.0)
+
+            reasons: list[str] = []
+            if status_val and status_val.casefold() in stale_set:
+                reasons.append("stale_status")
+            if review_dt is not None and review_dt < now:
+                reasons.append("review_overdue")
+            if age_days > float(max_age_days):
+                reasons.append("age_exceeded")
+
+            if reasons:
+                outdated.append(
+                    {
+                        "path": rel,
+                        "name": note["name"],
+                        "reasons": reasons,
+                        "age_days": round(age_days, 2),
+                        "last_updated": effective_dt.isoformat(),
+                        "status": status_val or None,
+                        "review_by": str(review_raw).strip() if review_raw else None,
+                        "sha256": loaded["sha256"],
+                    }
+                )
+
+        outdated.sort(key=lambda item: item["path"])
+        return outdated
+
+    def update_index(
+        self,
+        index_path: str = "00 Indice.md",
+        *,
+        directory: str = "",
+        title: str = "Índice do Vault",
+        group_by_folder: bool = True,
+        include_outdated_summary: bool = True,
+        max_age_days: int = 30,
+        reference_time: datetime | None = None,
+        source_refs: Sequence[str] = (),
+        justification: str = "Atualizar índice do vault",
+    ) -> VaultOperationResult:
+        """Create or update a Markdown vault index with verified backup, hash, and Evidence."""
+        clean = _reject_hidden_segments(index_path)
+        vault = self._vault()
+        resolved = vault._resolve(clean)
+        previous_content: str | None = None
+        previous_hash: str | None = None
+        if resolved.exists():
+            previous_content = resolved.read_text(encoding="utf-8")
+            previous_hash = _sha256(previous_content)
+
+        notes = [n for n in self.list_notes(directory) if n["path"] != clean]
+        outdated = (
+            self.detect_outdated_notes(
+                max_age_days=max_age_days,
+                directory=directory,
+                reference_time=reference_time,
+                exclude_paths=(clean,),
+            )
+            if include_outdated_summary
+            else []
+        )
+
+        now = (
+            reference_time.astimezone(timezone.utc)
+            if reference_time is not None and reference_time.tzinfo is not None
+            else (
+                reference_time.replace(tzinfo=timezone.utc)
+                if reference_time is not None
+                else datetime.now(timezone.utc)
+            )
+        )
+        body_lines = [
+            f"# {title.strip() or 'Índice do Vault'}",
+            "",
+            f"Notas indexadas: {len(notes)}",
+            "",
+        ]
+        if not notes:
+            body_lines.append("_Nenhuma nota encontrada no diretório._")
+            body_lines.append("")
+        elif group_by_folder:
+            grouped: dict[str, list[dict[str, Any]]] = {}
+            for note in notes:
+                parent = PurePosixPath(note["path"]).parent
+                folder = "Raiz" if str(parent) == "." else str(parent)
+                grouped.setdefault(folder, []).append(note)
+            for folder in sorted(grouped, key=lambda key: ("" if key == "Raiz" else key)):
+                body_lines.extend([f"## {folder}", ""])
+                for item in grouped[folder]:
+                    rel_no_ext = str(PurePosixPath(item["path"]).with_suffix(""))
+                    wikilink = (
+                        f"[[{item['name']}]]"
+                        if folder == "Raiz"
+                        else f"[[{rel_no_ext}|{item['name']}]]"
+                    )
+                    body_lines.append(f"- {wikilink} (`{item['path']}`)")
+                body_lines.append("")
+        else:
+            body_lines.extend(["## Notas", ""])
+            for item in notes:
+                rel_no_ext = str(PurePosixPath(item["path"]).with_suffix(""))
+                body_lines.append(f"- [[{rel_no_ext}|{item['name']}]] (`{item['path']}`)")
+            body_lines.append("")
+
+        if include_outdated_summary:
+            body_lines.extend(["## Notas Desatualizadas", ""])
+            if outdated:
+                for entry in outdated:
+                    reasons_text = ", ".join(entry["reasons"])
+                    body_lines.append(
+                        f"- `{entry['path']}` — motivos: {reasons_text} (idade: {entry['age_days']}d)"
+                    )
+            else:
+                body_lines.append("_Nenhuma nota desatualizada detectada._")
+            body_lines.append("")
+
+        rendered = _render_frontmatter(
+            {
+                "type": "index",
+                "updated": now.strftime("%Y-%m-%d"),
+                "total_notes": str(len(notes)),
+                "outdated_count": str(len(outdated)),
+            },
+            "\n".join(body_lines),
+        )
+        refs = list(source_refs) if source_refs else [n["path"] for n in notes[:50]]
+        return self._commit_verified_write(
+            vault,
+            clean,
+            rendered,
+            operation="update_index",
+            previous_content=previous_content,
+            previous_hash=previous_hash,
+            source_refs=refs,
+            justification=justification,
         )

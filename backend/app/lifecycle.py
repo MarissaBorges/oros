@@ -9,6 +9,7 @@ from typing import Any
 from backend.contracts.events import Event, StandardEventType
 from backend.cognition.engine import CognitiveEngine
 from backend.cognition.prompt_registry import PromptRegistry
+from backend.cognition.tool_use import ToolRegistry
 from backend.evolution import (
     ChangePlanner,
     PatchGenerator,
@@ -84,6 +85,7 @@ class OrosApplication:
         knowledge_retriever: KnowledgeRetriever | None = None,
         knowledge_context_manager: KnowledgeContextManager | None = None,
         research_mode: ResearchMode | None = None,
+        tool_registry: ToolRegistry | None = None,
         tracer: ExecutionTracer | None = None,
         metrics: MetricsCollector | None = None,
         evidence_auditor: EvidenceAuditor | None = None,
@@ -117,6 +119,7 @@ class OrosApplication:
         self.knowledge_retriever = knowledge_retriever
         self.knowledge_context_manager = knowledge_context_manager
         self.research_mode = research_mode
+        self.tool_registry = tool_registry
         self.tracer = tracer
         self.metrics = metrics
         self.evidence_auditor = evidence_auditor
