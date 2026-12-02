@@ -8,6 +8,8 @@ from typing import Any
 
 from backend.contracts.events import Event, StandardEventType
 from backend.cognition.engine import CognitiveEngine
+from backend.focus import FocusGuardian, ObjectiveManager
+from backend.personality import PersonalityEngine
 from backend.autonomy.proactivity.evidence_tracker import EvidenceTracker
 from backend.autonomy.proactivity.initiative_engine import InitiativeEngine
 from backend.core.application_context import ApplicationContext
@@ -46,6 +48,9 @@ class OrosApplication:
         evidence_tracker: EvidenceTracker | None = None,
         initiative_engine: InitiativeEngine | None = None,
         execution_gateway: ExecutionGateway | None = None,
+        personality_engine: PersonalityEngine | None = None,
+        objective_manager: ObjectiveManager | None = None,
+        focus_guardian: FocusGuardian | None = None,
         recover_on_start: bool | None = None,
     ) -> None:
         self.context = context
@@ -61,6 +66,9 @@ class OrosApplication:
         self.evidence_tracker = evidence_tracker
         self.initiative_engine = initiative_engine
         self.execution_gateway = execution_gateway
+        self.personality_engine = personality_engine
+        self.objective_manager = objective_manager
+        self.focus_guardian = focus_guardian
         self._recover_on_start = recover_on_start
         self.state = LifecycleState.CREATED
         self._lock = threading.Lock()

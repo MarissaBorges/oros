@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Callable, Iterable
 
 from backend.contracts.models import ModelMessage, ModelProfile, ModelRequest
 from backend.security.input_validation import EXTERNAL_DATA_RULE, isolate_external
@@ -21,12 +21,14 @@ class ContextItem:
 
 
 class ContextEngine:
-    def __init__(self, prompt_loader, *, max_context_chars: int = 8000, max_history_turns: int = 6) -> None:
+    def __init__(self, prompt_loader, *, max_context_chars: int = 8000, max_history_turns: int = 6,
+                 personality_guidance: Callable[[str], str] | None = None) -> None:
         if max_context_chars < 256 or max_history_turns < 0:
             raise ValueError("Invalid context budget")
         self._load = prompt_loader
         self._budget = max_context_chars
         self._history_limit = max_history_turns
+        self._personality_guidance = personality_guidance
 
     @staticmethod
     def _relevance(query: str, item: ContextItem) -> float:
@@ -43,6 +45,8 @@ class ContextEngine:
             raise ValueError("Current message is required")
         trusted = [self._load(f"core/{name}") for name in ("identity", "principles", "honesty", "safety")]
         trusted.append(self._load(f"modes/{profile.value}"))
+        if self._personality_guidance is not None:
+            trusted.append(self._personality_guidance(message))
         trusted.append(EXTERNAL_DATA_RULE)
         selected: list[str] = []
         remaining = self._budget

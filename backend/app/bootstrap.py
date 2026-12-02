@@ -16,6 +16,8 @@ from backend.autonomy.proactivity import DiscoveryAnalyzer, EvidenceTracker, Ini
 from backend.cognition.engine import CognitiveEngine
 from backend.cognition.prompt_registry import PromptRegistry
 from backend.cognition.tool_use import ToolDefinition, ToolRegistry
+from backend.focus import FocusGuardian, ObjectiveManager
+from backend.personality import PersonalityEngine
 from backend.contracts.evidence import Evidence, EvidenceType
 from backend.contracts.policies import PermissionLevel
 from backend.core.application_context import ApplicationContext
@@ -110,6 +112,7 @@ def create_application(
         legacy_json_path=legacy_json_path,
     )
     config_manager.load()
+    personality_engine = PersonalityEngine(config_manager)
 
     event_bus = EventBus(
         event_repository=repos.events,
@@ -132,7 +135,9 @@ def create_application(
         handler=lambda _: {"now": datetime.now(ZoneInfo(config_manager.get().system.timezone)).isoformat()},
     ))
     cognitive_engine = CognitiveEngine(
-        inference_runtime, ContextEngine(prompt_registry.current), tool_registry,
+        inference_runtime,
+        ContextEngine(prompt_registry.current, personality_guidance=personality_engine.guidance),
+        tool_registry,
     )
     planning_engine = BasicPlanningEngine()
 
@@ -155,6 +160,8 @@ def create_application(
     )
 
     evidence_tracker = EvidenceTracker(repos.evidences, repos.execution_logs)
+    objective_manager = ObjectiveManager(repos.focus)
+    focus_guardian = FocusGuardian(objective_manager)
     initiative_engine = InitiativeEngine(DiscoveryAnalyzer())
     initiative_engine.observe_completed_tasks(event_bus, repos.tasks, repos.evidences)
     execution_gateway = ExecutionGateway(
@@ -221,6 +228,9 @@ def create_application(
         evidence_tracker=evidence_tracker,
         initiative_engine=initiative_engine,
         execution_gateway=execution_gateway,
+        personality_engine=personality_engine,
+        objective_manager=objective_manager,
+        focus_guardian=focus_guardian,
         recover_on_start=recover_on_start,
     )
     if auto_start:
