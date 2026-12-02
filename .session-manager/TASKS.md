@@ -4,21 +4,9 @@
 
 ## Active
 
-_Nenhuma tarefa ativa no momento; Etapa 1 (`OROS-F11`..`OROS-F19`) concluída localmente._
+_Nenhuma tarefa ativa no momento; `OROS-F21` concluída localmente. Próxima tarefa do backlog: `OROS-F22`._
 
 ## Backlog
-
-### OROS-F21 — [Etapa 2.1 · Ambiente & Runtime] Preparação do Ambiente, llama.cpp e Contrato ModelProvider
-
-- Status: backlog
-- Created: 2026-12-02T14:20:00-03:00
-- Updated: 2026-12-02
-- Objective: Verificar drivers CUDA/RAM/VRAM no hardware real (`i5-11320H`, 15 GiB RAM, `GTX 1650` 4 GB VRAM), provisionar o runtime `llama.cpp`, estender `ModelProvider` (`health_check`, `unload`, métricas de custo) e implementar `LlamaCppModelProvider` + stub `OpenAIModelProvider` com controle de orçamento de US$ 10/mês.
-- Acceptance criteria:
-  - [ ] 2.1.1 Verificar drivers/CUDA, medir RAM/VRAM disponíveis e provisionar runtime `llama.cpp` com diretório de modelos e serviço local
-  - [ ] 2.1.2 Estender contrato `ModelProvider` (`health_check`, `unload`, registro de tokens/custo) em `backend/contracts/models.py` e `backend/infrastructure/models/provider.py`
-  - [ ] 2.1.3 Implementar `LlamaCppModelProvider` e stub `OpenAIModelProvider` + controle de orçamento US$ 10/mês validando inferência local e substituição de provedor (`E2-01`, `E2-17`)
-- Next action: Aguardar confirmação do usuário sobre provisionamento do `llama.cpp` (ADR-0001 mantido) para iniciar `OROS-F21`.
 
 ### OROS-F22 — [Etapa 2.2 · Modelo Principal] Benchmark Real, Calibração e Perfis do Model Router
 
@@ -112,6 +100,26 @@ _Nenhuma tarefa ativa no momento; Etapa 1 (`OROS-F11`..`OROS-F19`) concluída lo
 - Next action: Depende da conclusão de `OROS-F21`..`OROS-F28`.
 
 ## Completed
+
+### OROS-F21 — [Etapa 2.1 · Ambiente & Runtime] Preparação do Ambiente, llama.cpp e Contrato ModelProvider
+
+- Status: completed
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-02
+- Objective: Verificar drivers CUDA/RAM/VRAM no hardware real (`i5-11320H`, 15 GiB RAM, `GTX 1650` 4 GB VRAM), provisionar o runtime `llama.cpp`, estender `ModelProvider` (`health_check`, `unload`, métricas de custo) e implementar `LlamaCppModelProvider` + stub `OpenAIModelProvider` com controle de orçamento de US$ 10/mês.
+- Acceptance criteria:
+  - [x] 2.1.1 Verificar drivers/CUDA, medir RAM/VRAM disponíveis e provisionar runtime `llama.cpp` com diretório de modelos e serviço local
+  - [x] 2.1.2 Estender contrato `ModelProvider` (`health_check`, `unload`, registro de tokens/custo) em `backend/contracts/models.py` e `backend/infrastructure/models/provider.py`
+  - [x] 2.1.3 Implementar `LlamaCppModelProvider` e stub `OpenAIModelProvider` + controle de orçamento US$ 10/mês validando inferência local e substituição de provedor (`E2-01`, `E2-17`)
+- Progress:
+  - Contrato `ModelProvider` evoluído in-place (`backend/contracts/models.py`, `backend/infrastructure/models/{provider,local_provider,llama_cpp_provider,openai_provider,inference_runtime}.py`) com `generate_structured`, `generate_with_tools`, `health_check`, `unload`, `tokens_per_second`, `ProviderHealth`, `CloudBudgetStatus` e fábrica `create_model_provider` ligada em `bootstrap.py`/`lifecycle.py`.
+  - `llama.cpp` (`1.1.0-dev`, commit `18264f8`) compilado localmente em `/home/borges/.local/src/llama.cpp` com `-DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=75` (CUDA `13.5.37`, GTX 1650 `3731 MiB` total / `3617 MiB` livres), binários ligados em `/home/borges/.local/bin/{llama-server,llama-cli}`, diretório `data/models` e launcher `scripts/start-llama-server.sh` criados.
+  - Benchmark controlado PT-BR executando os mesmos blobs GGUF (`qwen2.5:3b` e `qwen3:4b-instruct`, `Q4_K_M`, `n_ctx=4096`) em Ollama e `llama.cpp` (incluindo offload parcial `-ngl 24` e decomposição real de KV cache) registrado em `.session-manager/notes/fase-2-1-benchmark.md`.
+- Evidence:
+  - Suíte offline: `.venv/bin/pytest -q --ignore=vendor --deselect=tests/test_api.py::test_vault_notes_endpoint` (113 passed, incluindo `tests/unit/test_model_providers_e21.py` para `E2-01` e `E2-17`).
+  - Compatibilidade ao vivo Ollama: `qwen2.5:3b` `6/6` (`955.66 ms` média, `64.47 tok/s`, pico `2198 MiB`, `unload=True`); `qwen3:4b-instruct` `6/6` (`1510.03 ms` média, `35.93 tok/s`, pico `2662 MiB`, `unload=True`).
+  - Benchmark ao vivo `llama.cpp` CUDA `sm_75`: `qwen2.5:3b` (`-ngl 99`) `6/6` (`991.88 ms` média, `57.30 tok/s`, pico `2198 MiB`); `qwen3:4b-instruct` (`-ngl 99`) `6/6` (`1132.99 ms` média, `44.73 tok/s`, pico `3164 MiB`, KV `576 MiB`); `qwen3:4b-instruct` (`-ngl 24`) `6/6` (`1801.95 ms` média, `26.03 tok/s`, pico `2220 MiB`).
+- Next action: Aguardar direcionamento do usuário para iniciar `OROS-F22` (Etapa 2.2 · Benchmark comparativo ampliado de modelos candidatos e calibração de perfis).
 
 ### OROS-F19 — [Fase 1.9 · Validação Integrada] Suíte End-to-End, Tracing/Metrics, Matriz Final e Aceite
 

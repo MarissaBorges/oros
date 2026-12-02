@@ -3,28 +3,27 @@
 - Updated: 2026-12-02 (America/Sao_Paulo)
 - Project: oros
 - Branch: main
-- Working tree: `main` synced with `origin/main` at `852b7f0`; two unrelated staged renames under `frontend/assets/` preserved untouched in the index.
+- Working tree: `OROS-F21` completed locally on top of Etapa 1 (`852b7f0`), planning commit (`a7b6efe`), and provider implementation commit (`e5ec847`); two unrelated staged renames under `frontend/assets/` preserved untouched in the index; no remote push.
 
 ## Current task
-- Active: none (Etapa 1 `OROS-F11`..`OROS-F19` completed).
-- Planned backlog: Etapa 2 (`OROS-F21`..`OROS-F29`) registered in `.session-manager/TASKS.md`, awaiting user confirmation before starting `OROS-F21`.
+- Active: none (`OROS-F21` completed).
+- Next backlog item: `OROS-F22` (Etapa 2.2 · Modelo Principal, Benchmark Real e Perfis do Model Router).
 
 ## Progress and evidence
-- Saved authoritative Etapa 2 specification v2.0 in `etapa_2_oros.md`.
-- Created Etapa 2 WBS, hardware/gap analysis, 17-ID matrix (`E2-01`..`E2-17`), 12-metric tracker (§13.1), and 8 open benchmark decisions (§17) in `.session-manager/notes/etapa-2-wbs.md`.
-- Populated `OROS-F21`..`OROS-F29` (`Status: backlog`) in `.session-manager/TASKS.md`.
-- Verified local hardware baseline on 2026-12-02: Intel Core i5-11320H (4C/8T), 15 GiB RAM (~11 GiB available), NVIDIA GeForce GTX 1650 (4096 MiB VRAM, driver `620.73.04`, CUDA `13.5`); `/usr/bin/ollama` and `/usr/bin/agy` (`1.5.17`) installed; `llama-server`/`llama-cli` not installed; `backend/voice.py` already runs `faster-whisper` with `small` default, Silero VAD, and PT-BR prompt/hotwords.
+- Evolved `ModelProvider` (`generate_structured`, `generate_with_tools`, `health_check`, `unload`) and contracts (`ProviderHealth`, `CloudBudgetStatus`, `tokens_per_second`, `actual_cost_usd`); implemented `LlamaCppModelProvider`, `OpenAIModelProvider` (disabled in Etapa 2 + US$ 10/month cap), `create_model_provider` factory, and `tests/unit/test_model_providers_e21.py`.
+- Compiled `llama.cpp` (`1.1.0-dev`, commit `18264f8`) locally with CUDA `sm_75` (`CUDA 13.5.37`, GCC `16.2.1`) for `NVIDIA GeForce GTX 1650` (`3731 MiB` total / `3617 MiB` free), linked in `/home/borges/.local/bin/{llama-server,llama-cli}`, added `scripts/start-llama-server.sh` and `data/models/`.
+- Ran controlled Ollama vs `llama.cpp` PT-BR benchmark (`tests/benchmarks/compare_runtimes_e21.py`) on identical `Q4_K_M` GGUF blobs (`n_ctx=4096`): all runs passed `6/6`; recorded full results and KV-cache VRAM breakdown in `.session-manager/notes/fase-2-1-benchmark.md`.
 
 ## Decisions and limitations
-- Architecture continues under ADR-0001 (in-place modular evolution inside `backend/`), mapping `etapa_2_oros.md` §11 modules onto `backend/`.
-- No application code modified, no packages installed, and no `git commit`/`git push` executed during planning registration.
+- Continuing ADR-0001 (in-place modular evolution inside `backend/`).
+- GTX 1650 under Wayland exposes ~`3617 MiB` free VRAM (`59 MiB` idle); `qwen3:4b-instruct` with `-ngl 99` + `n_ctx=4096` consumes `3164 MiB` (`576 MiB` KV cache), leaving insufficient headroom for GPU Whisper, whereas `-ngl 24` drops peak VRAM to `2220 MiB` (`26.03 tok/s`) and `qwen2.5:3b` (`-ngl 99`) uses `2198 MiB` (`57.30 tok/s`).
+- Commits are strictly local (`NO git push`).
 
 ## Next actions
-1. Confirm keeping ADR-0001 (`backend/` in-place structure) and how to provision `llama.cpp` with CUDA (`sm_75` for GTX 1650).
-2. Decide whether to commit the Etapa 2 specification/planning files, and approve starting `OROS-F21` (Etapa 2.1).
+1. Review `.session-manager/notes/fase-2-1-benchmark.md` and approve starting `OROS-F22` (Etapa 2.2 model selection & router calibration).
 
 ## Read first next session
-- `.session-manager/TASKS.md`
+- `.session-manager/notes/fase-2-1-benchmark.md`
 - `.session-manager/notes/etapa-2-wbs.md`
-- `etapa_2_oros.md`
+- `.session-manager/TASKS.md`
 - `PROJECT_CONTEXT.md`

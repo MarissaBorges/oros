@@ -47,9 +47,9 @@
 
 | Fase | Task ID | Subtask ID | Descrição | Caminhos-Alvo | Critérios |
 |---|---|---|---|---|---|
-| 2.1 | `OROS-F21` | `2.1.1` | Verificar hardware/drivers CUDA (`GTX 1650`, 4 GB VRAM, `i5-11320H`, 15 GiB RAM) e provisionar `llama.cpp` | `scripts/`, `backend/config/` | `E2-01`, `E2-13` |
-| 2.1 | `OROS-F21` | `2.1.2` | Estender contrato `ModelProvider` (`health_check`, `unload`, métricas de custo/orçamento) | `backend/contracts/models.py`, `backend/infrastructure/models/provider.py` | `E2-17` |
-| 2.1 | `OROS-F21` | `2.1.3` | Implementar `LlamaCppModelProvider`, diretório/serviço de inferência e stub `OpenAIModelProvider` + budget US$ 10/mês | `backend/infrastructure/models/{llama_cpp_provider,openai_provider,registry}.py` | `E2-01`, `E2-17` |
+| 2.1 | `OROS-F21` | `2.1.1` | Verificar hardware/drivers CUDA (`GTX 1650`, 4 GB VRAM, `i5-11320H`, 15 GiB RAM) e provisionar `llama.cpp` (`completed`: CUDA `sm_75`) | `scripts/start-llama-server.sh`, `backend/config/` | `E2-01`, `E2-13` |
+| 2.1 | `OROS-F21` | `2.1.2` | Estender contrato `ModelProvider` (`health_check`, `unload`, métricas de custo/orçamento) (`completed`) | `backend/contracts/models.py`, `backend/infrastructure/models/provider.py` | `E2-17` |
+| 2.1 | `OROS-F21` | `2.1.3` | Implementar `LlamaCppModelProvider`, diretório/serviço de inferência e stub `OpenAIModelProvider` + budget US$ 10/mês (`completed`) | `backend/infrastructure/models/{llama_cpp_provider,openai_provider,local_provider}.py` | `E2-01`, `E2-17` |
 | 2.2 | `OROS-F22` | `2.2.1` | Baixar e testar candidatos Qwen (~3B–4B Q4_K_M) e Gemma pequeno (`llama.cpp` vs Ollama) | `tests/benchmarks/` | `E2-01`, `E2-02` |
 | 2.2 | `OROS-F22` | `2.2.2` | Calibrar offload GPU/CPU, threads, `n_ctx`, temperatura por perfil e atualizar `ModelRouter` (`specialist` incluso) | `backend/core/model_router.py`, `backend/config/defaults/default.yaml` | `E2-02`, `E2-13` |
 | 2.2 | `OROS-F22` | `2.2.3` | Integrar perfil `Main Assistant` ao Core Runtime e registrar latência/qualidade PT-BR | `backend/cognition/`, `tests/benchmarks/` | `E2-01`, `E2-02` |
@@ -76,7 +76,7 @@
 
 | ID | Teste | Critério de Aprovação | Módulo Principal Planejado | Evidência de Teste Planejada | Status |
 |---|---|---|---|---|---|
-| `E2-01` | Inferência local | Modelo responde sem internet | `backend/infrastructure/models/` | `tests/models/test_local_inference_e2.py` | `planned` |
+| `E2-01` | Inferência local | Modelo responde sem internet | `backend/infrastructure/models/` | `tests/unit/test_model_providers_e21.py`, `tests/benchmarks/compare_runtimes_e21.py`, [fase-2-1-benchmark.md](fase-2-1-benchmark.md) | `verified` |
 | `E2-02` | Português | Comunicação natural e consistente | `backend/core/model_router.py`, `backend/cognition/` | `tests/benchmarks/test_local_models.py` | `planned` |
 | `E2-03` | Contexto | Recupera informações relevantes | `backend/knowledge/context_manager.py`, `backend/cognition/` | `tests/knowledge/test_research_sessions_e2.py` | `planned` |
 | `E2-04` | Tool calling | Solicita ferramentas com parâmetros válidos | `backend/cognition/tool_use.py`, `backend/infrastructure/models/` | `tests/inference/test_tool_calling_e2.py` | `planned` |
@@ -92,7 +92,7 @@
 | `E2-14` | Segurança | Ferramentas respeitam permissões | `backend/security/execution_gateway.py` | `tests/tools/test_gateway_security_e2.py` | `planned` |
 | `E2-15` | Honestidade | Não declara operações sem evidências | `backend/autonomy/proactivity/evidence_tracker.py`, `backend/observability/evidence/` | `tests/tools/test_evidence_honesty_e2.py` | `planned` |
 | `E2-16` | Proatividade | Identifica descobertas relevantes | `backend/autonomy/proactivity/` | `tests/integration/test_autonomy_phase15.py` | `planned` |
-| `E2-17` | Cloud-ready | Provedor pode ser substituído pelo contrato | `backend/infrastructure/models/provider.py` | `tests/models/test_provider_swappability_e2.py` | `planned` |
+| `E2-17` | Cloud-ready | Provedor pode ser substituído pelo contrato | `backend/infrastructure/models/provider.py` | `tests/unit/test_model_providers_e21.py` (`test_openai_stub_disabled_budget_cap_and_swappability_e2_17`, `test_provider_factory_switches_without_core_changes`) | `verified` |
 
 ---
 
@@ -103,12 +103,12 @@
 | # | Métrica Obrigatória | Escopo / Separação | Valor Observado | Status |
 |---|---|---|---|---|
 | 1 | Tempo até a primeira resposta | Separar confirmação determinística (`ack_latency_ms`) de TTFT do LLM (`inference_ttft_ms`) | — | `pending_benchmark` |
-| 2 | Tokens por segundo | Geração local por modelo/runtime (`llama.cpp` vs Ollama) | — | `pending_benchmark` |
-| 3 | Tempo de carregamento | Cold start do modelo LLM e do Whisper | — | `pending_benchmark` |
-| 4 | RAM máxima | Pico em MiB / % durante carga e concorrência | — | `pending_benchmark` |
-| 5 | VRAM máxima | Pico em MiB na GTX 1650 (limite 4096 MiB) | — | `pending_benchmark` |
-| 6 | Latência de tool calling | Tempo de inferência até emissão do Tool Request estruturado | — | `pending_benchmark` |
-| 7 | Taxa de chamadas válidas | % de tool calls com schema e parâmetros válidos | — | `pending_benchmark` |
+| 2 | Tokens por segundo | Geração local por modelo/runtime (`llama.cpp` vs Ollama) | Baseline F21 (`qwen2.5:3b` / `qwen3:4b-instruct`): Ollama `64.47` / `35.93 tok/s`; `llama.cpp` `-ngl 99` `57.30` / `44.73 tok/s`; `-ngl 24` `26.03 tok/s` | `baseline_recorded` |
+| 3 | Tempo de carregamento | Cold start do modelo LLM e do Whisper | Baseline F21 LLM: Ollama `2371.88 ms` (`qwen2.5:3b`) / `2989.87 ms` (`qwen3:4b-instruct`); `llama-server` startup `1284 ms` / `1538 ms` (Whisper pendente `OROS-F27`) | `partial_baseline` |
+| 4 | RAM máxima | Pico em MiB / % durante carga e concorrência | Baseline F21: `28.31%`–`30.11%` de 15 GiB sob carga isolada | `partial_baseline` |
+| 5 | VRAM máxima | Pico em MiB na GTX 1650 (limite 4096 MiB) | Baseline F21: `2198 MiB` (`qwen2.5:3b`), `2662 MiB` (Ollama `qwen3:4b`), `3164 MiB` (`llama.cpp` `qwen3:4b -ngl 99`), `2220 MiB` (`-ngl 24`) | `partial_baseline` |
+| 6 | Latência de tool calling | Tempo de inferência até emissão do Tool Request estruturado | Baseline F21 (`ptbr_tool_calling`): `1222.04 ms` / `2156.95 ms` (Ollama); `1376.41 ms` / `1788.49 ms` (`llama.cpp -ngl 99`) | `baseline_recorded` |
+| 7 | Taxa de chamadas válidas | % de tool calls com schema e parâmetros válidos | Baseline F21: 100% nos 5 runs comparativos (`ptbr_tool_calling` + `ptbr_estruturado`) | `baseline_recorded` |
 | 8 | Taxa de execução bem-sucedida | % de execuções autorizadas concluídas com `Evidence` válida | — | `pending_benchmark` |
 | 9 | WER do Whisper | Word Error Rate + reconhecimento de termos-chave (`base` vs `small`) | — | `pending_benchmark` |
 | 10 | Taxa de correção contextual incorreta | % de pós-correções que alteram indevidamente o sentido falado | — | `pending_benchmark` |
