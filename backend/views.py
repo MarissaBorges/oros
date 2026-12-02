@@ -1,35 +1,51 @@
 import json
 import mimetypes
 import os
-import json
+import queue
 import sqlite3
+import threading
 import time
-import subprocess
-import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from django.http import FileResponse, HttpResponse, JsonResponse
+from django.http import FileResponse, HttpResponse, JsonResponse, StreamingHttpResponse
 from django.views.decorators.csrf import csrf_exempt
 
+from .browser import find_chrome_debug_sessions, navigate_existing_browser
+from .coder import agy_status, get_agy_job, list_agy_jobs, run_antigravity_task, submit_agy_job
+from .context import active_window as context_active_window, snapshot as context_snapshot
+from .desktop import active_windows, capture_screen, find_window, focus_window, open_url
+from .guardian import Guardian
 from .loaders.gitloader import download_repo
 from .loaders.scraper import scraper_docs
-
-from .rag import ask_huggingface, ask_ollama, build_prompt, search_sources
-from .desktop import active_windows, capture_screen, find_window, focus_window, open_url
-from .shell import run_command
-from .vault import Vault, VaultError
-from .browser import find_chrome_debug_sessions, navigate_existing_browser
-from .guardian import Guardian
-from .context import snapshot as context_snapshot
+from .openjarvis_bridge import runtime_info
+from .orchestrator import run_orchestrator, scan_projects, warmup_llm_async
+from .rag import get_ollama_models, invalidate_source_cache, search_sources, select_best_chat_model
+from .research import create_report, extract as research_extract, search as research_search
 from .sentinel import snapshot as sentinel_snapshot
+from .shell import run_command
+from .user_prefs import load_user_preferences, render_boot_prefs_payload, save_user_preferences
+from .vault import Vault, VaultError
+from .voice import (
+    is_ui_voice_active,
+    load_voice_config,
+    save_voice_config,
+    set_ui_voice_active,
+    stream_speech_chunks,
+    synthesize_speech_detailed,
+    synthesize_speech_with_mime,
+    transcribe_audio,
+    voice_status,
+    warmup_stt_async,
+    warmup_tts_async,
+)
+from .wake_daemon import read_wake_status, start_wake_daemon_process, stop_wake_daemon_process
 from .warroom import start_war_room
-from .research import search as research_search, extract as research_extract, create_report
 
 
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend"
-executor = ThreadPoolExecutor(max_workers=2)
+executor = ThreadPoolExecutor(max_workers=3)
 CONFIG_PATH = ROOT / "config" / "oros.json"
 CHAT_DB = ROOT / "data" / "chat-history.sqlite3"
 
@@ -44,7 +60,8 @@ def _vault():
 
 def _chat_db():
     CHAT_DB.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(CHAT_DB)
+    connection = sqlite3.connect(CHAT_DB, timeout=15)
+    connection.execute("PRAGMA journal_mode=WAL")
     connection.execute("""
         CREATE TABLE IF NOT EXISTS conversations (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -67,8 +84,69 @@ def _chat_db():
     return connection
 
 
+def _load_db_history(conversation_id: int | None, limit: int = 12) -> list[dict]:
+    if not conversation_id:
+        return []
+    connection = _chat_db()
+    try:
+        rows = connection.execute(
+            "SELECT role, content FROM messages WHERE conversation_id=? ORDER BY id DESC LIMIT ?",
+            (int(conversation_id), limit),
+        ).fetchall()
+        return [{"role": row[0], "content": row[1]} for row in reversed(rows)]
+    except sqlite3.Error:
+        return []
+    finally:
+        connection.close()
+
+
+def _persist_chat_turn(conversation_id: int | None, question: str, result: dict) -> int | None:
+    if not conversation_id:
+        return None
+    connection = _chat_db()
+    try:
+        now = time.time()
+        cid = int(conversation_id)
+        connection.execute(
+            "INSERT INTO messages(conversation_id,role,content,payload,created_at) VALUES(?,?,?,?,?)",
+            (cid, "user", question, None, now),
+        )
+        connection.execute(
+            "INSERT INTO messages(conversation_id,role,content,payload,created_at) VALUES(?,?,?,?,?)",
+            (cid, "assistant", result.get("answer", ""), json.dumps(result, ensure_ascii=False), now + 0.001),
+        )
+        connection.execute(
+            "UPDATE conversations SET updated_at=? WHERE id=?",
+            (now, cid),
+        )
+        connection.execute(
+            "UPDATE conversations SET title=? WHERE id=? AND title='Nova conversa'",
+            (question[:48].replace("\n", " "), cid),
+        )
+        connection.commit()
+        return cid
+    except sqlite3.Error:
+        return None
+    finally:
+        connection.close()
+
+
+def _json(request):
+    try:
+        return json.loads(request.body or "{}")
+    except json.JSONDecodeError:
+        return {}
+
+
 def frontend(request):
-    return FileResponse(open(FRONTEND / "index.html", "rb"), content_type="text/html; charset=utf-8")
+    html = (FRONTEND / "index.html").read_text(encoding="utf-8")
+    boot_prefs_json = json.dumps(render_boot_prefs_payload(), ensure_ascii=False).replace("</", "<\\/")
+    inject = f"<script>window.__OROS_USER_PREFS__ = {boot_prefs_json};</script>\n</head>"
+    if "</head>" in html:
+        html = html.replace("</head>", inject, 1)
+    response = HttpResponse(html, content_type="text/html; charset=utf-8")
+    response["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    return response
 
 
 def frontend_asset(request, asset):
@@ -76,39 +154,132 @@ def frontend_asset(request, asset):
     if FRONTEND not in path.parents or not path.is_file():
         return HttpResponse(status=404)
     content_type = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
-    return FileResponse(open(path, "rb"), content_type=content_type)
+    response = FileResponse(open(path, "rb"), content_type=content_type)
+    response["Cache-Control"] = "no-cache"
+    return response
 
 
 def status(request):
     sources = search_sources("documentation", limit=1000)
     collections = list((ROOT / "data" / "collections").glob("*/"))
     repos = list((ROOT / "data" / "repos").glob("*/"))
-    return JsonResponse({"ok": True, "source_count": len(sources), "collections": [p.name for p in collections], "repositories": [p.name for p in repos], "hf_configured": bool(os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_API_KEY"))})
+    ollama_ok, models = get_ollama_models()
+    return JsonResponse({
+        "ok": True,
+        "source_count": len(sources),
+        "collections": [p.name for p in collections],
+        "repositories": [p.name for p in repos],
+        "ollama_ok": ollama_ok,
+        "active_model": select_best_chat_model(models) if ollama_ok else None,
+        "hf_configured": bool(os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_API_KEY")),
+    })
+
+
+def dashboard_summary(request):
+    """Lightweight aggregated Home payload fetching only what Mission Control needs."""
+    if request.method != "GET":
+        return JsonResponse({"error": "Use GET."}, status=405)
+
+    force = request.GET.get("refresh") in {"1", "true", "yes"}
+    ollama_ok, models = get_ollama_models(force=force)
+    active_model = select_best_chat_model(models) if ollama_ok else None
+
+    vs = voice_status()
+    tts_full = vs.get("tts", {})
+    voice_light = {
+        "ok": vs.get("ok", True),
+        "stt": vs.get("stt", {}),
+        "tts": {
+            "available": tts_full.get("available", False),
+            "engines": tts_full.get("engines", {}),
+            "active_voice": tts_full.get("active_voice"),
+            "default_voice": tts_full.get("default_voice"),
+            "local_models_count": tts_full.get("local_models_count", 0),
+            "config": tts_full.get("config", {}),
+        },
+        "ffmpeg": vs.get("ffmpeg", False),
+    }
+
+    try:
+        notes = _vault().list_notes()
+        recent_notes = sorted(notes, key=lambda n: n.get("modified", 0), reverse=True)[:7]
+        vault_summary = {"available": True, "count": len(notes), "recent": recent_notes}
+    except (VaultError, OSError):
+        vault_summary = {"available": False, "count": 0, "recent": []}
+
+    projs = scan_projects(force=force)
+    projects_summary = {
+        "count": len(projs),
+        "git_count": sum(1 for p in projs if p.get("git")),
+        "recent": projs[:4],
+    }
+
+    wins = active_windows()
+    active_win = context_active_window()
+    pending_count = len(Guardian().pending())
+    sentinel = sentinel_snapshot(force=force, quick=not force)
+
+    conversations_count = 0
+    connection = _chat_db()
+    try:
+        row = connection.execute("SELECT COUNT(*) FROM conversations").fetchone()
+        if row:
+            conversations_count = int(row[0])
+    except sqlite3.Error:
+        conversations_count = 0
+    finally:
+        connection.close()
+
+    return JsonResponse({
+        "ok": True,
+        "ollama": {
+            "ok": ollama_ok,
+            "model": active_model,
+            "active_model": active_model,
+            "installed_count": len(models),
+        },
+        "voice": voice_light,
+        "wake_daemon": read_wake_status(),
+        "agy": agy_status(force=force),
+        "vault": vault_summary,
+        "projects": projects_summary,
+        "desktop": {
+            "window_count": len(wins),
+            "active_window": active_win,
+        },
+        "guardian": {"pending_count": pending_count},
+        "sentinel": sentinel,
+        "conversations_count": conversations_count,
+    })
 
 
 def capabilities_status(request):
     config = _config()
-    ollama_status = {"ok": False, "model": os.getenv("OROS_OLLAMA_MODEL", "qwen3:8b"), "server": "http://127.0.0.1:11434"}
-    try:
-        import requests
-        response = requests.get("http://127.0.0.1:11434/api/tags", timeout=2)
-        response.raise_for_status()
-        models = [item["name"] for item in response.json().get("models", [])]
-        ollama_status["ok"] = True
-        ollama_status["installed_models"] = models
-        ollama_status["active_model"] = os.getenv("OROS_OLLAMA_MODEL", "qwen3:8b") if os.getenv("OROS_OLLAMA_MODEL") else ("qwen3:8b" if "qwen3:8b" in models else "qwen2.5:3b")
-    except Exception:
-        pass
+    ollama_ok, models = get_ollama_models()
+    active_model = select_best_chat_model(models)
+    ollama_status = {
+        "ok": ollama_ok,
+        "model": active_model,
+        "active_model": active_model,
+        "installed_models": models,
+        "server": os.getenv("OROS_OLLAMA_URL", "http://127.0.0.1:11434"),
+    }
+    openjarvis_info = runtime_info()
     return JsonResponse({
         "ok": True,
         "runtime": "OpenJarvis",
+        "runtime_info": openjarvis_info,
         "runtime_source": str(ROOT / "vendor" / "OpenJarvis"),
         "vault": config["vault"],
         "browser_mode": config["browser_mode"],
+        "browser_preferred": config.get("browser_preferred", "zen-browser"),
         "autonomy": config["autonomy"],
         "desktop": "Hyprland",
         "active_windows": active_windows(),
         "ollama": ollama_status,
+        "agy": agy_status(),
+        "voice": voice_status(),
+        "wake_daemon": read_wake_status(),
     })
 
 
@@ -136,6 +307,22 @@ def desktop_windows(request):
     if request.method != "GET":
         return JsonResponse({"error": "Use GET."}, status=405)
     return JsonResponse({"ok": True, "windows": active_windows()})
+
+
+@csrf_exempt
+def desktop_focus(request):
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST."}, status=405)
+    payload = _json(request)
+    address = str(payload.get("address", "")).strip()
+    query = str(payload.get("match", "")).strip()
+    if not address and query:
+        win = find_window(query)
+        address = win["address"] if win else ""
+    if not address:
+        return JsonResponse({"ok": False, "error": "Window address or match query is required."}, status=400)
+    res = focus_window(address)
+    return JsonResponse(res, status=200 if res.get("ok") else 400)
 
 
 @csrf_exempt
@@ -175,10 +362,8 @@ def browser_navigate(request):
     if port:
         result = navigate_existing_browser(int(port), url)
     else:
-        import webbrowser
-        webbrowser.open(url)
-        result = {"ok": True, "url": url, "title": ""}
-    return JsonResponse(result, status=200 if result["ok"] else 400)
+        result = open_url(url)
+    return JsonResponse(result, status=200 if result.get("ok") else 400)
 
 
 @csrf_exempt
@@ -209,7 +394,8 @@ def context_active(request):
 
 
 def sentinel_status(request):
-    return JsonResponse(sentinel_snapshot())
+    force = request.GET.get("refresh") in {"1", "true", "yes"}
+    return JsonResponse(sentinel_snapshot(force=force))
 
 
 @csrf_exempt
@@ -285,8 +471,25 @@ def code_task(request):
     project = str(payload.get("project", "")).strip()
     command = str(payload.get("command", "")).strip()
     task = str(payload.get("task", "")).strip()
+    engine = str(payload.get("engine", "")).strip().lower()
     if not project:
         return JsonResponse({"error": "Project path is required."}, status=400)
+
+    if engine == "agy" or payload.get("use_agy"):
+        prompt = task or command
+        if not prompt:
+            return JsonResponse({"error": "Task prompt is required for Antigravity CLI."}, status=400)
+        if payload.get("background"):
+            res = submit_agy_job(prompt, project, mode=str(payload.get("mode", "accept-edits")))
+            return JsonResponse(res, status=202 if res.get("ok") else 400)
+        res = run_antigravity_task(
+            prompt,
+            project,
+            mode=str(payload.get("mode", "accept-edits")),
+            timeout=int(payload.get("timeout", 300)),
+        )
+        return JsonResponse(res, status=200 if res.get("ok") else 400)
+
     project_path = Path(project).expanduser().resolve()
     if not project_path.is_dir():
         return JsonResponse({"error": "Project directory does not exist."}, status=400)
@@ -308,6 +511,204 @@ def code_task(request):
     if not authorization["allowed"]:
         return JsonResponse({"ok": False, "requires_approval": True, "approval": authorization}, status=202)
     return JsonResponse({"ok": True, "project": str(project_path), "command": command, **run_command(command, str(project_path), int(payload.get("timeout", 300)))})
+
+
+@csrf_exempt
+def code_agy(request):
+    """Direct endpoint to execute coding tasks via Antigravity CLI (`agy`)."""
+    if request.method == "GET":
+        return JsonResponse({"ok": True, **agy_status()})
+    if request.method != "POST":
+        return JsonResponse({"error": "Use GET or POST."}, status=405)
+    payload = _json(request)
+    prompt = str(payload.get("prompt") or payload.get("task") or "").strip()
+    project = str(payload.get("project") or payload.get("project_path") or "/home/borges/dev/oros").strip()
+    mode = str(payload.get("mode", "accept-edits")).strip() or "accept-edits"
+    model = str(payload.get("model", "")).strip()
+    effort = str(payload.get("effort", "")).strip()
+    timeout = int(payload.get("timeout", 300))
+    if not prompt:
+        return JsonResponse({"ok": False, "error": "prompt is required."}, status=400)
+
+    if payload.get("background"):
+        res = submit_agy_job(prompt, project, mode=mode, model=model, effort=effort, timeout=timeout)
+        return JsonResponse(res, status=202 if res.get("ok") else 400)
+    res = run_antigravity_task(prompt, project, mode=mode, model=model, effort=effort, timeout=timeout)
+    return JsonResponse(res, status=200 if res.get("ok") else 400)
+
+
+def code_jobs(request):
+    return JsonResponse({"ok": True, "jobs": list_agy_jobs()})
+
+
+def code_job_detail(request, job_id):
+    job = get_agy_job(job_id)
+    if not job:
+        return JsonResponse({"ok": False, "error": "Job not found."}, status=404)
+    return JsonResponse({"ok": True, "job": job})
+
+
+def voice_status_view(request):
+    return JsonResponse(voice_status())
+
+
+@csrf_exempt
+def voice_config_view(request):
+    if request.method == "GET":
+        return JsonResponse({"ok": True, **load_voice_config()})
+    if request.method != "POST":
+        return JsonResponse({"error": "Use GET or POST."}, status=405)
+    payload = _json(request)
+    cfg = save_voice_config(
+        voice=payload.get("voice"),
+        rate=payload.get("rate"),
+        elevenlabs_api_key=payload.get("elevenlabs_api_key"),
+        elevenlabs_voice_id=payload.get("elevenlabs_voice_id"),
+        stt_model=payload.get("stt_model"),
+    )
+    return JsonResponse({"ok": True, **cfg})
+
+
+@csrf_exempt
+def user_preferences_view(request):
+    """Load or save full UI & voice customizations to data/user.json."""
+    if request.method == "GET":
+        resp = JsonResponse({"ok": True, "preferences": load_user_preferences()})
+        resp["Cache-Control"] = "no-store"
+        return resp
+    if request.method not in {"POST", "PUT"}:
+        return JsonResponse({"error": "Use GET, POST or PUT."}, status=405)
+    payload = _json(request)
+    if not payload and request.body:
+        try:
+            raw = json.loads(request.body.decode("utf-8"))
+            if isinstance(raw, dict):
+                payload = raw
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    replace = bool(payload.get("replace", False))
+    updates = payload.get("preferences") if isinstance(payload.get("preferences"), dict) else payload
+    saved = save_user_preferences(updates, replace=replace)
+    resp = JsonResponse({"ok": True, "preferences": saved})
+    resp["Cache-Control"] = "no-store"
+    return resp
+
+
+@csrf_exempt
+def voice_warmup(request):
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST."}, status=405)
+    started = warmup_stt_async()
+    llm_warming = warmup_llm_async()
+    return JsonResponse({"ok": True, "warming": started, "llm_warming": llm_warming, **voice_status()})
+
+
+@csrf_exempt
+def voice_ui_state(request):
+    """Track browser UI voice capture/playback so the background wake daemon avoids double-replies."""
+    if request.method == "GET":
+        return JsonResponse({"ok": True, "active": is_ui_voice_active()})
+    if request.method != "POST":
+        return JsonResponse({"error": "Use GET or POST."}, status=405)
+    payload = _json(request)
+    if not payload and request.body:
+        try:
+            raw = json.loads(request.body.decode("utf-8"))
+            if isinstance(raw, dict):
+                payload = raw
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            payload = {}
+    active = bool(payload.get("active", False))
+    try:
+        ttl = max(2.0, min(60.0, float(payload.get("ttl", 18.0))))
+    except (TypeError, ValueError):
+        ttl = 18.0
+    state = set_ui_voice_active(active, ttl_seconds=ttl, source=str(payload.get("source", "ui")))
+    return JsonResponse({"ok": True, **state})
+
+
+@csrf_exempt
+def voice_transcribe(request):
+    """Transcribe uploaded browser microphone audio via local Faster-Whisper."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST."}, status=405)
+    set_ui_voice_active(True, ttl_seconds=18.0, source="transcribe")
+    language = str(request.POST.get("language") or request.GET.get("language") or "pt").strip()
+    upload = request.FILES.get("audio")
+    if upload is not None:
+        audio_bytes = upload.read()
+        mime_type = upload.content_type or "audio/webm"
+    else:
+        audio_bytes = request.body or b""
+        mime_type = request.content_type or "audio/webm"
+    result = transcribe_audio(audio_bytes, mime_type=mime_type, language=language)
+    return JsonResponse(result, status=200 if result.get("ok") else 500)
+
+
+@csrf_exempt
+def voice_speak(request):
+    """Synthesize speech (Edge Multilingual HD IPv4, Piper Local WAV, or ElevenLabs MP3)."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST."}, status=405)
+    payload = _json(request)
+    text = str(payload.get("text", "")).strip()
+    voice = str(payload.get("voice", "")).strip()
+    rate = str(payload.get("rate", "")).strip()
+    if not text:
+        return JsonResponse({"error": "text is required."}, status=400)
+    set_ui_voice_active(True, ttl_seconds=16.0, source="speak")
+    audio, mime, error, meta = synthesize_speech_detailed(text, voice=voice, rate=rate)
+    if error or not audio:
+        return JsonResponse({"ok": False, "error": error or "TTS falhou."}, status=503)
+    response = HttpResponse(audio, content_type=mime)
+    response["Cache-Control"] = "no-store"
+    response["X-OROS-Voice-Requested"] = str(meta.get("requested_voice", ""))
+    response["X-OROS-Voice-Used"] = str(meta.get("used_voice", ""))
+    response["X-OROS-Voice-Engine"] = str(meta.get("engine", ""))
+    response["X-OROS-Voice-Fallback"] = "1" if meta.get("fallback") else "0"
+    return response
+
+
+@csrf_exempt
+def voice_speak_stream(request):
+    """Stream synthesized audio chunks immediately for ultra-low time-to-first-audio."""
+    if request.method == "GET":
+        text = str(request.GET.get("text", "")).strip()
+        voice = str(request.GET.get("voice", "")).strip()
+        rate = str(request.GET.get("rate", "")).strip()
+    elif request.method == "POST":
+        payload = _json(request)
+        text = str(payload.get("text", "")).strip()
+        voice = str(payload.get("voice", "")).strip()
+        rate = str(payload.get("rate", "")).strip()
+    else:
+        return JsonResponse({"error": "Use GET or POST."}, status=405)
+    if not text:
+        return JsonResponse({"error": "text is required."}, status=400)
+    set_ui_voice_active(True, ttl_seconds=16.0, source="speak-stream")
+    chunks, mime = stream_speech_chunks(text, voice=voice, rate=rate)
+    response = StreamingHttpResponse(chunks, content_type=mime)
+    response["Cache-Control"] = "no-store"
+    response["X-Accel-Buffering"] = "no"
+    return response
+
+
+def wake_status_view(request):
+    return JsonResponse({"ok": True, **read_wake_status()})
+
+
+@csrf_exempt
+def wake_toggle_view(request):
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST."}, status=405)
+    payload = _json(request)
+    action = str(payload.get("action", "toggle")).strip().lower()
+    current = read_wake_status()
+    if action == "start" or (action == "toggle" and not current.get("running")):
+        return JsonResponse(start_wake_daemon_process())
+    return JsonResponse(stop_wake_daemon_process())
 
 
 def google_status(request):
@@ -353,7 +754,8 @@ def vault_note(request):
         if request.method == "DELETE":
             if not relative_path:
                 return JsonResponse({"error": "path is required."}, status=400)
-            authorization = Guardian().authorize("delete vault note", relative_path, approved=bool(payload.get("approved", False)))
+            approved = bool(payload.get("approved", False)) or request.GET.get("approved") == "1"
+            authorization = Guardian().authorize("delete vault note", relative_path, approved=approved)
             if not authorization["allowed"]:
                 return JsonResponse({"ok": False, "requires_approval": True, "approval": authorization}, status=202)
             return JsonResponse({"ok": True, **vault.delete(relative_path)})
@@ -385,40 +787,8 @@ def terminal_run(request):
 
 @csrf_exempt
 def project_snapshot(request):
-    dev_root = Path("/home/borges/dev")
-    projects = []
-    for path in sorted(dev_root.iterdir(), key=lambda item: item.stat().st_mtime, reverse=True):
-        if not path.is_dir() or path.name.startswith("."):
-            continue
-        is_git = (path / ".git").exists()
-        language = ""
-        indicators = {
-            "Python": ("pyproject.toml", "requirements.txt", "manage.py"),
-            "JavaScript": ("package.json",),
-            "Django": ("manage.py",),
-            "Rust": ("Cargo.toml",),
-            "Go": ("go.mod",),
-        }
-        matches = [name for name, files in indicators.items() if any((path / file).exists() for file in files)]
-        language = matches[0] if matches else ""
-        try:
-            branch = subprocess.run(
-                ["git", "-C", str(path), "branch", "--show-current"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            ).stdout.strip() if is_git else ""
-        except (OSError, subprocess.TimeoutExpired):
-            branch = ""
-        projects.append({
-            "name": path.name,
-            "path": str(path),
-            "git": is_git,
-            "branch": branch,
-            "language": language,
-            "modified": path.stat().st_mtime,
-        })
-    return JsonResponse({"ok": True, "projects": projects[:60]})
+    force = request.GET.get("refresh") in {"1", "true", "yes"}
+    return JsonResponse({"ok": True, "projects": scan_projects(force=force)})
 
 
 @csrf_exempt
@@ -495,8 +865,15 @@ def conversation_detail(request, conversation_id):
                     for row in messages
                 ],
             })
+        if request.method == "DELETE":
+            connection.execute("DELETE FROM messages WHERE conversation_id=?", (conversation_id,))
+            cursor = connection.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))
+            connection.commit()
+            if cursor.rowcount == 0:
+                return JsonResponse({"error": "Conversation not found."}, status=404)
+            return JsonResponse({"ok": True, "deleted": conversation_id})
         if request.method != "POST":
-            return JsonResponse({"error": "Use GET or POST."}, status=405)
+            return JsonResponse({"error": "Use GET, POST or DELETE."}, status=405)
         payload = _json(request)
         role = str(payload.get("role", "")).strip()
         content = str(payload.get("content", "")).strip()
@@ -504,8 +881,7 @@ def conversation_detail(request, conversation_id):
             return JsonResponse({"error": "Valid role and content are required."}, status=400)
         now = time.time()
         connection.execute(
-            "INSERT INTO messages(conversation_id,role,content,payload,created_at) "
-            "VALUES(?,?,?,?,?)",
+            "INSERT INTO messages(conversation_id,role,content,payload,created_at) VALUES(?,?,?,?,?)",
             (
                 conversation_id,
                 role,
@@ -530,13 +906,6 @@ def conversation_detail(request, conversation_id):
         connection.close()
 
 
-def _json(request):
-    try:
-        return json.loads(request.body or "{}")
-    except json.JSONDecodeError:
-        return {}
-
-
 @csrf_exempt
 def chat(request):
     if request.method != "POST":
@@ -545,53 +914,65 @@ def chat(request):
     question = str(payload.get("message", "")).strip()
     if not question:
         return JsonResponse({"error": "A mensagem é obrigatória."}, status=400)
-    sources = search_sources(question)
-    prompt = build_prompt(question, payload.get("history", []), sources)
-    answer, error, model = ask_ollama(prompt)
-    if not answer:
-        answer, error = ask_huggingface(prompt)
-        model = os.getenv("HF_MODEL", "meta-llama/Llama-3.2-3B-Instruct")
-    steps = [
-        {"label": "Entendi a pergunta", "detail": f"Identifiquei o objetivo técnico e {len(question.split())} palavras-chave."},
-        {"label": "Busquei na base local", "detail": f"Comparei os documentos indexados e encontrei {len(sources)} fonte(s) relevante(s)."},
-        {"label": "Selecionei evidências", "detail": "Priorizei os trechos com maior sobreposição semântica com a pergunta."},
-        {"label": "Preparei a resposta", "detail": "A resposta foi sintetizada pelo modelo usando apenas o contexto recuperado."},
-    ]
-    if error:
-        answer = "Ainda não consigo consultar o modelo de IA. " + error
-        steps[-1]["detail"] = "A recuperação funcionou, mas a chamada ao modelo não foi concluída."
-    citations = [{"title": item["title"], "path": item["path"], "url": item.get("url") or None, "score": item["score"]} for item in sources]
-    result = {"answer": answer, "steps": steps, "sources": citations, "model": model, "error": error}
     conversation_id = payload.get("conversation_id")
-    if conversation_id:
-        connection = _chat_db()
-        try:
-            now = time.time()
-            connection.execute(
-                "INSERT INTO messages(conversation_id,role,content,payload,created_at) "
-                "VALUES(?,?,?,?,?)",
-                (conversation_id, "user", question, None, now),
-            )
-            connection.execute(
-                "INSERT INTO messages(conversation_id,role,content,payload,created_at) "
-                "VALUES(?,?,?,?,?)",
-                (conversation_id, "assistant", answer, json.dumps(result, ensure_ascii=False), now + 0.001),
-            )
-            connection.execute(
-                "UPDATE conversations SET updated_at=? WHERE id=?",
-                (now, conversation_id),
-            )
-            connection.execute(
-                "UPDATE conversations SET title=? WHERE id=? AND title='Nova conversa'",
-                (question[:48].replace("\n", " "), conversation_id),
-            )
-            connection.commit()
-            result["conversation_id"] = int(conversation_id)
-        except sqlite3.Error:
-            pass
-        finally:
-            connection.close()
+    history = payload.get("history") or _load_db_history(conversation_id)
+    voice_mode = bool(payload.get("voice_mode", False))
+    model = str(payload.get("model", "")).strip()
+
+    result = run_orchestrator(question, history=history, voice_mode=voice_mode, model=model)
+    saved_id = _persist_chat_turn(conversation_id, question, result)
+    if saved_id is not None:
+        result["conversation_id"] = saved_id
     return JsonResponse(result)
+
+
+@csrf_exempt
+def chat_stream(request):
+    """Server-Sent Events endpoint streaming live orchestrator steps and final answer."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST."}, status=405)
+    payload = _json(request)
+    question = str(payload.get("message", "")).strip()
+    if not question:
+        return JsonResponse({"error": "A mensagem é obrigatória."}, status=400)
+    conversation_id = payload.get("conversation_id")
+    history = payload.get("history") or _load_db_history(conversation_id)
+    voice_mode = bool(payload.get("voice_mode", False))
+    model = str(payload.get("model", "")).strip()
+
+    events: queue.Queue[dict | None] = queue.Queue()
+
+    def _worker() -> None:
+        try:
+            result = run_orchestrator(
+                question,
+                history=history,
+                voice_mode=voice_mode,
+                model=model,
+                on_event=lambda ev: events.put(ev) if ev.get("type") != "done" else None,
+            )
+            saved_id = _persist_chat_turn(conversation_id, question, result)
+            if saved_id is not None:
+                result["conversation_id"] = saved_id
+            events.put({"type": "done", **result})
+        except Exception as exc:
+            events.put({"type": "error", "error": str(exc)})
+        finally:
+            events.put(None)
+
+    threading.Thread(target=_worker, name="oros-chat-stream", daemon=True).start()
+
+    def _generator():
+        while True:
+            item = events.get()
+            if item is None:
+                break
+            yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
+
+    response = StreamingHttpResponse(_generator(), content_type="text/event-stream")
+    response["Cache-Control"] = "no-cache"
+    response["X-Accel-Buffering"] = "no"
+    return response
 
 
 @csrf_exempt
@@ -603,7 +984,21 @@ def ingest_docs(request):
     if not url:
         return JsonResponse({"error": "Informe a URL da documentação."}, status=400)
     collection = str(payload.get("collection", "docs")).strip() or "docs"
-    future = executor.submit(scraper_docs, nome_colecao=collection, url=url, versao=payload.get("version") or None, acessar_links_internos=bool(payload.get("follow_links", True)), batch_size=int(payload.get("batch_size", 10)), profundidade=int(payload.get("depth", 10)))
+
+    def _job():
+        try:
+            scraper_docs(
+                nome_colecao=collection,
+                url=url,
+                versao=payload.get("version") or None,
+                acessar_links_internos=bool(payload.get("follow_links", True)),
+                batch_size=int(payload.get("batch_size", 10)),
+                profundidade=int(payload.get("depth", 10)),
+            )
+        finally:
+            invalidate_source_cache()
+
+    executor.submit(_job)
     return JsonResponse({"queued": True, "collection": collection, "message": "Coleta iniciada. O conteúdo ficará disponível para o chat ao terminar."}, status=202)
 
 
@@ -615,5 +1010,153 @@ def ingest_repo(request):
     url = str(payload.get("url", "")).strip()
     if not url.startswith(("https://github.com/", "http://github.com/")):
         return JsonResponse({"error": "Informe uma URL pública do GitHub."}, status=400)
-    executor.submit(download_repo, url)
+
+    def _job():
+        try:
+            download_repo(url)
+        finally:
+            invalidate_source_cache()
+
+    executor.submit(_job)
     return JsonResponse({"queued": True, "message": "Repositório adicionado à fila de indexação."}, status=202)
+
+
+def foundation_health(request):
+    """Health check endpoint for the Etapa 1 modular Foundation runtime."""
+    from .app.bootstrap import get_application
+
+    app = get_application()
+    return JsonResponse({"ok": True, **app.health_check()})
+
+
+@csrf_exempt
+def runtime_message(request):
+    """Immediate non-blocking Conversational Runtime message endpoint."""
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use POST."}, status=405)
+    from dataclasses import asdict
+    from .app.bootstrap import get_application
+
+    payload = _json(request)
+    message = str(payload.get("message", "")).strip()
+    if not message:
+        return JsonResponse({"ok": False, "error": "message is required"}, status=400)
+    session_id = payload.get("session_id")
+    metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else None
+    app = get_application()
+    result = app.conversational_runtime.handle_message(
+        message,
+        session_id=str(session_id) if session_id else None,
+        metadata=metadata,
+    )
+    return JsonResponse({"ok": True, **asdict(result)})
+
+
+def runtime_tasks(request):
+    """List background tasks optionally filtered by state."""
+    if request.method != "GET":
+        return JsonResponse({"ok": False, "error": "Use GET."}, status=405)
+    from .app.bootstrap import get_application
+    from .contracts import TaskState
+
+    state_param = str(request.GET.get("state", "")).strip()
+    state_filter = None
+    if state_param:
+        try:
+            state_filter = TaskState(state_param)
+        except ValueError:
+            return JsonResponse({"ok": False, "error": f"Invalid state: {state_param}"}, status=400)
+
+    app = get_application()
+    tasks = app.background_runtime.list_tasks(state=state_filter)
+    return JsonResponse({"ok": True, "tasks": [t.model_dump(mode="json") for t in tasks]})
+
+
+def runtime_task_detail(request, task_id):
+    """Inspect a single background task with history, evidences, logs, and progress."""
+    if request.method != "GET":
+        return JsonResponse({"ok": False, "error": "Use GET."}, status=405)
+    from .app.bootstrap import get_application
+
+    app = get_application()
+    details = app.background_runtime.get_task_details(task_id)
+    if details is None:
+        return JsonResponse({"ok": False, "error": "Task not found"}, status=404)
+    return JsonResponse(
+        {
+            "ok": True,
+            "task": details["task"].model_dump(mode="json"),
+            "state_history": details["state_history"],
+            "evidences": [ev.model_dump(mode="json") for ev in details["evidences"]],
+            "execution_logs": details["execution_logs"],
+            "progress": details["progress"],
+        }
+    )
+
+
+@csrf_exempt
+def runtime_task_cancel(request, task_id):
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use POST."}, status=405)
+    from .app.bootstrap import get_application
+
+    payload = _json(request)
+    reason = str(payload.get("reason", "Cancelled by user")).strip() or "Cancelled by user"
+    app = get_application()
+    try:
+        task = app.background_runtime.cancel_task(task_id, reason=reason)
+    except KeyError:
+        return JsonResponse({"ok": False, "error": "Task not found"}, status=404)
+    return JsonResponse({"ok": True, "task": task.model_dump(mode="json")})
+
+
+@csrf_exempt
+def runtime_task_pause(request, task_id):
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use POST."}, status=405)
+    from .app.bootstrap import get_application
+
+    payload = _json(request)
+    reason = str(payload.get("reason", "Paused by user")).strip() or "Paused by user"
+    app = get_application()
+    try:
+        task = app.background_runtime.pause_task(task_id, reason=reason)
+    except KeyError:
+        return JsonResponse({"ok": False, "error": "Task not found"}, status=404)
+    except ValueError as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse({"ok": True, "task": task.model_dump(mode="json")})
+
+
+@csrf_exempt
+def runtime_task_resume(request, task_id):
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use POST."}, status=405)
+    from .app.bootstrap import get_application
+
+    app = get_application()
+    try:
+        task = app.background_runtime.resume_task(task_id)
+    except KeyError:
+        return JsonResponse({"ok": False, "error": "Task not found"}, status=404)
+    except ValueError as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse({"ok": True, "task": task.model_dump(mode="json")})
+
+
+def runtime_notifications(request):
+    if request.method != "GET":
+        return JsonResponse({"ok": False, "error": "Use GET."}, status=405)
+    from .app.bootstrap import get_application
+
+    app = get_application()
+    session_id = request.GET.get("session_id") or None
+    task_id = request.GET.get("task_id") or None
+    consume = request.GET.get("consume") in ("1", "true", "yes")
+    if consume:
+        items = app.notification_manager.consume(session_id=session_id, task_id=task_id)
+    else:
+        items = app.notification_manager.list_notifications(
+            session_id=session_id, task_id=task_id
+        )
+    return JsonResponse({"ok": True, "notifications": items})
