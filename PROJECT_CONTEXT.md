@@ -7,7 +7,7 @@
 - Name: O.R.O.S. (Operational Reasoning and Orchestration System)
 - Purpose: Local-first, modular, event-driven personal operating assistant and voice command deck for Arch Linux (Hyprland + PipeWire), evolving from the existing Django + OpenJarvis assistant into the full Etapa 1 architecture (`etapa_1_oros.md` v2.0).
 - Users: Single local operator ("Senhor").
-- Current status: Active codebase on branch `main`; Etapa 1 (`OROS-F11`..`OROS-F19`) and Etapa 2 Phases 2.1–2.4 (`OROS-F21`..`OROS-F24`) implemented and validated locally.
+- Current status: Active codebase on branch `main`; Etapa 1 (`OROS-F11`..`OROS-F19`) and Etapa 2 Phases 2.1–2.5 (`OROS-F21`..`OROS-F25`) implemented and validated locally.
 
 ## 2. Technology stack
 - Languages: Python 3.12 (`>=3.12,<3.14`), JavaScript/HTML/CSS (vanilla frontend).
@@ -39,7 +39,7 @@
 | `backend/autonomy/`, `backend/security/` | Evidence-backed initiatives, domain permissions, persistent single-use approvals and registered-action gateway |
 | `backend/evolution/` | Supervised self-evolution (`FeedbackInterpreter`, `BehaviorAnalyzer`, `ComponentMapper`, `ChangePlanner`, `PatchGenerator`, `TestRunner`, `VersionManager`, `RollbackManager`) |
 | `backend/knowledge/` | Knowledge Mode (`ResearchMode`, `ResearchSessionFiles`, `KnowledgeContextManager`, `KnowledgeRetriever`, `VaultManager`) |
-| `backend/tools/` | Gateway-controlled tools (`web/`: `web_search`, `web_extract` with SSRF/untrusted isolation) |
+| `backend/tools/` | Gateway-controlled tools (`web/`: `web_search`, `web_extract`; `terminal/`: `CommandExecutor`, `TerminalSpecialist`, P0–P3 tools) |
 | `backend/infrastructure/persistence/` | SQLite WAL database, versioned migrations, repository protocols and SQLite implementations |
 | `backend/observability/` | Structured JSONL logger with secret redaction, execution span tracer, 11 baseline §14.3 metrics, and `EvidenceAuditor` |
 | `backend/views.py`, `backend/urls.py` | Existing Django API/SSE routes + `/api/foundation/health` & `/api/runtime/*` |
@@ -68,8 +68,8 @@
 - Local services: `ollama.service` (CUDA inference), `oros-server.service` (Django UI/API), `oros-wake.service` (PipeWire wake daemon).
 
 ## 8. Current capabilities
-- Implemented: Existing Django/OpenJarvis orchestrator, STT/TTS/wake voice pipeline, Obsidian vault CRUD/graph, Arch Sentinel, Guardian approval table, Antigravity `agy` delegation, RAG/learned memory FTS5, Frontend Studio; full Etapa 1 foundation (`OROS-F11`..`OROS-F19`); Etapa 2 `OROS-F21` (`ModelProvider` evolution, `LlamaCppModelProvider`, `OpenAIModelProvider` stub + US$ 10 budget cap, local `llama.cpp` CUDA `sm_75` build), `OROS-F22` (10-dimension PT-BR benchmark across 4 candidates, offload/KV calibration, Whisper coexistence evaluation, catalog/resource-aware `DefaultModelRouter` + `SPECIALIST` profile), `OROS-F23` (`backend/contracts/tools.py` strict schemas, JSON Schema validation in providers, unified `ToolRegistry`/`CognitiveEngine` -> `ExecutionGateway` integration), and `OROS-F24` (`backend/tools/web/` via `ExecutionGateway`, atomic SHA-256 `research_session/*.md` checkpoints + tamper detection/recovery, `VaultManager` index/staleness, and non-blocking `knowledge_research` background worker).
-- Pending: Etapa 2 remaining backlog (`OROS-F25`..`OROS-F29`) and legacy Django/OpenJarvis path unification.
+- Implemented: Existing Django/OpenJarvis orchestrator, STT/TTS/wake voice pipeline, Obsidian vault CRUD/graph, Arch Sentinel, Guardian approval table, Antigravity `agy` delegation, RAG/learned memory FTS5, Frontend Studio; full Etapa 1 foundation (`OROS-F11`..`OROS-F19`); Etapa 2 `OROS-F21` (`ModelProvider` evolution, `LlamaCppModelProvider`, `OpenAIModelProvider` stub + US$ 10 budget cap, local `llama.cpp` CUDA `sm_75` build), `OROS-F22` (10-dimension PT-BR benchmark across 4 candidates, offload/KV calibration, Whisper coexistence evaluation, catalog/resource-aware `DefaultModelRouter` + `SPECIALIST` profile), `OROS-F23` (`backend/contracts/tools.py` strict schemas, JSON Schema validation in providers, unified `ToolRegistry`/`CognitiveEngine` -> `ExecutionGateway` integration), `OROS-F24` (`backend/tools/web/` via `ExecutionGateway`, atomic SHA-256 `research_session/*.md` checkpoints + tamper detection/recovery, `VaultManager` index/staleness, and non-blocking `knowledge_research` background worker), and `OROS-F25` (`backend/tools/terminal/`: `CommandExecutor` `shell=False`/allowlist/symlink-safe/bounded-output/killpg/cancellable + `TerminalSpecialist` + P0–P3 Gateway tools + `terminal_command` background handler).
+- Pending: Etapa 2 remaining backlog (`OROS-F26`..`OROS-F29`) and legacy Django/OpenJarvis path unification.
 - Planned: Cloud enhancement, advanced semantic memory, broad MCP ecosystem (out of Etapa 1 core scope per §19).
 
 ## 9. Constraints and non-goals

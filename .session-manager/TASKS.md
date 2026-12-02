@@ -4,20 +4,9 @@
 
 ## Active
 
-_Nenhuma tarefa ativa no momento; `OROS-F24` concluída localmente. Próxima tarefa do backlog: `OROS-F25`._
+_Nenhuma tarefa ativa no momento; `OROS-F25` concluída localmente. Próxima tarefa do backlog: `OROS-F26`._
 
 ## Backlog
-
-### OROS-F25 — [Etapa 2.5 · Terminal Specialist] Executor Controlado, Permissões e Cancelamento
-
-- Status: backlog
-- Created: 2026-12-02T14:20:00-03:00
-- Updated: 2026-12-02
-- Objective: Implementar `TerminalSpecialist` e `CommandExecutor` controlado em `backend/tools/terminal/` 100% roteado pelo `ExecutionGateway`, com políticas P0–P3, allowlist de diretórios/operações, limites de saída, captura de stdout/stderr/código de saída, auditoria e cancelamento ativo.
-- Acceptance criteria:
-  - [ ] 2.5.1 Implementar perfil `TerminalSpecialist` e `CommandExecutor` em `backend/tools/terminal/` com timeout, limites de saída e captura estruturada
-  - [ ] 2.5.2 Integrar `ExecutionGateway`, políticas de permissão (P0–P3), aprovação para operações sensíveis e cancelamento via `CancellationManager` (`E2-05`, `E2-14`, `E2-15`)
-- Next action: Depende da conclusão de `OROS-F23`.
 
 ### OROS-F26 — [Etapa 2.6 · Antigravity CLI] Inspeção de Capacidades e AntigravityAdapter Independente
 
@@ -65,6 +54,24 @@ _Nenhuma tarefa ativa no momento; `OROS-F24` concluída localmente. Próxima tar
 - Next action: Depende da conclusão de `OROS-F21`..`OROS-F28`.
 
 ## Completed
+
+### OROS-F25 — [Etapa 2.5 · Terminal Specialist] Executor Controlado, Permissões e Cancelamento
+
+- Status: completed
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-02
+- Objective: Implementar `TerminalSpecialist` e `CommandExecutor` controlado em `backend/tools/terminal/` 100% roteado pelo `ExecutionGateway`, com políticas P0–P3, allowlist de diretórios/operações, limites de saída, captura de stdout/stderr/código de saída, auditoria e cancelamento ativo.
+- Acceptance criteria:
+  - [x] 2.5.1 Implementar perfil `TerminalSpecialist` e `CommandExecutor` em `backend/tools/terminal/` com timeout, limites de saída e captura estruturada
+  - [x] 2.5.2 Integrar `ExecutionGateway`, políticas de permissão (P0–P3), aprovação para operações sensíveis e cancelamento via `CancellationManager` (`E2-05`, `E2-14`, `E2-15`)
+- Progress:
+  - Criado `CommandExecutor` em `backend/tools/terminal/command_executor.py` (`shell=False`, allowlist P0–P3, bloqueio de injeções/flags perigosas/symlinks e escape de `allowed_shell_dirs`, limites de `stdout`/`stderr`, timeout com `os.killpg` e cancelamento via `CancellationToken`).
+  - Registradas ferramentas `terminal_read`, `terminal_workspace`, `terminal_execute` e `terminal_sensitive` em `backend/tools/terminal/terminal_tools.py` e implementado `TerminalSpecialist` (`backend/tools/terminal/specialist.py`) integrado ao `ExecutionGateway` e ao handler background `terminal_command` em `backend/app/bootstrap.py`.
+- Evidence:
+  - `.venv/bin/pytest -v tests/tools/test_terminal_specialist_e2.py tests/integration/test_tool_calling_f23.py tests/integration/test_fnd_foundation.py`: `29 passed in 2.87s`.
+  - Suíte completa offline `.venv/bin/pytest --ignore=vendor --deselect=tests/test_api.py::test_vault_notes_endpoint`: `163 passed, 1 deselected in 17.86s`.
+  - Relatório registrado em [fase-2-5-validation.md](notes/fase-2-5-validation.md).
+- Next action: Aguardar autorização do usuário para iniciar `OROS-F26` (Etapa 2.6 · Inspeção de `agy 1.5.17` e `AntigravityAdapter` via `ExecutionGateway`).
 
 ### OROS-F24 — [Etapa 2.4 · Knowledge Mode] Busca Web Controlada, Checkpoints Markdown e VaultManager
 
