@@ -7,7 +7,7 @@
 - Name: O.R.O.S. (Operational Reasoning and Orchestration System)
 - Purpose: Local-first, modular, event-driven personal operating assistant and voice command deck for Arch Linux (Hyprland + PipeWire), evolving from the existing Django + OpenJarvis assistant into the full Etapa 1 architecture (`etapa_1_oros.md` v2.0).
 - Users: Single local operator ("Senhor").
-- Current status: Active codebase on branch `main` with local Django/OpenJarvis/Voice/Frontend implementation and uncommitted work in progress; Etapa 1 Phases 1.1–1.3 implemented locally, awaiting approval for Phase 1.4.
+- Current status: Active codebase on branch `main` with local Django/OpenJarvis/Voice/Frontend implementation; Etapa 1 Phases 1.1–1.3 committed locally, awaiting approval for Phase 1.4. A Guardian policy edit remains uncommitted pending review.
 
 ## 2. Technology stack
 - Languages: Python 3.12 (`>=3.12,<3.14`), JavaScript/HTML/CSS (vanilla frontend).
@@ -69,7 +69,7 @@
 
 ## 9. Constraints and non-goals
 - Enforce all 10 non-negotiable O.R.O.S. principles (`etapa_1_oros.md` §22): no execution claims without evidence, no model self-permission, never block user autonomy, never sacrifice honesty for personality, model-agnostic core, non-blocking conversation vs background tasks, validated-only evolution with rollback, purposeful modularity, distinguish planned vs implemented capabilities, keep user goals central.
-- Preserve existing uncommitted changes in `backend/` and `frontend/`.
+- Preserve the remaining uncommitted Guardian policy edit until its security impact is resolved.
 
 ## 10. Important decisions
 - [ADR-0001](.session-manager/decisions/0001-in-place-backend-evolution.md): In-place modular evolution inside `backend/` package.
