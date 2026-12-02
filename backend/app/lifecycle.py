@@ -8,6 +8,8 @@ from typing import Any
 
 from backend.contracts.events import Event, StandardEventType
 from backend.cognition.engine import CognitiveEngine
+from backend.autonomy.proactivity.evidence_tracker import EvidenceTracker
+from backend.autonomy.proactivity.initiative_engine import InitiativeEngine
 from backend.core.application_context import ApplicationContext
 from backend.core.orchestrator import CoreOrchestrator
 from backend.infrastructure.persistence.database import MigrationRunner, SQLiteDatabase
@@ -16,6 +18,7 @@ from backend.infrastructure.models.local_provider import LocalModelProvider
 from backend.runtime.background.task_scheduler import BackgroundExecutionRuntime
 from backend.runtime.conversation.conversation_manager import ConversationalRuntime
 from backend.runtime.conversation.notification_manager import NotificationManager
+from backend.security.execution_gateway import ExecutionGateway
 
 
 class LifecycleState(str, Enum):
@@ -40,6 +43,9 @@ class OrosApplication:
         inference_runtime: InferenceRuntime | None = None,
         local_model_provider: LocalModelProvider | None = None,
         cognitive_engine: CognitiveEngine | None = None,
+        evidence_tracker: EvidenceTracker | None = None,
+        initiative_engine: InitiativeEngine | None = None,
+        execution_gateway: ExecutionGateway | None = None,
         recover_on_start: bool | None = None,
     ) -> None:
         self.context = context
@@ -52,6 +58,9 @@ class OrosApplication:
         self.inference_runtime = inference_runtime
         self.local_model_provider = local_model_provider
         self.cognitive_engine = cognitive_engine
+        self.evidence_tracker = evidence_tracker
+        self.initiative_engine = initiative_engine
+        self.execution_gateway = execution_gateway
         self._recover_on_start = recover_on_start
         self.state = LifecycleState.CREATED
         self._lock = threading.Lock()

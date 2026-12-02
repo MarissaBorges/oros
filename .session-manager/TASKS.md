@@ -7,20 +7,6 @@
 
 ## Backlog
 
-### OROS-F15 — [Fase 1.5 · Autonomy & Proactivity] Proatividade, Evidence Tracker e Execution Gateway
-- Status: backlog
-- Created: 2026-11-27T13:15:00-03:00
-- Updated: 2026-11-27T13:15:00-03:00
-- Objective: Implementar detecção de descobertas relevantes, conversão em iniciativas, rastreamento estrito de evidências (honestidade operacional) e gateway centralizado de permissões P0–P4 (`AUT-05`, `AUT-06`, `AUT-10`).
-- Acceptance criteria:
-  - [ ] 1.5.1 [Proatividade · AUT-05] Implementar `discovery_analyzer.py` e `initiative_engine.py` em `backend/autonomy/proactivity/` preservando o pedido original
-  - [ ] 1.5.2 [Evidence Tracker · AUT-06] Implementar `evidence_tracker.py` validando execução real, retorno, aderência ao objetivo e proibição de conclusões fabricadas
-  - [ ] 1.5.3 [Execution Gateway & Permissões · AUT-10] Implementar `backend/security/execution_gateway.py`, `permission_manager.py` e `backend/autonomy/permissions/` com níveis P0–P4 e autonomia por domínio (`Observer`/`Collaborator`/`Autonomous`)
-  - [ ] 1.5.4 [Testes de Autonomia & Segurança] Validar `AUT-05`, `AUT-06` e `AUT-10` com cenários adversariais de bloqueio e honestidade operacional
-- Progress:
-- Evidence:
-- Next action: Aguardar conclusão da Fase 1.4 (`OROS-F14`)
-
 ### OROS-F16 — [Fase 1.6 · Personality & Focus] Personalidade Consistente e Focus Guardian
 - Status: backlog
 - Created: 2026-11-27T13:15:00-03:00
@@ -75,6 +61,24 @@
 - Next action: Aguardar conclusão das Fases 1.1–1.8
 
 ## Completed
+
+### OROS-F15 — [Fase 1.5 · Autonomy & Proactivity] Proatividade, Evidence Tracker e Execution Gateway
+- Status: completed
+- Created: 2026-11-27T13:15:00-03:00
+- Updated: 2026-12-01
+- Objective: Implementar detecção de descobertas relevantes, conversão em iniciativas, rastreamento estrito de evidências (honestidade operacional) e gateway centralizado de permissões P0–P4 (`AUT-05`, `AUT-06`, `AUT-10`).
+- Acceptance criteria:
+  - [x] 1.5.1 [Proatividade · AUT-05] Implementar `discovery_analyzer.py` e `initiative_engine.py` em `backend/autonomy/proactivity/` preservando o pedido original
+  - [x] 1.5.2 [Evidence Tracker · AUT-06] Implementar `evidence_tracker.py` validando execução real, retorno, aderência ao objetivo e proibição de conclusões fabricadas
+  - [x] 1.5.3 [Execution Gateway & Permissões · AUT-10] Implementar `backend/security/execution_gateway.py`, `permission_manager.py` e `backend/autonomy/permissions/` com níveis P0–P4 e autonomia por domínio (`Observer`/`Collaborator`/`Autonomous`)
+  - [x] 1.5.4 [Testes de Autonomia & Segurança] Validar `AUT-05`, `AUT-06` e `AUT-10` com cenários adversariais de bloqueio e honestidade operacional
+- Progress:
+  - EventBus publica propostas fundamentadas após conclusão de tarefa, sem iniciar trabalho novo.
+  - Gateway registra ações, aplica política por domínio, usa aprovação persistente vinculada à tarefa/argumentos e associa evidência ao retorno real.
+- Evidence:
+  - `tests/integration/test_autonomy_phase15.py`: 6 passed; regressão completa: 78 passed, teste de vault externo excluído.
+  - Migração v002 validada em banco v001 existente; app executou diagnóstico P0 com evidência e publicou iniciativa fundamentada.
+- Next action: Aguardar aprovação do usuário para iniciar OROS-F16.
 
 ### OROS-F14 — [Fase 1.4 · Cognitive Core] Engenharia de Contexto, Prompts Versionados e Estratégias Cognitivas
 - Status: completed

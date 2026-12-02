@@ -3,32 +3,31 @@
 - Updated: 2026-12-01 (America/Sao_Paulo)
 - Project: oros
 - Branch: main
-- Working tree: clean after local Phase 1.4 commit `cc77a3a`; commits remain local.
+- Working tree: Phase 1.5 implementation verified; local commit pending at snapshot write.
 
 ## Current task
-- ID: OROS-F14
-- Goal: Versioned prompts, selective context, cognitive strategies, safe tool use, evaluation, and external-content isolation.
-- Status: completed; awaiting user approval before Phase 1.5.
+- ID: OROS-F15
+- Goal: Grounded initiatives, strict execution evidence, and policy-bound action gateway.
+- Status: completed; awaiting user approval before Phase 1.6.
 
 ## Progress and evidence
-- Guardian policy edit explicitly approved by user and committed as `53060f7`.
-- Cognitive Core committed as `cc77a3a`.
-- Added `backend/cognition/`, modular `backend/prompts/`, and `backend/security/input_validation.py`.
-- Bootstrap exposes `OrosApplication.cognitive_engine` and one registered read-only time tool.
-- `tests/behavioral/test_cog_phase14.py`: 6 passed; full regression: 72 passed excluding the vault test dependent on an external path.
-- Live Ollama checks: cognitive answer returned `OK`; structured task decomposition returned a valid two-step plan.
+- Added `backend/autonomy/proactivity/`, `backend/autonomy/permissions/`, `backend/security/execution_gateway.py`, and additive SQLite migration v002.
+- Completed task events publish evidence-backed initiative proposals and retain the original goal.
+- Approval records persist the task, action, arguments and permission level; they expire and can be consumed only once for the exact action.
+- Gateway allows only registered handlers, applies domain permission floors, audits decisions, and ties completion to observed evidence.
+- `tests/integration/test_autonomy_phase15.py`: 6 passed; full regression passed with one vault test excluded because it requires a path outside the workspace.
 
 ## Decisions and limitations
-- External material is serialized and labeled untrusted. Tool execution remains controlled by registered handlers and `PolicyManager`, not model instructions.
-- Evaluator uses explicit criterion matching; it is not a semantic proof of correctness.
-- The legacy Django chat path is unchanged; the new cognitive engine is available through the application object.
-- The local commits have not been pushed; prior automatic review rejected remote export without explicit authorization.
+- P4 is blocked. Package, delete and security domains require at least P3 even if callers request a lower level.
+- The gateway exposes one read-only diagnostic action at bootstrap. Additional actions must be registered by trusted code.
+- Legacy Django/OpenJarvis action paths still use Guardian; migration to the new gateway is a later integration item.
+- ApprovalManager.approve must be called only by trusted, authenticated controller code; no public approval endpoint was added.
 
 ## Next actions
-1. Obtain user approval for Phase 1.5 (`OROS-F15`).
-2. On approval, implement proactivity, evidence tracking and execution gateway.
+1. Obtain user approval for Phase 1.6 (`OROS-F16`).
+2. On approval, implement personality and focus modules.
 
 ## Read first next session
 - `.session-manager/TASKS.md`
-- `backend/cognition/`
-- `backend/security/input_validation.py`
+- `backend/security/execution_gateway.py`
+- `backend/autonomy/proactivity/`

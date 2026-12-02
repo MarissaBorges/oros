@@ -46,12 +46,14 @@ class ToolRegistry:
     def schemas(self, names: list[str]) -> list[dict[str, Any]]:
         return [self._definitions[name].schema() for name in names]
 
-    def execute(self, call: dict[str, Any], *, allowed_names: set[str], explicit_approval: bool = False) -> ToolObservation:
+    def execute(self, call: dict[str, Any], *, allowed_names: set[str]) -> ToolObservation:
         function = call.get("function") or {}
         name = function.get("name")
         if not isinstance(name, str) or name not in allowed_names or name not in self._definitions:
             return ToolObservation(str(name), False, error="Tool not registered or not enabled")
         definition = self._definitions[name]
+        if definition.permission != PermissionLevel.P0:
+            return ToolObservation(name, False, error="Use ExecutionGateway for actions above P0")
         raw = function.get("arguments", {})
         try:
             args = json.loads(raw) if isinstance(raw, str) else raw
@@ -75,7 +77,6 @@ class ToolRegistry:
             return ToolObservation(name, False, error="Invalid tool arguments")
         decision = self._policy.evaluate(
             definition.domain, definition.permission, name,
-            explicit_approval=explicit_approval,
         )
         if not decision.allowed:
             return ToolObservation(name, False, error=decision.reason)

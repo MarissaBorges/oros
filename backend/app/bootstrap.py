@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 
 from backend.config.config_manager import ConfigManager
 from backend.cognition.context_engine import ContextEngine
+from backend.autonomy.permissions import ApprovalManager, PermissionManager
+from backend.autonomy.proactivity import DiscoveryAnalyzer, EvidenceTracker, InitiativeEngine
 from backend.cognition.engine import CognitiveEngine
 from backend.cognition.prompt_registry import PromptRegistry
 from backend.cognition.tool_use import ToolDefinition, ToolRegistry
@@ -28,6 +30,7 @@ from backend.infrastructure.models.local_provider import LocalModelProvider
 from backend.infrastructure.persistence.migrations import ALL_MIGRATIONS
 from backend.infrastructure.persistence.repositories import create_sqlite_repositories
 from backend.observability.logging.structured_logger import StructuredLogger
+from backend.security.execution_gateway import ActionOutcome, ExecutionGateway, RegisteredAction
 from backend.runtime.background import (
     BackgroundExecutionRuntime,
     CancellationManager,
@@ -151,9 +154,24 @@ def create_application(
         execution_logs=repos.execution_logs,
     )
 
+    evidence_tracker = EvidenceTracker(repos.evidences, repos.execution_logs)
+    initiative_engine = InitiativeEngine(DiscoveryAnalyzer())
+    initiative_engine.observe_completed_tasks(event_bus, repos.tasks, repos.evidences)
+    execution_gateway = ExecutionGateway(
+        PermissionManager(policy_manager), ApprovalManager(db), evidence_tracker, repos.execution_logs,
+    )
+
     orchestrator = CoreOrchestrator(context)
     notification_manager = NotificationManager()
     resource_manager = ResourceManager(config_manager, probe=resource_probe)
+    execution_gateway.register(RegisteredAction(
+        name="read_system_diagnostics", domain="diagnostics", permission=PermissionLevel.P0,
+        parameter_types={},
+        handler=lambda _: ActionOutcome(
+            success=True, observed_result=json.dumps(resource_manager.status()["snapshot"], ensure_ascii=False),
+            goal_met=True,
+        ),
+    ))
     cancellation_manager = CancellationManager()
     progress_reporter = ProgressReporter(
         config_manager,
@@ -200,6 +218,9 @@ def create_application(
         inference_runtime=inference_runtime,
         local_model_provider=local_model_provider,
         cognitive_engine=cognitive_engine,
+        evidence_tracker=evidence_tracker,
+        initiative_engine=initiative_engine,
+        execution_gateway=execution_gateway,
         recover_on_start=recover_on_start,
     )
     if auto_start:

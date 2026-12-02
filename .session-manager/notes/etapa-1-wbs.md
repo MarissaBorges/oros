@@ -78,11 +78,11 @@
 | Persistência | `backend/infrastructure/persistence/` | `FND-03` | `completed` | `test_foundation_persistence_survives_application_restart` (verified across stop/restart in `tests/integration/test_fnd_foundation.py`) |
 | Execução assíncrona | `backend/runtime/` | `AUT-01..04`, `AUT-07..09` | `completed` | `.venv/bin/pytest tests/unit/ tests/integration/ -v` (26/26 passed: `test_runtime_resources_and_progress.py` + `test_runtime_execution.py` cobrindo `AUT-01`..`04`, `AUT-07`..`09` + API `/api/runtime/*`) |
 | Modelos locais | `backend/infrastructure/models/`, `backend/core/model_router.py` | §4.1–4.4 | `completed` | `tests/benchmarks/test_local_models.py` e [benchmark local inicial](fase-1-3-benchmark.md): 6/6 casos em cada modelo; medição de RAM/VRAM por snapshots |
-| Honestidade | `backend/autonomy/proactivity/evidence_tracker.py` | `AUT-06` | `backlog` | — |
-| Proatividade | `backend/autonomy/proactivity/` | `AUT-05` | `backlog` | — |
+| Honestidade | `backend/autonomy/proactivity/evidence_tracker.py` | `AUT-06` | `completed` | `tests/integration/test_autonomy_phase15.py`: conclusão exige log de execução, retorno, aderência ao objetivo e evidência persistida |
+| Proatividade | `backend/autonomy/proactivity/` | `AUT-05` | `completed` | `tests/integration/test_autonomy_phase15.py`: `task.completed` publica `initiative.detected` com evidência e objetivo original, sem executar a proposta |
 | Raciocínio | `backend/cognition/`, `backend/prompts/`, `backend/security/input_validation.py` | `COG-01..07` | `completed` | `tests/behavioral/test_cog_phase14.py` (6/6) + regressão completa (72 passed, vault externo excluído); smoke Ollama de resposta e decomposição estruturada |
 | Personalidade | `backend/personality/` | `PER-01..05` | `backlog` | — |
 | Acompanhamento | `backend/focus/` | `FOC-01..07` | `backlog` | — |
 | Evolução | `backend/evolution/` | `EVO-01..08` | `backlog` | — |
 | Conhecimento | `backend/knowledge/` | `KNOW-01..05` | `backlog` | — |
-| Segurança | `backend/security/` | `AUT-10`, `COG-06`, `EVO-07` | `partial` | `COG-06`: conteúdo externo isolado e ferramenta não registrada bloqueada; `AUT-10` e `EVO-07` pendentes |
+| Segurança | `backend/security/` | `AUT-10`, `COG-06`, `EVO-07` | `partial` | `COG-06`: conteúdo externo isolado; `AUT-10`: gateway com aprovações persistentes vinculadas e uso único, bloqueio P4 e evidência; `EVO-07` pendente |
