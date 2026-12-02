@@ -3,12 +3,12 @@
 - Updated: 2026-12-01 (America/Sao_Paulo)
 - Project: oros
 - Branch: main
-- Working tree: Phase 1.6 code committed locally as `6e135cd` and `2bda605`; documentation updated in this snapshot.
+- Working tree: Phase 1.6 completed locally; Phase 1.7 approved and started.
 
 ## Current task
-- ID: OROS-F16
-- Goal: Contextual personality and persistent, advisory focus tracking.
-- Status: completed; awaiting user approval before Phase 1.7.
+- ID: OROS-F17
+- Goal: Supervised self-evolution with auditable proposals, validation, approval barriers and rollback.
+- Status: active; Phase 1.7 approved.
 
 ## Progress and evidence
 - `backend/personality/` provides stable identity, safe expression by context, configurable style, and reviewable feedback proposals; `ContextEngine` injects guidance into the trusted prompt.
@@ -24,9 +24,12 @@
 - Push remains blocked by prior automatic approval review; commits are local.
 
 ## Next actions
-1. Await user approval for Phase 1.7 (`OROS-F17`).
+1. Implement deterministic feedback classification and component planning.
+2. Implement versioned, tested activation with approval gates and rollback.
+3. Validate EVO-01..08 and commit completed work locally.
 
 ## Read first next session
 - `.session-manager/TASKS.md`
-- `backend/personality/`
-- `backend/focus/`
+- `.session-manager/TASKS.md`
+- `backend/contracts/evolution.py`
+- `backend/cognition/prompt_registry.py`

@@ -4,21 +4,23 @@
 
 ## Active
 
-## Backlog
-
 ### OROS-F17 — [Fase 1.7 · Self-Evolution] Evolução Supervisionada com Versionamento e Rollback
 
-- Status: backlog
+- Status: active
 - Created: 2026-11-27T13:15:00-03:00
-- Updated: 2026-11-27T13:15:00-03:00
+- Updated: 2026-12-01
 - Objective: Transformar feedback em propostas auditáveis de melhoria para prompts e configurações autorizadas, exigindo aprovação para Core/segurança e rollback automático se testes falharem (`EVO-01..08`).
 - Acceptance criteria:
   - [ ] 1.7.1 [Interpretação & Planejamento · EVO-01/EVO-02] Implementar `feedback_interpreter.py`, `behavior_analyzer.py`, `component_mapper.py` e `change_planner.py` em `backend/evolution/`
   - [ ] 1.7.2 [Aplicação, Testes & Rollback · EVO-03..08] Implementar `patch_generator.py`, `test_runner.py`, `version_manager.py` e `rollback_manager.py` com barreira de aprovação para Core/Execution Gateway/Segurança
   - [ ] 1.7.3 [Testes de Evolução · EVO-01..08] Validar `EVO-01` a `EVO-08` comprovando bloqueio de ativação quando testes falham e restauração via rollback
 - Progress:
+  - Fase 1.7 aprovada pelo usuário; critérios e contratos de proposta, repositório SQLite, PromptRegistry e ApprovalManager inspecionados.
 - Evidence:
-- Next action: Aguardar aprovação do usuário para iniciar OROS-F17.
+  - Estado inicial do Git limpo em `main` (`18f1e31`); especificação §12 e EVO-01..08 revisados.
+- Next action: Implementar interpretação e planejamento de feedback, depois aplicação validada e rollback.
+
+## Backlog
 
 ### OROS-F18 — [Fase 1.8 · Knowledge Foundation] Knowledge Mode, Economia de Contexto e Vault Verificável
 
