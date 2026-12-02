@@ -6,3 +6,6 @@ data/
 .env
 captures/
 *.png
+.session-manager/index.sqlite
+node_modules/
+dist/
