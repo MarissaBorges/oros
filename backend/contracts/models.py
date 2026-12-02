@@ -12,10 +12,11 @@ from .common import BaseContract, make_id, utc_now
 
 
 class ModelProfile(str, Enum):
-    """Initial inference routing profiles (Section 4.4)."""
+    """Inference routing profiles across Etapa 1 and Etapa 2."""
 
     KNOWLEDGE = "knowledge"
     GENERAL = "general"
+    SPECIALIST = "specialist"
     DEEP_REASONING = "deep_reasoning"
 
 
@@ -119,8 +120,25 @@ class ProviderMetrics(BaseContract):
     last_error: str | None = None
 
 
+class ModelCatalogEntry(BaseContract):
+    """Benchmark-backed model metadata used by resource-aware ModelRouter."""
+
+    model_name: str = Field(min_length=1)
+    runtime: Literal["local", "ollama", "llama_cpp", "openai"] = "local"
+    profiles: list[ModelProfile] = Field(default_factory=lambda: [ModelProfile.GENERAL])
+    estimated_vram_mb: int = Field(default=2200, ge=0)
+    avg_tokens_per_second: float = Field(default=30.0, ge=0.0)
+    quality_score: float = Field(default=0.75, ge=0.0, le=1.0)
+    supports_tools: bool = True
+    supports_structured_output: bool = True
+    on_demand: bool = False
+    gpu_layers: int | None = Field(default=None, ge=0)
+    kv_cache_type: str = "f16"
+    num_ctx: int = Field(default=4096, ge=256)
+
+
 class RoutingDecision(BaseContract):
-    """Explainable adaptive routing outcome (Section 4.4)."""
+    """Explainable adaptive routing outcome (Section 4.4 & Etapa 2.2)."""
 
     selected_profile: ModelProfile
     provider_name: str = Field(min_length=1)
@@ -128,6 +146,11 @@ class RoutingDecision(BaseContract):
     reason: str = Field(min_length=1)
     preserved_context: bool = True
     fallback_used: bool = False
+    runtime_name: str | None = None
+    unload_before_load: bool = False
+    unload_after_use: bool = False
+    preserve_vram_for: str | None = None
+    recommended_gpu_layers: int | None = None
     criteria_evaluated: dict[str, Any] = Field(default_factory=dict)
 
 

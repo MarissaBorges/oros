@@ -10,6 +10,7 @@ from .focus import FocusObjective, FocusStatus, FocusStep
 from .initiative import InitiativeProposal
 from .models import (
     CloudBudgetStatus,
+    ModelCatalogEntry,
     ModelMessage,
     ModelProfile,
     ModelRequest,
@@ -35,6 +36,7 @@ __all__ = [
     "FocusStatus",
     "FocusStep",
     "InitiativeProposal",
+    "ModelCatalogEntry",
     "ModelMessage",
     "ModelProfile",
     "ModelRequest",

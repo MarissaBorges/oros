@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import threading
+from dataclasses import dataclass, field
 from typing import Any
 
 from backend.contracts.models import ModelRequest, ModelResponse, ProviderHealth, RoutingDecision
@@ -14,34 +15,87 @@ from .provider import ModelProvider
 class InferenceRuntime:
     provider: ModelProvider
     router: ModelRouter
+    providers: dict[str, ModelProvider] = field(default_factory=dict)
+    _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
+    _active_model: str | None = field(default=None, init=False, repr=False)
+    _active_provider_name: str | None = field(default=None, init=False, repr=False)
 
-    def _route_request(self, request: ModelRequest) -> tuple[ModelRequest, RoutingDecision]:
-        decision = self.router.route(request)
-        # Copy all turns unchanged so switching models never drops conversation context.
-        routed = request.model_copy(
+    def _select_provider(self, decision: RoutingDecision) -> ModelProvider:
+        if decision.runtime_name and decision.runtime_name in self.providers:
+            return self.providers[decision.runtime_name]
+        return self.provider
+
+    def _prepare_and_route(
+        self, request: ModelRequest
+    ) -> tuple[ModelRequest, RoutingDecision, ModelProvider, str | None, ModelProvider | None]:
+        with self._lock:
+            active_model = self._active_model
+            active_provider_name = self._active_provider_name
+
+        enriched = request
+        if active_model and "active_model" not in request.metadata:
+            meta = dict(request.metadata)
+            meta["active_model"] = active_model
+            enriched = request.model_copy(deep=True, update={"metadata": meta})
+
+        decision = self.router.route(enriched)
+        target_provider = self._select_provider(decision)
+        prev_provider = (
+            self.providers.get(active_provider_name, self.provider)
+            if active_provider_name
+            else self.provider
+        )
+        routed = enriched.model_copy(
             deep=True,
             update={
                 "profile": decision.selected_profile,
                 "model_name": decision.model_name,
             },
         )
-        return routed, decision
+        return routed, decision, target_provider, active_model, prev_provider
+
+    def _execute(
+        self,
+        request: ModelRequest,
+        call: Any,
+    ) -> tuple[ModelResponse, RoutingDecision]:
+        routed, decision, target_provider, prev_model, prev_provider = self._prepare_and_route(
+            request
+        )
+        manage_lifecycle = bool(self.providers) or bool(decision.preserve_vram_for)
+        if manage_lifecycle and decision.unload_before_load and prev_model and prev_provider is not None:
+            prev_provider.unload(prev_model)
+            with self._lock:
+                if self._active_model == prev_model:
+                    self._active_model = None
+                    self._active_provider_name = None
+
+        try:
+            response = call(target_provider, routed)
+        finally:
+            if manage_lifecycle and decision.unload_after_use:
+                target_provider.unload(decision.model_name)
+                with self._lock:
+                    self._active_model = None
+                    self._active_provider_name = None
+            else:
+                with self._lock:
+                    self._active_model = decision.model_name
+                    self._active_provider_name = decision.runtime_name or decision.provider_name
+        return response, decision
 
     def infer(self, request: ModelRequest) -> tuple[ModelResponse, RoutingDecision]:
-        routed, decision = self._route_request(request)
-        return self.provider.infer(routed), decision
+        return self._execute(request, lambda p, r: p.infer(r))
 
     def generate_structured(
         self, request: ModelRequest, schema: dict[str, Any]
     ) -> tuple[ModelResponse, RoutingDecision]:
-        routed, decision = self._route_request(request)
-        return self.provider.generate_structured(routed, schema), decision
+        return self._execute(request, lambda p, r: p.generate_structured(r, schema))
 
     def generate_with_tools(
         self, request: ModelRequest, tools: list[dict[str, Any]]
     ) -> tuple[ModelResponse, RoutingDecision]:
-        routed, decision = self._route_request(request)
-        return self.provider.generate_with_tools(routed, tools), decision
+        return self._execute(request, lambda p, r: p.generate_with_tools(r, tools))
 
     def health_check(self) -> ProviderHealth:
         return self.provider.health_check()

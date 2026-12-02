@@ -15,7 +15,68 @@ models:
   profiles:
     knowledge: qwen2.5:3b
     general: qwen2.5:3b
+    specialist: qwen3:4b-instruct
     deep_reasoning: qwen3:4b-instruct
+  catalog:
+    - model_name: qwen2.5:3b
+      runtime: local
+      profiles: [general, knowledge]
+      estimated_vram_mb: 2200
+      avg_tokens_per_second: 57.59
+      quality_score: 0.85
+      supports_tools: true
+      supports_structured_output: true
+      on_demand: false
+      gpu_layers: 37
+      kv_cache_type: f16
+      num_ctx: 4096
+    - model_name: qwen3:4b-instruct
+      runtime: local
+      profiles: [specialist, deep_reasoning, knowledge]
+      estimated_vram_mb: 2666
+      avg_tokens_per_second: 31.76
+      quality_score: 1.0
+      supports_tools: true
+      supports_structured_output: true
+      on_demand: true
+      gpu_layers: 30
+      kv_cache_type: f16
+      num_ctx: 4096
+    - model_name: qwen3:4b-instruct
+      runtime: llama_cpp
+      profiles: [deep_reasoning, specialist]
+      estimated_vram_mb: 2906
+      avg_tokens_per_second: 43.15
+      quality_score: 1.0
+      supports_tools: true
+      supports_structured_output: true
+      on_demand: true
+      gpu_layers: 99
+      kv_cache_type: q8_0
+      num_ctx: 4096
+    - model_name: gemma4:e2b
+      runtime: local
+      profiles: [general, knowledge]
+      estimated_vram_mb: 3010
+      avg_tokens_per_second: 73.24
+      quality_score: 0.939
+      supports_tools: true
+      supports_structured_output: true
+      on_demand: true
+      kv_cache_type: f16
+      num_ctx: 4096
+    - model_name: phi4-mini:latest
+      runtime: llama_cpp
+      profiles: [knowledge]
+      estimated_vram_mb: 3088
+      avg_tokens_per_second: 42.41
+      quality_score: 0.767
+      supports_tools: false
+      supports_structured_output: true
+      on_demand: true
+      gpu_layers: 99
+      kv_cache_type: f16
+      num_ctx: 4096
 
 routing:
   strategy: adaptive
@@ -85,7 +146,8 @@ execution:
 resources:
   max_cpu_percent: 85
   max_ram_percent: 85
-  max_vram_mb: 3800
+  max_vram_mb: 3400
+  whisper_vram_reserve_mb: 1400
   gpu_inference_exclusive: true
 
 knowledge:

@@ -84,6 +84,8 @@ class LocalModelProvider:
         }
         if request.max_tokens is not None:
             payload["options"]["num_predict"] = request.max_tokens
+        if "think" in request.metadata and request.metadata["think"] is not None:
+            payload["think"] = bool(request.metadata["think"])
         if request.tools:
             payload["tools"] = request.tools
         if request.response_schema is not None:

@@ -40,7 +40,12 @@ from backend.core.orchestrator import CoreOrchestrator
 from backend.core.planning_engine import BasicPlanningEngine
 from backend.core.policy_manager import PolicyManager
 from backend.infrastructure.persistence.database import MigrationRunner, SQLiteDatabase
-from backend.infrastructure.models import InferenceRuntime, create_model_provider
+from backend.infrastructure.models import (
+    InferenceRuntime,
+    LlamaCppModelProvider,
+    LocalModelProvider,
+    create_model_provider,
+)
 from backend.infrastructure.persistence.migrations import ALL_MIGRATIONS
 from backend.infrastructure.persistence.repositories import (
     SQLiteEvolutionChangeSetRepository,
@@ -142,7 +147,17 @@ def create_application(
     )
     model_router = DefaultModelRouter(config_manager)
     local_model_provider = create_model_provider(config_manager)
-    inference_runtime = InferenceRuntime(local_model_provider, model_router)
+    provider_pool = {
+        "local": local_model_provider
+        if isinstance(local_model_provider, LocalModelProvider)
+        else LocalModelProvider(config_manager),
+        "llama_cpp": local_model_provider
+        if isinstance(local_model_provider, LlamaCppModelProvider)
+        else LlamaCppModelProvider(config_manager),
+    }
+    inference_runtime = InferenceRuntime(
+        local_model_provider, model_router, providers=provider_pool
+    )
     prompt_registry = PromptRegistry(repos.prompts)
     tool_registry = ToolRegistry(policy_manager)
     tool_registry.register(ToolDefinition(

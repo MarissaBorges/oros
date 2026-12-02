@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import Field, field_validator
 
 from backend.contracts.common import BaseContract
-from backend.contracts.models import ModelProfile
+from backend.contracts.models import ModelCatalogEntry, ModelProfile
 from backend.contracts.policies import AutonomyLevel, PermissionLevel
 
 
@@ -30,9 +30,11 @@ class ModelsConfig(BaseContract):
         default_factory=lambda: {
             "knowledge": "qwen2.5:3b",
             "general": "qwen2.5:3b",
+            "specialist": "qwen3:4b-instruct",
             "deep_reasoning": "qwen3:4b-instruct",
         }
     )
+    catalog: list[ModelCatalogEntry] = Field(default_factory=list)
 
 
 class RoutingConfig(BaseContract):
@@ -103,7 +105,8 @@ class ExecutionConfig(BaseContract):
 class ResourcesConfig(BaseContract):
     max_cpu_percent: int = Field(default=85, ge=10, le=100)
     max_ram_percent: int = Field(default=85, ge=10, le=100)
-    max_vram_mb: int = Field(default=3800, ge=256, le=262144)
+    max_vram_mb: int = Field(default=3400, ge=256, le=262144)
+    whisper_vram_reserve_mb: int = Field(default=1400, ge=0, le=16384)
     gpu_inference_exclusive: bool = True
 
 
