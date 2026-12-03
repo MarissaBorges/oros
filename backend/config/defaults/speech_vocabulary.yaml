@@ -1,0 +1,84 @@
+assistants:
+  - O.R.O.S.
+  - OROS
+
+projects:
+  - NOMOS
+  - SPECTOR
+  - Antigravity
+  - Antigravity CLI
+  - OpenJarvis
+
+tools_and_libraries:
+  - FastAPI
+  - Django
+  - Pydantic
+  - PyTorch
+  - CTranslate2
+  - Whisper
+  - faster-whisper
+  - PipeWire
+  - Hyprland
+  - Obsidian
+  - SQLite
+  - Ollama
+  - llama.cpp
+  - pytest
+  - pacman
+  - systemd
+  - Sentinel
+  - Guardian
+  - ExecutionGateway
+  - VaultManager
+
+dotfiles_and_paths:
+  - .cache
+  - .config
+  - .local
+  - .venv
+  - .env
+  - .git
+  - .ssh
+
+hotwords_exclude:
+  - .cache
+  - agy
+  - py
+
+phonetic_aliases:
+  NOMOS:
+    - nomus
+    - nômos
+    - nômus
+    - nómos
+  SPECTOR:
+    - espéctor
+    - espector
+    - ispector
+    - spector
+  Antigravity:
+    - antigravidade
+    - anti gravidade
+    - anti-gravidade
+  PipeWire:
+    - pipe wire
+    - paipe uáier
+    - paipuair
+  Hyprland:
+    - apelende
+    - applende
+    - hiperland
+    - haiperland
+    - hyperland
+    - iperlândia
+  Sentinel:
+    - cintinel
+    - sentinél
+  pytest:
+    - pteste
+    - p-teste
+    - p teste
+    - paiteste
+  pacman:
+    - pac-man
+    - pac man

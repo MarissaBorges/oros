@@ -56,6 +56,7 @@ from backend.infrastructure.persistence.repositories import (
 from backend.observability import EvidenceAuditor, ExecutionTracer, MetricsCollector
 from backend.observability.logging.structured_logger import StructuredLogger
 from backend.security.execution_gateway import ActionOutcome, ExecutionGateway, RegisteredAction
+from backend.speech import SpeechPipeline
 from backend.tools.web import register_web_tools
 from backend.runtime.background import (
     BackgroundExecutionRuntime,
@@ -498,6 +499,10 @@ def create_application(
         cancellation_manager=cancellation_manager,
     )
     register_antigravity_tools(tool_registry, antigravity_adapter)
+    speech_pipeline = SpeechPipeline(
+        config_manager,
+        inference_runtime=inference_runtime,
+    )
     cognitive_engine = CognitiveEngine(
         inference_runtime,
         ContextEngine(prompt_registry.current, personality_guidance=personality_engine.guidance),
@@ -695,6 +700,7 @@ def create_application(
         command_executor=command_executor,
         terminal_specialist=terminal_specialist,
         antigravity_adapter=antigravity_adapter,
+        speech_pipeline=speech_pipeline,
         tracer=tracer,
         metrics=metrics,
         evidence_auditor=evidence_auditor,

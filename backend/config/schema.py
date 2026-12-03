@@ -116,6 +116,31 @@ class KnowledgeConfig(BaseContract):
     backup_before_edit: bool = True
 
 
+class SpeechConfig(BaseContract):
+    default_model: Literal["tiny", "base", "small", "medium"] = "small"
+    device: Literal["cpu", "cuda", "auto"] = "cpu"
+    compute_type: str = Field(default="int8", min_length=1)
+    language: str = Field(default="pt", min_length=2, max_length=10)
+    beam_size: int = Field(default=2, ge=1, le=10)
+    vad_enabled: bool = True
+    vad_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
+    vad_min_silence_ms: int = Field(default=550, ge=50, le=5000)
+    vad_speech_pad_ms: int = Field(default=320, ge=0, le=2000)
+    vad_min_speech_ms: int = Field(default=180, ge=40, le=2000)
+    vad_rms_threshold: float = Field(default=0.008, ge=0.0001, le=0.5)
+    confidence_min_score: float = Field(default=0.65, ge=0.0, le=1.0)
+    confidence_max_no_speech_prob: float = Field(default=0.68, ge=0.0, le=1.0)
+    confidence_min_avg_logprob: float = Field(default=-0.85, ge=-5.0, le=0.0)
+    vocabulary_path: str = Field(
+        default="backend/config/defaults/speech_vocabulary.yaml", min_length=1
+    )
+    custom_terms: list[str] = Field(default_factory=list)
+    hotwords_exclude: list[str] = Field(default_factory=lambda: [".cache", "agy", "py"])
+    conservative_correction: bool = True
+    vram_estimate_mb_gpu: int = Field(default=1400, ge=256, le=16384)
+    coordinate_vram_with_router: bool = True
+
+
 class EvolutionConfig(BaseContract):
     enabled: bool = True
     prompt_changes: Literal["configurable", "approval_required", "disabled"] = "configurable"
@@ -138,4 +163,5 @@ class OrosConfig(BaseContract):
     execution: ExecutionConfig = Field(default_factory=ExecutionConfig)
     resources: ResourcesConfig = Field(default_factory=ResourcesConfig)
     knowledge: KnowledgeConfig = Field(default_factory=KnowledgeConfig)
+    speech: SpeechConfig = Field(default_factory=SpeechConfig)
     evolution: EvolutionConfig = Field(default_factory=EvolutionConfig)

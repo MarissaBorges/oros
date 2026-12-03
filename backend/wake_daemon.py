@@ -501,6 +501,12 @@ class WakeDaemon:
         text = (stt.get("text") or "").strip()
         if len(text) < 2:
             return
+        if stt.get("requires_confirmation"):
+            prompt = stt.get("confirmation_prompt") or "Não entendi com segurança. Repita o comando."
+            notify_desktop("OROS · Confirmação necessária", prompt, timeout_ms=7000)
+            self._speak(prompt)
+            self._active_until = time.monotonic() + 10.0
+            return
 
         print(f"[OROS Wake] Heard: {text!r}", flush=True)
         now = time.monotonic()

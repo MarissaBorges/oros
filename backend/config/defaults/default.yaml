@@ -155,6 +155,31 @@ knowledge:
   selective_retrieval: true
   backup_before_edit: true
 
+speech:
+  default_model: small
+  device: cpu
+  compute_type: int8
+  language: pt
+  beam_size: 2
+  vad_enabled: true
+  vad_threshold: 0.25
+  vad_min_silence_ms: 550
+  vad_speech_pad_ms: 320
+  vad_min_speech_ms: 180
+  vad_rms_threshold: 0.008
+  confidence_min_score: 0.65
+  confidence_max_no_speech_prob: 0.68
+  confidence_min_avg_logprob: -0.85
+  vocabulary_path: backend/config/defaults/speech_vocabulary.yaml
+  custom_terms: []
+  hotwords_exclude:
+    - .cache
+    - agy
+    - py
+  conservative_correction: true
+  vram_estimate_mb_gpu: 1400
+  coordinate_vram_with_router: true
+
 evolution:
   enabled: true
   prompt_changes: configurable

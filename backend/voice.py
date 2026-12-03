@@ -30,6 +30,15 @@ from pathlib import Path
 from typing import Any
 
 from .openjarvis_bridge import ensure_openjarvis_path
+from .speech.asr.correction import (
+    ConservativePostCorrector,
+    load_vocabulary,
+    normalize_spoken_tech_text as _modular_normalize_spoken_tech_text,
+    reassemble_spelled_sequences as _modular_reassemble_spelled_sequences,
+)
+from .speech.asr.whisper.engine import _segment_confidence
+from .speech.pipeline import SpeechPipeline
+from .config.config_manager import ConfigManager
 
 ROOT = Path(__file__).resolve().parent.parent
 VOICES_DIR = ROOT / "data" / "voices"
@@ -88,21 +97,11 @@ def _optimal_cpu_threads() -> int:
 DEFAULT_WHISPER_MODEL = _resolve_default_whisper_model()
 DEFAULT_TTS_VOICE = os.getenv("OROS_TTS_VOICE", "en-AU-WilliamMultilingualNeural")
 
-WHISPER_PT_INITIAL_PROMPT = (
-    "OROS, Senhor. Comandos em Português do Brasil para Linux, Arch Linux e programação. "
-    "Pastas e dotfiles: .cache, .config, .local, .venv, .env, .git, .ssh, /tmp, /home/borges/dev, "
-    "user.json, app.js, style.css, teste.py, README.md. "
-    "Ferramentas: pacman, yay, paccache, systemd, Hyprland, kitty, pytest, Python, Django, Git, "
-    "Ollama, Whisper, Obsidian Vault, Sentinel, Guardian, Antigravity CLI, agy. "
-    "Ações: apagar pasta, criar arquivo, limpar cache, abrir terminal, rodar testes, soletrando letras."
-)
+_DEFAULT_SPEECH_VOCABULARY = load_vocabulary()
+_DEFAULT_POST_CORRECTOR = ConservativePostCorrector(_DEFAULT_SPEECH_VOCABULARY)
 
-# Careful: keep '.cache', 'agy', and 'py' out of hotwords (they remain in INITIAL_PROMPT)
-# so Faster-Whisper does not hijack 'Crie' -> 'Cache' or 'agora' -> 'agy'.
-WHISPER_PT_HOTWORDS = (
-    "OROS .config .local .venv .env .git .ssh pacman Hyprland pytest "
-    "Antigravity Obsidian Sentinel Guardian Ollama Whisper"
-)
+WHISPER_PT_INITIAL_PROMPT = _DEFAULT_SPEECH_VOCABULARY.build_initial_prompt()
+WHISPER_PT_HOTWORDS = _DEFAULT_SPEECH_VOCABULARY.build_hotwords()
 
 # Every Edge voice below was verified live against `edge-tts --list-voices`.
 EDGE_VOICES = [
@@ -255,180 +254,33 @@ def _format_joined_letters(letters: str, *, upper_acronyms: bool = True) -> str:
 
 
 def _reassemble_spelled_sequences(text: str) -> str:
-    """Reassemble spoken Portuguese letter-by-letter spelling without touching normal prose."""
-
-    def _decode_tokens(seq: str, token_map: dict[str, str]) -> tuple[list[str], int, bool]:
-        raw_parts = re.split(r"[ \t]*[, \-]+[ \t]*|[ \t]+", seq.strip())
-        letters: list[str] = []
-        for part in raw_parts:
-            ch = token_map.get(part.casefold())
-            if ch is None:
-                return [], 0, False
-            letters.append(ch)
-        consonants = sum(1 for ch in letters if ch in _CONSONANT_LETTERS)
-        has_explicit_sep = bool(re.search(r"[,\-]", seq))
-        return letters, consonants, has_explicit_sep
-
-    def _dot_repl(match: re.Match[str]) -> str:
-        letters, consonants, _ = _decode_tokens(match.group("seq"), _CUED_LETTER_MAP)
-        if len(letters) < 2 or consonants < 1:
-            return match.group(0)
-        return "." + "".join(letters)
-
-    out = _CUED_DOT_SPELL_RE.sub(_dot_repl, text)
-
-    def _cue_repl(match: re.Match[str]) -> str:
-        letters, _, _ = _decode_tokens(match.group("seq"), _CUED_LETTER_MAP)
-        if len(letters) < 2:
-            return match.group(0)
-        return match.group("cue") + _format_joined_letters("".join(letters))
-
-    out = _EXPLICIT_SPELL_CUE_RE.sub(_cue_repl, out)
-
-    def _standalone_repl(match: re.Match[str]) -> str:
-        seq = match.group("seq")
-        letters, consonants, has_explicit_sep = _decode_tokens(seq, _STANDALONE_LETTER_MAP)
-        if len(letters) < 3:
-            return match.group(0)
-        if consonants < 2 and not (has_explicit_sep and consonants >= 1):
-            return match.group(0)
-        return _format_joined_letters("".join(letters))
-
-    return _STANDALONE_SPELL_RE.sub(_standalone_repl, out)
+    """Delegate spelled PT-BR letter reassembly to modular backend.speech."""
+    return _modular_reassemble_spelled_sequences(text)
 
 
 def normalize_spoken_tech_text(text: str) -> str:
-    """Normalize Whisper PT-BR phonetic corruptions for dotfiles, paths, spelling, and CLI terms."""
-    if not text:
-        return ""
-
-    out = _reassemble_spelled_sequences(text)
-
-    # Spoken dotfiles & Whisper phonetic corruptions for hidden directories/files
-    out = re.sub(
-        r"\b(?:ponto|quando|dot)\s+(?:cache|queix|queche|qu[ée]chi|caxe|caixe|kash|cash)\b",
-        ".cache",
-        out,
-        flags=re.IGNORECASE,
-    )
-    out = re.sub(
-        r"\b(?:ponto|dot)\s+(confidu|config|local|venv|env|git|ssh|bashrc|zshrc|profile|"
-        r"gitignore|envrc|npmrc|dockerignore|vscode|gemini|openjarvis)\b",
-        lambda m: "." + ("config" if m.group(1).casefold() == "confidu" else m.group(1).casefold()),
-        out,
-        flags=re.IGNORECASE,
-    )
-    out = re.sub(
-        r"\b(arquivo|abrir|abra|editar|edite|ler|leia|ver|apagar|remover|pasta)\s+ponto\s+em(?:\s+v)?\b",
-        r"\1 .env",
-        out,
-        flags=re.IGNORECASE,
-    )
-    out = re.sub(
-        r"\bponto\s+vem\b(?=\s+(?:usando|com|no|na|do|da|em|para|pytest|python|teste))",
-        ".venv",
-        out,
-        flags=re.IGNORECASE,
-    )
-
-    # Fix spacing around glued/comma dotfiles and filenames (e.g. 'pasta.cache' -> 'pasta .cache')
-    out = re.sub(
-        r"\b(pasta|diret[óo]rio|arquivo)\s*,?\s*\.([A-Za-z0-9_-]+)\b",
-        lambda m: f"{m.group(1)} .{m.group(2).lower()}",
-        out,
-        flags=re.IGNORECASE,
-    )
-    out = re.sub(
-        r"\barquivo([a-z0-9_-]+\.[a-z0-9]+)\b",
-        r"arquivo \1",
-        out,
-        flags=re.IGNORECASE,
-    )
-
-    # Spoken file extensions ('teste ponto py' -> 'teste.py', 'user ponto json' -> 'user.json')
-    out = re.sub(
-        r"\b([A-Za-z0-9_-]+)\s+ponto\s+(py|js|ts|tsx|jsx|json|css|html|md|sh|txt|yml|yaml|"
-        r"toml|log|sql|sqlite3|conf|cfg|ini|service|env)\b",
-        lambda m: f"{m.group(1)}.{m.group(2).lower()}",
-        out,
-        flags=re.IGNORECASE,
-    )
-
-    # Spoken Unix slash paths ('barra home barra borges barra dev' -> '/home/borges/dev')
-    def _path_repl(match: re.Match[str]) -> str:
-        segments = [seg.strip() for seg in re.split(r"\s+barra\s+", match.group(1), flags=re.IGNORECASE)]
-        if not segments:
-            return match.group(0)
-        first = segments[0].casefold()
-        if first not in _UNIX_PATH_ROOTS and not first.startswith("."):
-            return match.group(0)
-        return "/" + "/".join(segments)
-
-    out = _SPOKEN_PATH_RE.sub(_path_repl, out)
-
-    # Scoped technical phonetic fixes (never alter unrelated ordinary PT phrases like 'pagar a conta')
-    out = re.sub(
-        r"\bpassa(\s+(?:\.[a-z0-9_-]+|ponto\s+\w+|home|tmp|dev|cache)\b)",
-        r"pasta\1",
-        out,
-        flags=re.IGNORECASE,
-    )
-    out = re.sub(
-        r"\bpagar(\s+(?:a|as|o|os|essa|esta|esse|este|minha|meu)?\s*(?:pasta|diret[óo]rio|arquivo|cache|\.[a-z0-9_-]+))",
-        r"apagar\1",
-        out,
-        flags=re.IGNORECASE,
-    )
-    out = re.sub(r"\bpac[\s\-]?m[ae]n\b", "pacman", out, flags=re.IGNORECASE)
-    out = re.sub(
-        r"\b(?:apelende|applende|app\s+lente|hiperland|haiperland|hyperland|iperl[âa]ndia)\b",
-        "Hyprland",
-        out,
-        flags=re.IGNORECASE,
-    )
-    out = re.sub(r"\b(?:p[\s\-]?teste?|pai\s*teste?)\b", "pytest", out, flags=re.IGNORECASE)
-    if re.search(r"\b(?:pasta|diret[óo]rio|limp\w*|apag\w*|remov\w*|pacman|disco|mem[óo]ria|sistema)\b", out, re.IGNORECASE):
-        out = re.sub(r"\b(?:caixe|queix|queche|qu[ée]chi|caxe)\b", "cache", out, flags=re.IGNORECASE)
-
-    return out
+    """Delegate PT-BR spoken tech normalization to modular backend.speech."""
+    return _modular_normalize_spoken_tech_text(text)
 
 
 def clean_transcript(raw_text: str) -> str:
-    """Remove Whisper repetition loops, ambient hallucinations, and PT-BR phonetic typos."""
-    text = re.sub(r"\s+", " ", (raw_text or "")).strip()
-    if not text:
-        return ""
-
-    # Detect and collapse Whisper loop hallucinations like "E aí? E aí? E aí?"
-    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", text) if p.strip()]
-    if len(parts) >= 3:
-        folded_parts = [re.sub(r"[^\wÀ-ÿ ]+", "", p.casefold()).strip() for p in parts]
-        unique_nonempty = {p for p in folded_parts if p}
-        if len(unique_nonempty) == 1:
-            # Pure repeated loop from noise: drop if short filler, otherwise keep single copy
-            single = parts[0]
-            if len(single.split()) <= 4:
-                return ""
-            text = single
-
-    # Also collapse immediate word/phrase n-gram repetition (3+ times in a row)
-    text = re.sub(r"\b((?:[\wÀ-ÿ]+\s+){1,5})\1{2,}", r"\1", text, flags=re.IGNORECASE).strip()
-
-    for pattern, replacement in _PHONETIC_FIXES:
-        text = pattern.sub(replacement, text)
-
-    text = normalize_spoken_tech_text(text)
-
-    folded = text.casefold().strip()
-    if folded in _HALLUCINATIONS:
-        return ""
-    # Reject single filler grunts ("hum", "ãh", "um...")
-    if re.fullmatch(r"(?:um|uh|ah|ãh|hm+|eh+)[.,!? ]*", folded):
-        return ""
-    return text
+    """Delegate conservative post-correction & hallucination filtering to backend.speech."""
+    return _DEFAULT_POST_CORRECTOR.process(raw_text).corrected_text
 
 _STT_LOCK = threading.Lock()
 _STT_BACKEND: Any = None
+_SPEECH_PIPELINE: SpeechPipeline | None = None
+
+
+def _get_speech_pipeline() -> SpeechPipeline:
+    global _SPEECH_PIPELINE
+    if _SPEECH_PIPELINE is None:
+        with _STT_LOCK:
+            if _SPEECH_PIPELINE is None:
+                config = ConfigManager(legacy_json_path=None)
+                config.load()
+                _SPEECH_PIPELINE = SpeechPipeline(config)
+    return _SPEECH_PIPELINE
 _STT_LOADING = False
 _STT_ERROR = ""
 _STT_ACTIVE_MODEL = DEFAULT_WHISPER_MODEL
@@ -551,6 +403,8 @@ def save_voice_config(
             _STT_BACKEND = None
             DEFAULT_WHISPER_MODEL = active_model
             _STT_ACTIVE_MODEL = active_model
+        if _SPEECH_PIPELINE is not None:
+            _SPEECH_PIPELINE.unload()
 
     if voice_or_rate_changed:
         with _EDGE_COOLDOWN_LOCK:
@@ -719,17 +573,21 @@ def _get_stt_backend() -> Any:
 
 def warmup_stt_async() -> bool:
     warmup_tts_async()
-    if _STT_BACKEND is not None and getattr(_STT_BACKEND, "_model", None) is not None:
+    if _SPEECH_PIPELINE is not None and _SPEECH_PIPELINE.status()["loaded"]:
         return True
     if _STT_LOADING:
         return False
 
     def _load() -> None:
+        global _STT_LOADING, _STT_ERROR
+        _STT_LOADING = True
         try:
-            backend = _get_stt_backend()
-            backend._ensure_model()
-        except Exception:
-            pass
+            _get_speech_pipeline().engine.ensure_loaded(model_size=_resolve_default_whisper_model())
+            _STT_ERROR = ""
+        except Exception as exc:
+            _STT_ERROR = str(exc)
+        finally:
+            _STT_LOADING = False
 
     threading.Thread(target=_load, name="oros-stt-warmup", daemon=True).start()
     return True
@@ -880,18 +738,19 @@ def voice_status() -> dict[str, Any]:
 
     cfg = load_voice_config()
     local_piper = _installed_piper_voices()
-    model_loaded = bool(_STT_BACKEND is not None and getattr(_STT_BACKEND, "_model", None) is not None)
+    speech_info = _SPEECH_PIPELINE.status() if _SPEECH_PIPELINE is not None else None
+    model_loaded = bool(speech_info and speech_info["loaded"])
     active_stt_model = _resolve_default_whisper_model()
     return {
         "ok": True,
         "stt": {
             "available": stt_installed,
-            "engine": "openjarvis-faster-whisper",
+            "engine": "faster-whisper",
             "model": _STT_ACTIVE_MODEL if model_loaded else active_stt_model,
             "stt_model": cfg.get("stt_model", active_stt_model),
             "available_models": ["small", "base"],
-            "device": _STT_ACTIVE_DEVICE,
-            "compute_type": _STT_ACTIVE_COMPUTE,
+            "device": speech_info["device"] if speech_info else _STT_ACTIVE_DEVICE,
+            "compute_type": speech_info["compute_type"] if speech_info else _STT_ACTIVE_COMPUTE,
             "loaded": model_loaded,
             "loading": _STT_LOADING,
             "error": _STT_ERROR,
@@ -951,16 +810,23 @@ def _convert_to_wav_16k(audio_bytes: bytes, source_ext: str) -> bytes:
         dst_path.unlink(missing_ok=True)
 
 
-def _collect_valid_segments(segments_iter: Any) -> list[str]:
+def _collect_valid_segments(
+    segments_iter: Any,
+    *,
+    confidence_out: list[float] | None = None,
+) -> list[str]:
     valid_chunks: list[str] = []
     for seg in segments_iter:
         no_speech = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
         avg_lp = float(getattr(seg, "avg_logprob", 0.0) or 0.0)
+        comp_ratio = float(getattr(seg, "compression_ratio", 1.0) or 1.0)
         if no_speech > 0.78 or avg_lp < -1.35:
             continue
         chunk = (seg.text or "").strip()
         if chunk:
             valid_chunks.append(chunk)
+            if confidence_out is not None:
+                confidence_out.append(_segment_confidence(avg_lp, no_speech, comp_ratio))
     return valid_chunks
 
 
@@ -970,68 +836,42 @@ def transcribe_audio(
     mime_type: str = "audio/webm",
     language: str = "pt",
 ) -> dict[str, Any]:
+    """Legacy API facade for the modular speech pipeline."""
     if not audio_bytes or len(audio_bytes) < 256:
         return {"ok": True, "text": "", "empty": True, "duration_ms": 0}
 
-    ext = "webm"
     folded_mime = (mime_type or "").lower()
-    if "ogg" in folded_mime:
-        ext = "ogg"
-    elif "wav" in folded_mime:
-        ext = "wav"
-    elif "mp4" in folded_mime or "m4a" in folded_mime:
-        ext = "mp4"
-    elif "mpeg" in folded_mime or "mp3" in folded_mime:
-        ext = "mp3"
-
+    ext = "ogg" if "ogg" in folded_mime else "wav" if "wav" in folded_mime else (
+        "mp4" if "mp4" in folded_mime or "m4a" in folded_mime else
+        "mp3" if "mpeg" in folded_mime or "mp3" in folded_mime else "webm"
+    )
     started = time.perf_counter()
     try:
-        backend = _get_stt_backend()
-        model = backend._ensure_model()
-
-        decode_kwargs: dict[str, Any] = {
-            "language": language or "pt",
-            "beam_size": 2,
-            "best_of": 2,
-            "without_timestamps": True,
-            "temperature": 0.0,
-            "vad_filter": True,
-            "vad_parameters": {
-                "min_silence_duration_ms": 550,
-                "speech_pad_ms": 320,
-                "threshold": 0.25,
-            },
-            "condition_on_previous_text": False,
-            "no_speech_threshold": 0.68,
-            "compression_ratio_threshold": 2.3,
-            "log_prob_threshold": -1.25,
-            "initial_prompt": WHISPER_PT_INITIAL_PROMPT,
-            "hotwords": WHISPER_PT_HOTWORDS,
-        }
-        try:
-            segments_iter, info = model.transcribe(io.BytesIO(audio_bytes), **decode_kwargs)
-            valid_chunks = _collect_valid_segments(segments_iter)
-        except Exception:
-            if ext == "wav":
-                raise
-            wav_bytes = _convert_to_wav_16k(audio_bytes, ext)
-            segments_iter, info = model.transcribe(io.BytesIO(wav_bytes), **decode_kwargs)
-            valid_chunks = _collect_valid_segments(segments_iter)
-
-        raw_text = " ".join(valid_chunks).strip()
-        text = clean_transcript(raw_text)
-        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        result = _get_speech_pipeline().transcribe(
+            audio_bytes,
+            model_size=_resolve_default_whisper_model(),
+            language=language,
+            convert_fallback=(
+                None if ext == "wav" else lambda payload: _convert_to_wav_16k(payload, ext)
+            ),
+        )
         return {
-            "ok": True,
-            "text": text,
-            "empty": not bool(text),
-            "language": getattr(info, "language", None) or language,
-            "duration_s": round(float(getattr(info, "duration", 0.0) or 0.0), 2),
-            "processing_ms": elapsed_ms,
+            "ok": result.ok,
+            "text": result.text,
+            "raw_text": result.raw_text,
+            "empty": result.empty,
+            "language": result.language,
+            "duration_s": result.duration_s,
+            "processing_ms": int((time.perf_counter() - started) * 1000),
+            "confidence": result.confidence,
+            "requires_confirmation": result.requires_confirmation,
+            "confirmation_prompt": result.confirmation_prompt,
+            "edits_count": len(result.correction.edits) if result.correction else 0,
             "engine": "faster-whisper",
-            "model": getattr(backend, "_model_size", DEFAULT_WHISPER_MODEL),
-            "device": _STT_ACTIVE_DEVICE,
-            "compute_type": _STT_ACTIVE_COMPUTE,
+            "model": result.model,
+            "device": result.device,
+            "compute_type": result.compute_type,
+            **({"error": result.error} if result.error else {}),
         }
     except Exception as exc:
         return {"ok": False, "text": "", "error": f"Falha na transcrição local: {exc}"}

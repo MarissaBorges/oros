@@ -1,29 +1,27 @@
 # Session Snapshot
 
-- Updated: 2026-12-02 (America/Sao_Paulo)
-- Project: oros
-- Branch: main
-- Working tree: `OROS-F21`..`OROS-F26` completed locally on branch `main`; two unrelated staged renames under `frontend/assets/` preserved untouched in the index; no remote push.
+- Updated: 2026-12-03 (America/Sao_Paulo)
+- Project: oros; branch: main (14 commits ahead of origin/main; no push per prior session instruction).
+- Working tree: OROS-F27 in progress with uncommitted code; two staged frontend asset renames belong to earlier user work and were preserved.
 
 ## Current task
-- Active: none (`OROS-F26` completed).
-- Next backlog item: `OROS-F27` (Etapa 2.7 · Modularização `backend/speech/`, Whisper Small, VAD, vocabulário configurável, pós-correção não-alucinatória e benchmark WER).
+- Active: OROS-F28 (inference concurrency). F27 real-voice acceptance was deferred by the user and remains in backlog.
+- Backlog: OROS-F27 (real speech acceptance) and OROS-F29 (integrated evaluation). Legacy Django/OpenJarvis path unification remains a known integration issue.
 
 ## Progress and evidence
-- Inspected `/usr/bin/agy 1.5.17` (`--version`, `--help`, `acp`, `models`, `agent`) and closed Decision #7: controlled subprocess execution (`shell=False`, `--print --output-format json --sandbox --add-dir ...`) behind replaceable `ExternalAgentAdapter`/`AntigravityAdapter`.
-- Implemented `backend/tools/antigravity/` (`adapter.py`, `antigravity_tools.py`, `__init__.py`) with dynamic capability probing, directory/symlink allowlist enforcement, forbidden-flag rejection (`--dangerously-skip-permissions`, `--remote-*`), atomic `sessions.json` + `.log` persistence with `--conversation` resume, `os.killpg` timeout/cancellation, `ExecutionGateway` tools (`antigravity_inspect` P0, `antigravity_plan` P1, `antigravity_execute` P2), and background handler `antigravity_task` in `backend/app/bootstrap.py` / `backend/app/lifecycle.py`.
-- Verified `tests/tools/` + `tests/integration/test_fnd_foundation.py` (`31 passed in 3.78s`) and full offline suite (`170 passed, 1 deselected in 19.32s`), closing `E2-06` and `E2-15` (`verified`) in `.session-manager/notes/fase-2-6-validation.md`.
+- Connected `backend/voice.py::transcribe_audio` to `backend/speech/` pipeline. Browser asks for confirmation on uncertain transcript; wake daemon requests repetition and holds execution.
+- Verified `.venv/bin/pytest --ignore=vendor --deselect=tests/test_api.py::test_vault_notes_endpoint --disable-warnings`: 180 passed, 1 deselected in 14.52 s.
+- Offline Piper synthetic benchmark (18 phrases, CPU/int8): corrected WER base 0.2426, small 0.1541; key-term recall 14/22 vs 19/22; mean latency 461 vs 1277 ms. See `.session-manager/notes/fase-2-7-validation.md`.
+- `git diff --check` and compileall passed before the final documentation changes.
 
-## Decisions and limitations
-- Continuing ADR-0001 (`backend/` in-place) and ADR-0003 (`qwen2.5:3b` resident + `qwen3:4b-instruct` `SPECIALIST` on-demand).
-- Decision #7 (§17) closed: `AntigravityAdapter` subprocess runtime behind `ExecutionGateway`; legacy `backend/coder.py` (`live_terminal.py`) preserved untouched for optional visible interactive terminals.
-- Commits are strictly local (`NO git push`).
+## F28 progress and next actions
+- Added `InferenceManager` priority admission and safe idle unload; integrated with `InferenceRuntime`. New concurrency tests pass; full offline suite: 182 passed, 1 deselected in 14.33 s.
+1. Coordinate Whisper with shared admission and wire automatic idle unload.
+2. Measure ack, inference TTFT and total latency separately and test recovery under load.
+3. Return to F27 real voice benchmark when the user supplies authorized recordings and references.
 
-## Next actions
-1. Review `.session-manager/notes/fase-2-6-validation.md` and approve starting `OROS-F27` (Etapa 2.7 · Whisper & Pipeline de Voz).
-
-## Read first next session
-- `.session-manager/notes/fase-2-6-validation.md`
-- `.session-manager/notes/etapa-2-wbs.md`
+## Read first
+- `.session-manager/TASKS.md`
+- `.session-manager/notes/fase-2-7-validation.md`
 - `.session-manager/TASKS.md`
 - `PROJECT_CONTEXT.md`

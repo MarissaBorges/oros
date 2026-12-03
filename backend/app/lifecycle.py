@@ -43,6 +43,7 @@ from backend.runtime.background.task_scheduler import BackgroundExecutionRuntime
 from backend.runtime.conversation.conversation_manager import ConversationalRuntime
 from backend.runtime.conversation.notification_manager import NotificationManager
 from backend.security.execution_gateway import ExecutionGateway
+from backend.speech import SpeechPipeline
 from backend.tools.antigravity import AntigravityAdapter
 from backend.tools.terminal import CommandExecutor, TerminalSpecialist
 
@@ -91,6 +92,7 @@ class OrosApplication:
         command_executor: CommandExecutor | None = None,
         terminal_specialist: TerminalSpecialist | None = None,
         antigravity_adapter: AntigravityAdapter | None = None,
+        speech_pipeline: SpeechPipeline | None = None,
         tracer: ExecutionTracer | None = None,
         metrics: MetricsCollector | None = None,
         evidence_auditor: EvidenceAuditor | None = None,
@@ -128,6 +130,7 @@ class OrosApplication:
         self.command_executor = command_executor
         self.terminal_specialist = terminal_specialist
         self.antigravity_adapter = antigravity_adapter
+        self.speech_pipeline = speech_pipeline
         self.tracer = tracer
         self.metrics = metrics
         self.evidence_auditor = evidence_auditor

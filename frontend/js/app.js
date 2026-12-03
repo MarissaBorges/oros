@@ -3202,6 +3202,12 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         emptyTurnsStreak = 0;
+        if (result.requires_confirmation && !window.confirm(result.confirmation_prompt || `Você disse: "${text}"?`)) {
+          voiceState.textContent = "Comando não confirmado";
+          voiceTranscript.textContent = text;
+          stopVoiceSession(false);
+          return;
+        }
         voiceState.textContent = "OROS processando...";
         voiceTranscript.textContent = text;
         await sendMessage(text, { speak: true, target: state.view });

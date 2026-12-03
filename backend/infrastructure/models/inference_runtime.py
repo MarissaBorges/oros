@@ -9,6 +9,7 @@ from typing import Any
 from backend.contracts.models import ModelRequest, ModelResponse, ProviderHealth, RoutingDecision
 from backend.core.model_router import ModelRouter
 from .provider import ModelProvider
+from .inference_manager import InferenceManager
 
 
 @dataclass
@@ -16,6 +17,7 @@ class InferenceRuntime:
     provider: ModelProvider
     router: ModelRouter
     providers: dict[str, ModelProvider] = field(default_factory=dict)
+    inference_manager: InferenceManager = field(default_factory=InferenceManager)
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
     _active_model: str | None = field(default=None, init=False, repr=False)
     _active_provider_name: str | None = field(default=None, init=False, repr=False)
@@ -59,6 +61,13 @@ class InferenceRuntime:
         request: ModelRequest,
         call: Any,
     ) -> tuple[ModelResponse, RoutingDecision]:
+        kind = str(request.metadata.get("task_kind") or "conversation")
+        with self.inference_manager.lease(kind):
+            return self._execute_under_lease(request, call)
+
+    def _execute_under_lease(
+        self, request: ModelRequest, call: Any
+    ) -> tuple[ModelResponse, RoutingDecision]:
         routed, decision, target_provider, prev_model, prev_provider = self._prepare_and_route(
             request
         )
@@ -99,3 +108,31 @@ class InferenceRuntime:
 
     def health_check(self) -> ProviderHealth:
         return self.provider.health_check()
+
+    def active_state(self) -> tuple[str | None, str | None]:
+        """Return currently resident ``(model_name, provider_name)`` if tracked."""
+        with self._lock:
+            return self._active_model, self._active_provider_name
+
+    def unload_active(self) -> bool:
+        """Explicitly unload the currently resident model to free VRAM."""
+        with self.inference_manager.lease("whisper"):
+            return self._unload_active_under_lease()
+
+    def _unload_active_under_lease(self) -> bool:
+        with self._lock:
+            model_name = self._active_model
+            provider_name = self._active_provider_name
+        if not model_name:
+            return False
+        target = self.providers.get(provider_name, self.provider) if provider_name else self.provider
+        unloaded = bool(target.unload(model_name))
+        if unloaded:
+            with self._lock:
+                if self._active_model == model_name:
+                    self._active_model = None
+                    self._active_provider_name = None
+        return unloaded
+
+    def unload_if_idle(self) -> bool:
+        return self.inference_manager.unload_if_idle(self._unload_active_under_lease)

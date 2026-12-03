@@ -1,0 +1,8 @@
+# Etapa 2.7 — validação parcial (2026-12-03)
+
+- `backend/speech/` implementa VAD PCM e parâmetros Silero, Whisper, vocabulário YAML, pós-correção conservadora, gate de confiança e métricas.
+- `backend/voice.py::transcribe_audio` agora usa o pipeline modular. A interface pede confirmação antes de enviar uma transcrição incerta; o wake daemon solicita repetição e não executa esse comando.
+- `.venv/bin/pytest --ignore=vendor --deselect=tests/test_api.py::test_vault_notes_endpoint --disable-warnings`: **180 passed, 1 deselected** (14.52 s).
+- Benchmark offline `HF_HUB_OFFLINE=1 .venv/bin/python tests/benchmarks/benchmark_whisper_f27.py --json-out /tmp/oros-f27-benchmark.json`: 18 frases PT-BR sintetizadas por Piper, `base` e `small` em CPU/int8, corpus idêntico. Média de WER corrigido: **0,2426 → 0,1541** (redução relativa de 36,5%). Recall de termos-chave: **14/22 → 19/22**. Latência média por frase: **461 → 1277 ms**. Correções que pioraram WER: **0/18** em ambos. Resultado completo em `/tmp/oros-f27-benchmark.json` (artefato temporário).
+- Limite: corpus sintético não valida melhora na voz do operador. Falta corpus de gravações reais autorizadas com transcrições de referência. `E2-09` permanece **parcial**; `E2-10` tem testes de fala sintetizada e silêncio, mas ainda requer validação com ruído e microfone reais. A medição de RAM foi sequencial no mesmo processo, portanto não representa pico isolado de cada modelo.
+- Próximo passo: executar `--manifest <caminho>` com gravações reais e referências para medir WER, termos, latência e correções incorretas; reavaliar o limiar de confiança com esses casos.

@@ -4,7 +4,19 @@
 
 ## Active
 
-_Nenhuma tarefa ativa no momento; `OROS-F26` concluída localmente. Próxima tarefa do backlog: `OROS-F27`._
+### OROS-F28 — [Etapa 2.8 · Execução Independente] InferenceManager, Concorrência LLM/Whisper e Recovery
+
+- Status: in_progress
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-03
+- Objective: Implementar `InferenceManager` e `ModelLifecycle` (unload ocioso, políticas de prioridade e semáforo de concorrência em 16 GB RAM / 4 GB VRAM), conectar confirmações imediatas determinísticas com métricas separadas da inferência e validar concorrência e recuperação pós-falha.
+- Acceptance criteria:
+  - [ ] 2.8.1 Implementar `InferenceManager` e `ModelLifecycle` com unload ocioso, prioridades (conversa/Whisper > pesquisa/diagnóstico > indexação) e coordenação LLM/Whisper (`E2-13`)
+  - [ ] 2.8.2 Validar conversa instantânea não bloqueada por tarefas em background com métricas separadas (`ack_latency_ms` vs `inference_ttft_ms`) e recuperação de estado (`E2-11`, `E2-12`, `E2-16`)
+- Progress: `InferenceManager` serializa chamadas de modelo por prioridade (conversa/Whisper > pesquisa/diagnóstico > indexação) e só permite `unload_if_idle` sem chamada ou espera concorrente; integrado a `InferenceRuntime`.
+- Evidence: `tests/unit/test_inference_manager_f28.py`: 2 passed; suíte offline: 182 passed, 1 deselected (14.33 s).
+- Remaining: integrar a mesma admissão ao Whisper sem deadlock, acionar unload ocioso no ciclo de vida, medir separadamente ack/TTFT/tempo total e validar recovery sob carga.
+- Next action: Conectar Whisper à coordenação compartilhada e testar concorrência real/recuperação; validação de voz real de F27 continua adiada pelo usuário.
 
 ## Backlog
 
@@ -12,24 +24,15 @@ _Nenhuma tarefa ativa no momento; `OROS-F26` concluída localmente. Próxima tar
 
 - Status: backlog
 - Created: 2026-12-02T14:20:00-03:00
-- Updated: 2026-12-02
+- Updated: 2026-12-03
 - Objective: Modularizar o pipeline existente de `backend/voice.py` (`faster-whisper` + `small` + Silero VAD) em `backend/speech/`, tornar o vocabulário de domínio configurável, adicionar pós-correção sem alucinação e gate de confiança, e validar ganho mensurável de WER sobre Whisper Base em dataset real.
 - Acceptance criteria:
-  - [ ] 2.7.1 Modularizar `backend/speech/` (`asr/whisper/`, `asr/vad/`, `asr/correction/`, `pipeline/`) preservando compatibilidade com `backend/voice.py` (`E2-10`)
-  - [ ] 2.7.2 Configurar vocabulário YAML (`O.R.O.S.`, `NOMOS`, `SPECTOR`, `Antigravity`, termos técnicos), pós-correção não-alucinatória e gate de confirmação por baixa confiança
+  - [x] 2.7.1 Modularizar `backend/speech/` (`asr/whisper/`, `asr/vad/`, `asr/correction/`, `pipeline/`) preservando compatibilidade com `backend/voice.py` (`E2-10`)
+  - [x] 2.7.2 Configurar vocabulário YAML (`O.R.O.S.`, `NOMOS`, `SPECTOR`, `Antigravity`, termos técnicos), pós-correção não-alucinatória e gate de confirmação por baixa confiança
   - [ ] 2.7.3 Criar dataset e harness de avaliação de voz medindo WER, termos-chave, latência e taxa de correção incorreta comparando `base` vs `small` (`E2-09`, `E2-13`)
-- Next action: Depende da conclusão de `OROS-F21`.
-
-### OROS-F28 — [Etapa 2.8 · Execução Independente] InferenceManager, Concorrência LLM/Whisper e Recovery
-
-- Status: backlog
-- Created: 2026-12-02T14:20:00-03:00
-- Updated: 2026-12-02
-- Objective: Implementar `InferenceManager` e `ModelLifecycle` (unload ocioso, políticas de prioridade e semáforo de concorrência em 16 GB RAM / 4 GB VRAM), conectar confirmações imediatas determinísticas com métricas separadas da inferência e validar concorrência e recuperação pós-falha.
-- Acceptance criteria:
-  - [ ] 2.8.1 Implementar `InferenceManager` e `ModelLifecycle` com unload ocioso, prioridades (conversa/Whisper > pesquisa/diagnóstico > indexação) e coordenação LLM/Whisper (`E2-13`)
-  - [ ] 2.8.2 Validar conversa instantânea não bloqueada por tarefas em background com métricas separadas (`ack_latency_ms` vs `inference_ttft_ms`) e recuperação de estado (`E2-11`, `E2-12`, `E2-16`)
-- Next action: Depende da conclusão de `OROS-F22`..`OROS-F27`.
+- Evidence: [fase-2-7-validation.md](notes/fase-2-7-validation.md); 180 passed, 1 deselected; benchmark sintético 18 amostras, WER 0,2426 (base) vs 0,1541 (small).
+- Deferred by user on 2026-12-03: retomar após F28; aceite E2-09 em voz real depende de gravações autorizadas com transcrições de referência.
+- Next action: Ao retomar, executar benchmark `--manifest` com corpus real; depois validar E2-09/E2-10 e encerrar F27.
 
 ### OROS-F29 — [Etapa 2.9 · Avaliação Final] Bateria E2E, Métricas §13.1, Fechamento de Decisões §17 e Aceite
 
@@ -41,7 +44,6 @@ _Nenhuma tarefa ativa no momento; `OROS-F26` concluída localmente. Próxima tar
   - [ ] 2.9.1 Executar suíte E2E completa validando `E2-01`..`E2-17` em modo offline/local e registrar as 12 métricas obrigatórias de §13.1
   - [ ] 2.9.2 Fechar as 8 decisões técnicas de §17 com evidências reais, documentar limitações conhecidas e passar `session_manager.py audit`
 - Next action: Depende da conclusão de `OROS-F21`..`OROS-F28`.
-
 ## Completed
 
 ### OROS-F26 — [Etapa 2.6 · Antigravity CLI] Inspeção de Capacidades e AntigravityAdapter Independente
