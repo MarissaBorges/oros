@@ -13,7 +13,7 @@ Fonte: `spector.md` §5 e §13 F04. Banco: o mesmo SQLite WAL do Core, migraçã
 - `OutreachDraft`: empresa, campanha e vínculos opcionais a contato, serviço e hipótese. O repositório bloqueia aprovação e envio até os fluxos governados F13/F14.
 - `Conversation` e `ConversationMessage`: diálogo externo com potencial cliente e mensagens imutáveis. São distintos das sessões usuário↔O.R.O.S. do Core.
 - `Handoff`: pedido de transferência humana ligado à conversa.
-- `Service` e `ServiceVersion`: catálogo comercial e snapshots numerados. Cada `save(Service)` cria nova versão imutável; edição via F05 ainda não foi exposta.
+- `Service` e `ServiceVersion`: catálogo comercial e snapshots numerados. Cada `save(Service)` cria nova versão imutável; F05 expõe cadastro, edição com versão esperada, busca e arquivamento sem apagar histórico.
 
 ## Integridade e histórico
 
@@ -25,5 +25,5 @@ Fonte: `spector.md` §5 e §13 F04. Banco: o mesmo SQLite WAL do Core, migraçã
 ## Limites desta fase
 
 - Sem migração de dados antigos, pois não havia tabelas comerciais. Nenhuma tabela Core foi removida ou alterada.
-- Sem API comercial ou UI; F04 é persistência e contratos. F05 implementará cadastro e regras da base de serviços; F09 implementará scoring; F13/F14 aprovações e envio.
+- F04 foi persistência e contratos. F05 adicionou API/tela apenas para a base de serviços. F09 implementará scoring; F13/F14 aprovações e envio.
 - PII em contatos ainda depende das políticas de retenção/privacidade da F19; F04 não coleta nem envia dados.

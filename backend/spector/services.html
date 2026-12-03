@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spector · Base de serviços</title>
+  <style>
+    :root { color-scheme: dark; font: 15px/1.5 Inter, system-ui, sans-serif; background: oklch(17% .012 255); color: oklch(91% .006 255); --line: oklch(35% .015 255); --muted: oklch(68% .015 255); --accent: oklch(74% .12 175); }
+    * { box-sizing: border-box; } body { margin: 0; } button, input, textarea, select { font: inherit; } button { cursor: pointer; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.5rem; border-bottom: 1px solid var(--line); }
+    h1 { font-size: 1.25rem; margin: 0; } h2 { font-size: 1.1rem; margin: 0 0 1rem; } h3 { font-size: .95rem; margin: 1.5rem 0 .75rem; }
+    .eyebrow { color: var(--accent); text-transform: uppercase; letter-spacing: .14em; font-size: .72rem; font-weight: 700; margin: 0 0 .2rem; }
+    .layout { display: grid; grid-template-columns: minmax(250px, 310px) minmax(0, 1fr); min-height: calc(100vh - 77px); }
+    aside { padding: 1.25rem; border-right: 1px solid var(--line); background: oklch(20% .012 255); }
+    main { padding: clamp(1.25rem, 3vw, 2.5rem); max-width: 1100px; width: 100%; margin: 0 auto; }
+    input, textarea, select { width: 100%; min-height: 2.55rem; border: 1px solid var(--line); border-radius: .45rem; background: oklch(22% .012 255); color: inherit; padding: .6rem .75rem; outline: none; }
+    input:focus, textarea:focus, select:focus, button:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; }
+    textarea { resize: vertical; min-height: 6rem; } label { display: block; font-size: .84rem; font-weight: 600; margin: 0 0 1rem; } label span { display: block; margin-bottom: .4rem; }
+    .hint { display: block; color: var(--muted); font-size: .76rem; font-weight: 400; margin-top: .3rem; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1rem; }
+    .wide { grid-column: 1 / -1; } .toolbar { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+    button { border: 1px solid var(--line); background: oklch(26% .012 255); color: inherit; border-radius: .45rem; padding: .56rem .9rem; }
+    button:hover { background: oklch(32% .018 255); } button:disabled { opacity: .5; cursor: not-allowed; }
+    .primary { background: var(--accent); border-color: var(--accent); color: oklch(17% .02 175); font-weight: 700; }
+    .primary:hover { background: oklch(80% .12 175); }
+    .danger { color: oklch(77% .11 25); } .muted { color: var(--muted); }
+    #service-list { list-style: none; padding: 0; margin: 1rem 0; } #service-list li { margin-bottom: .4rem; }
+    #service-list button { display: block; width: 100%; text-align: left; padding: .8rem; }
+    #service-list button[aria-current="true"] { border-color: var(--accent); }
+    #service-list small { display: block; color: var(--muted); margin-top: .15rem; }
+    #feedback { min-height: 1.8rem; margin: .7rem 0; color: var(--accent); } #feedback.error { color: oklch(77% .11 25); }
+    details { border-top: 1px solid var(--line); padding: 1rem 0; } summary { cursor: pointer; font-weight: 600; }
+    #history { margin: .7rem 0; padding-left: 1.3rem; color: var(--muted); }
+    @media (max-width: 800px) { .layout { grid-template-columns: 1fr; } aside { border-right: 0; border-bottom: 1px solid var(--line); } .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header><div><p class="eyebrow">OROS / Spector</p><h1>Base de serviços</h1></div><a href="/" style="color:var(--muted)">Voltar ao OROS</a></header>
+  <div class="layout">
+    <aside aria-label="Serviços cadastrados">
+      <div class="toolbar"><button id="new" type="button" class="primary">Novo serviço</button></div>
+      <label style="margin-top:1.2rem"><span>Buscar serviços</span><input id="search" type="search" placeholder="Nome, problema, case…"></label>
+      <label><input id="archived-filter" type="checkbox" style="width:auto;min-height:auto"> Mostrar arquivados</label>
+      <ul id="service-list" aria-live="polite"></ul>
+    </aside>
+    <main>
+      <h2 id="editor-title">Novo serviço</h2>
+      <p class="muted">Documente a oferta antes de ativá-la. Cada alteração salva gera uma versão imutável.</p>
+      <p id="feedback" role="status" aria-live="polite"></p>
+      <form id="editor">
+        <div class="grid">
+          <label><span>Nome *</span><input name="name" required maxlength="200"></label>
+          <label><span>Slug *</span><input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="meu-servico"></label>
+          <label class="wide"><span>Resumo</span><input name="short_description" maxlength="500"></label>
+          <label class="wide"><span>Documentação completa</span><textarea name="full_description"></textarea></label>
+          <label><span>Categoria</span><input name="category"></label>
+          <label><span>Mercado alvo</span><input name="target_market"></label>
+          <label class="wide"><span>Perfil ideal de cliente</span><textarea name="ideal_customer_profile"></textarea></label>
+        </div>
+        <h3>Entrega e adequação</h3><div class="grid" id="knowledge-fields"></div>
+        <h3>Comercial</h3><div class="grid">
+          <label><span>Modelo de preço</span><input name="pricing_model"></label><label><span>Informações de preço</span><input name="pricing_information"></label>
+        </div><div class="grid" id="sales-fields"></div>
+        <div class="grid"><label><span>Estado</span><select name="status"><option value="draft">Rascunho</option><option value="active">Ativo</option><option value="archived" disabled>Arquivado</option></select></label></div>
+        <div class="toolbar"><button class="primary" id="save" type="submit">Salvar serviço</button><button class="danger" id="archive" type="button" hidden>Arquivar</button><span id="version" class="muted"></span></div>
+      </form>
+      <details id="history-panel" hidden><summary>Histórico de versões</summary><ol id="history"></ol></details>
+    </main>
+  </div>
+  <script>
+    const groups = {
+      'knowledge-fields': [['problems_solved','Problemas resolvidos'],['benefits','Benefícios'],['deliverables','Entregáveis'],['requirements','Requisitos'],['limitations','Limitações']],
+      'sales-fields': [['case_studies','Cases'],['sales_arguments','Argumentos'],['objections','Objeções'],['responses_to_objections','Respostas a objeções'],['keywords','Palavras-chave']]
+    };
+    const lists = Object.values(groups).flat().map(([key]) => key);
+    for (const [container, fields] of Object.entries(groups)) for (const [key, title] of fields) {
+      const label = document.createElement('label'); label.innerHTML = `<span>${title}</span><textarea name="${key}"></textarea><small class="hint">Um item por linha</small>`;
+      document.getElementById(container).append(label);
+    }
+    const form = document.getElementById('editor'), feedback = document.getElementById('feedback');
+    let current = null, currentVersion = null, services = [];
+    const cookie = () => document.cookie.split('; ').find(v => v.startsWith('csrftoken='))?.split('=')[1] || '';
+    async function request(path, options = {}) {
+      const response = await fetch('/api/spector/' + path, { credentials: 'same-origin', ...options,
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': cookie(), ...(options.headers || {}) } });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Não foi possível concluir a operação.');
+      return data;
+    }
+    function message(text, error = false) { feedback.textContent = text; feedback.classList.toggle('error', error); }
+    function reset() { current = null; currentVersion = null; form.reset(); form.querySelector('[name=status]').disabled = false;
+      document.getElementById('editor-title').textContent = 'Novo serviço'; document.getElementById('version').textContent = '';
+      document.getElementById('archive').hidden = true; document.getElementById('history-panel').hidden = true;
+      document.getElementById('save').disabled = false; message(''); renderList(); }
+    function renderList() {
+      const list = document.getElementById('service-list'); list.replaceChildren();
+      if (!services.length) { const item = document.createElement('li'); item.className = 'muted'; item.textContent = 'Nenhum serviço encontrado. Cadastre uma oferta ou ajuste a busca.'; list.append(item); return; }
+      for (const service of services) { const item = document.createElement('li'), button = document.createElement('button');
+        button.type = 'button'; button.setAttribute('aria-current', String(service.id === current));
+        const name = document.createElement('strong'), meta = document.createElement('small'); name.textContent = service.name;
+        meta.textContent = `${service.status} · ${service.category || 'Sem categoria'}`; button.append(name, meta);
+        button.onclick = () => openService(service.id); item.append(button); list.append(item); }
+    }
+    async function refresh() { const q = encodeURIComponent(document.getElementById('search').value);
+      const archived = document.getElementById('archived-filter').checked ? '1' : '0';
+      try { services = (await request(`services?q=${q}&include_archived=${archived}`)).services; renderList(); }
+      catch (error) { message(error.message, true); } }
+    async function openService(id) { try { const service = await request(`services/${encodeURIComponent(id)}`);
+      const versions = (await request(`services/${encodeURIComponent(id)}/versions`)).versions;
+      current = id; currentVersion = versions[0]?.version || 1; form.reset();
+      for (const [key, value] of Object.entries(service)) { const field = form.elements.namedItem(key); if (!field) continue;
+        field.value = lists.includes(key) ? value.join('\n') : (value ?? ''); }
+      const archived = service.status === 'archived'; form.querySelector('[name=status]').disabled = archived;
+      document.getElementById('save').disabled = archived; document.getElementById('archive').hidden = archived;
+      document.getElementById('editor-title').textContent = service.name; document.getElementById('version').textContent = `Versão ${currentVersion}`;
+      const history = document.getElementById('history'); history.replaceChildren();
+      for (const version of versions) { const item = document.createElement('li'); item.textContent = `v${version.version} · ${new Date(version.created_at).toLocaleString('pt-BR')} · ${version.change_description}`; history.append(item); }
+      document.getElementById('history-panel').hidden = false; message(archived ? 'Serviço arquivado. O histórico permanece disponível.' : ''); renderList();
+    } catch (error) { message(error.message, true); } }
+    form.onsubmit = async event => { event.preventDefault(); const payload = Object.fromEntries(new FormData(form));
+      for (const key of lists) payload[key] = String(payload[key] || '').split('\n').map(v => v.trim()).filter(Boolean);
+      for (const key of ['category','target_market','ideal_customer_profile','pricing_model','pricing_information']) if (!payload[key]) payload[key] = null;
+      const button = document.getElementById('save'); button.disabled = true;
+      try { const service = current
+        ? await request(`services/${encodeURIComponent(current)}`, { method: 'PATCH', body: JSON.stringify({ ...payload, expected_version: currentVersion }) })
+        : await request('services', { method: 'POST', body: JSON.stringify(payload) });
+        await refresh(); await openService(service.id); message('Serviço salvo com sucesso.'); }
+      catch (error) { message(error.message, true); button.disabled = false; } };
+    document.getElementById('archive').onclick = async () => { if (!current || !confirm('Arquivar este serviço? O histórico continuará disponível.')) return;
+      try { await request(`services/${encodeURIComponent(current)}/archive`, { method: 'POST', body: JSON.stringify({ expected_version: currentVersion }) });
+        await refresh(); await openService(current); message('Serviço arquivado.'); } catch (error) { message(error.message, true); } };
+    document.getElementById('new').onclick = reset;
+    document.getElementById('search').oninput = refresh;
+    document.getElementById('archived-filter').onchange = refresh;
+    refresh();
+  </script>
+</body>
+</html>

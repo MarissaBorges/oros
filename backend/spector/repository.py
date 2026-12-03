@@ -97,7 +97,7 @@ class SpectorRepository:
                 if hypothesis is None or (hypothesis["company_id"], hypothesis["campaign_id"]) != (record.company_id, record.campaign_id):
                     raise ValueError("Draft hypothesis must match company and campaign")
 
-    def save(self, record: models.Record) -> models.Record:
+    def save(self, record: models.Record, *, expected_version: int | None = None) -> models.Record:
         record_type = type(record)
         table = self._table(record_type)
         data = record.model_dump(mode="json")
@@ -112,6 +112,13 @@ class SpectorRepository:
         with self.db.transaction() as conn:
             self._validate_links(conn, record)
             exists = conn.execute(f"SELECT created_at FROM {table} WHERE id=?", (record.id,)).fetchone()
+            if expected_version is not None:
+                if not isinstance(record, models.Service) or expected_version < 1:
+                    raise ValueError("Expected version applies only to existing services")
+                current = conn.execute("SELECT COALESCE(MAX(version),0) FROM spector_service_version WHERE service_id=?",
+                                       (record.id,)).fetchone()[0]
+                if not exists or current != expected_version:
+                    raise ValueError("Service version conflict")
             if exists:
                 if record_type in (models.ConversationMessage, models.ServiceVersion):
                     raise ValueError("Append-only Spector record cannot be updated")

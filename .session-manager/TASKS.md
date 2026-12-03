@@ -4,9 +4,22 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F05 é a próxima.
+Nenhuma fase Spector em execução; F06 é a próxima.
 
 ## Completed
+
+### SPECTOR-F05 — [Spector · Etapa 02] Base de conhecimento comercial
+
+- Status: completed (offline)
+- Created: 2026-12-03
+- Updated: 2026-12-03
+- Objective: Expor cadastro, edição, arquivamento, versionamento e recuperação do catálogo de serviços com interface inicial.
+- Acceptance criteria:
+  - [x] Campos de documentação, cases, problemas, requisitos, limitações, argumentos e objeções editáveis
+  - [x] Busca por conteúdo e campanha, versões imutáveis e conflitos de edição bloqueados
+  - [x] API/UI local, CSRF, validações, reinício, testes F04/F05, regressão offline e Django check
+- Evidence: `docs/spector/phases/F05_AUDIT.md`; 5 testes F05, 6 testes F04 e regressão offline passaram.
+- Next action: F06 Discovery Engine; não iniciar comunicação externa.
 
 ### SPECTOR-F04 — [Spector · Etapa 02] Modelo de dados comercial
 

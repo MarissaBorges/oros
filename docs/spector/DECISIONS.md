@@ -11,3 +11,5 @@
 7. Agentes Spector são perfis sobre `SpectorInference` e `BackgroundExecutionRuntime`; ferramentas usam `ToolRegistry`/`ExecutionGateway` e capacidades explícitas. Motivo: a auditoria não comprovou necessidade de outro runtime OpenJarvis. Estado: implementado e testado offline em F03.
 
 8. O Spector usa o SQLite WAL/migrações do Core, mas possui tabelas próprias para evidências de empresas e conversas com leads, semanticamente distintas dos registros operacionais do Core. Documento/domínio são chaves únicas; nome/localização apenas sugere candidatos. Estado: implementado e testado offline em F04.
+
+9. A base de serviços é editada via `ServiceCatalog` com snapshots imutáveis, versão esperada em cada escrita e arquivamento em vez de exclusão. Busca textual é SQL parametrizado sobre o catálogo atual, com filtro opcional por campanha. A interface inicial usa rota local e CSRF; autenticação/controle de acesso em rede fica pendente antes de exposição externa. Estado: implementado e testado offline em F05.
