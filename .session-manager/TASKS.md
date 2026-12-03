@@ -4,9 +4,23 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F03 aguardando início.
+Nenhuma fase Spector em execução; F04 é a próxima.
 
 ## Completed
+
+### SPECTOR-F03 — [Spector · Etapa 01] Agentes e execução governada
+
+- Status: completed (offline)
+- Created: 2026-12-03
+- Updated: 2026-12-03
+- Objective: Inicializar perfis de agentes, registrar capacidades, executar tarefas pelo Core, interceptar ferramentas no Gateway e registrar eventos/resultados.
+- Acceptance criteria:
+  - [x] Perfis e capacidades explícitas, execução síncrona e background persistente
+  - [x] Ferramentas permitidas/negadas, Guardian falho, aprovação humana e limites testados
+  - [x] Local/OpenAI simulados, provider falho, timeout/schema inválido e regressão documentados
+- Evidence: `docs/spector/phases/F03_AUDIT.md`; 7 testes F03, 12 com F23, regressão offline e Django check passaram.
+- Next action: F04 modelo de dados; não iniciar sem ler o estado e contratos.
+
 
 ### SPECTOR-F02 — [Spector · Etapa 01] Integração com Model Router e providers
 

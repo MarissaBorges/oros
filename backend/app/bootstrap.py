@@ -37,6 +37,8 @@ from backend.contracts.policies import PermissionLevel
 from backend.core.application_context import ApplicationContext
 from backend.core.event_bus import EventBus
 from backend.core.model_router import DefaultModelRouter
+from backend.spector.agents import SpectorAgents
+from backend.spector.inference import SpectorInference
 from backend.infrastructure.models.consumption import ConsumptionManager
 from backend.core.orchestrator import CoreOrchestrator
 from backend.core.planning_engine import BasicPlanningEngine
@@ -638,6 +640,13 @@ def create_application(
         "antigravity_task",
         _build_antigravity_task_handler(antigravity_adapter),
     )
+    spector_agents = SpectorAgents(
+        config_manager, SpectorInference(config_manager, inference_runtime),
+        tool_registry, event_bus, repos.execution_logs,
+    )
+    spector_agents.register_capabilities("discovery", ["web_search"])
+    spector_agents.register_capabilities("research", ["web_search", "web_extract"])
+    spector_agents.attach_background(background_runtime)
     research_mode.attach_background_runtime(background_runtime)
     terminal_specialist.attach_background_runtime(background_runtime)
     antigravity_adapter.attach_background_runtime(background_runtime)
@@ -680,6 +689,7 @@ def create_application(
         conversational_runtime=conversational_runtime,
         notification_manager=notification_manager,
         inference_runtime=inference_runtime,
+        spector_agents=spector_agents,
         local_model_provider=local_model_provider,
         cognitive_engine=cognitive_engine,
         evidence_tracker=evidence_tracker,

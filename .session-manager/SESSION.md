@@ -1,9 +1,9 @@
 # Session Snapshot
 
-- Updated: 2026-12-03 (America/Sao_Paulo); project O.R.O.S., branch `main`, base `4625723`.
-- Active: nenhuma fase Spector; F02 concluída offline. `OROS-F28` permanece pausada. F03 não iniciada.
-- Changed: `backend/spector/`, `backend/infrastructure/models/{openai_provider,inference_runtime,consumption}.py`, `backend/core/model_router.py`, `backend/infrastructure/persistence/migrations/v005_model_usage.py`, contratos/config/bootstrap, testes e `docs/spector/`. `spector.md` é arquivo não rastreado do usuário, preservado.
-- Evidence: F02 25 testes focados passaram; regressão offline passou com `OROS_CFG__RESOURCES__MAX_CPU_PERCENT=100` e 1 teste de vault externo excluído; `manage.py check` 0 issues. Regressão inicial sem override falhou em 7 testes de background porque host/probe estava em 100% CPU (limite padrão 85%).
-- Decisions/limits: ledger central reserva/liquida custo por tokens e persiste por mês; preço padrão apenas `gpt-4o-mini`; API real não chamada; execução de ferramentas segue para F03.
-- Next: revisar `docs/spector/phases/F02_AUDIT.md`; iniciar F03 após aceite; ler contratos Gateway/Guardian.
-- Read first: `docs/spector/IMPLEMENTATION_STATE.md`, `docs/spector/phases/F02_AUDIT.md`, `.session-manager/TASKS.md`.
+- Updated: 2026-12-03 (America/Sao_Paulo); O.R.O.S. `main`.
+- Active: nenhuma; F03 concluída offline, F04 é a próxima. `OROS-F28` continua pausada.
+- Changes F03: `backend/spector/agents.py`, `backend/spector/inference.py`, `backend/cognition/tool_use.py`, `backend/app/bootstrap.py`, `backend/app/lifecycle.py`, `tests/spector/test_agents_f03.py`, `docs/spector/phases/F03*.md`.
+- Evidence: 7 testes F03 e 12 combinados com F23 passaram; regressão offline passou com `OROS_CFG__RESOURCES__MAX_CPU_PERCENT=100`, 1 teste de vault externo excluído; Django check 0 issues.
+- Decisions: capacidades por perfil, Gateway obrigatório, P0 no background, EventBus e logs para resultados; tarefas idempotentes recuperáveis.
+- Limits: API OpenAI real não chamada; continuação de tool calls OpenAI usa observação como nova mensagem, sem `function_call_output`/`previous_response_id`; nenhum fluxo comercial ainda.
+- Next: ler `docs/spector/IMPLEMENTATION_STATE.md`, `phases/F03_AUDIT.md`, guia F04; modelar entidades e migrações comerciais.

@@ -69,6 +69,10 @@ class ToolRegistry:
         self._lock = threading.RLock()
         self._definitions: dict[str, ToolDefinition] = {}
 
+    @property
+    def is_governed(self) -> bool:
+        return self._gateway is not None
+
     def register(self, definition: ToolDefinition) -> None:
         if not definition.name.isidentifier():
             raise ValueError("Invalid or duplicate tool name")
