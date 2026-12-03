@@ -1,0 +1,1 @@
+"""Spector commercial intelligence module."""

@@ -1,9 +1,10 @@
-from django.urls import path
+from django.urls import include, path
 
 from . import views
 
 
 urlpatterns = [
+    path("api/spector/", include("backend.spector.urls")),
     path("", views.frontend, name="frontend"),
     path("api/status", views.status, name="status"),
     path("api/foundation/health", views.foundation_health, name="foundation-health"),

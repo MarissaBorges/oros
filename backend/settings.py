@@ -11,7 +11,7 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
 ]
-INSTALLED_APPS = []
+INSTALLED_APPS = ["backend.spector.apps.SpectorConfig"]
 TEMPLATES = []
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 USE_TZ = True

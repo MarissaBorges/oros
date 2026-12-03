@@ -24,6 +24,9 @@ class ModelsConfig(BaseContract):
     llama_cpp_endpoint: str = Field(default="http://127.0.0.1:8080", min_length=1)
     models_dir: str = Field(default="data/models", min_length=1)
     cloud_monthly_budget_usd: float = Field(default=10.0, ge=0.0)
+    cloud_prices_per_million: dict[str, tuple[float, float, float]] = Field(
+        default_factory=lambda: {"gpt-4o-mini": (0.15, 0.60, 0.075)}
+    )
     default_model: str = Field(default="qwen2.5:3b", min_length=1)
     num_ctx: int = Field(default=4096, ge=512, le=131072)
     profiles: dict[str, str] = Field(
@@ -149,6 +152,15 @@ class EvolutionConfig(BaseContract):
     security_changes_require_approval: Literal[True] = True
 
 
+class SpectorConfig(BaseContract):
+    enabled: bool = False
+    default_provider: Literal["local", "llama_cpp", "openai"] = "local"
+    task_providers: dict[str, Literal["local", "llama_cpp", "openai"]] = Field(default_factory=dict)
+    task_models: dict[str, str] = Field(default_factory=dict)
+    openai_model: str = "gpt-4o-mini"
+    max_output_tokens: int = Field(default=512, ge=1, le=16384)
+
+
 class OrosConfig(BaseContract):
     """Root validated O.R.O.S. configuration model."""
 
@@ -165,3 +177,4 @@ class OrosConfig(BaseContract):
     knowledge: KnowledgeConfig = Field(default_factory=KnowledgeConfig)
     speech: SpeechConfig = Field(default_factory=SpeechConfig)
     evolution: EvolutionConfig = Field(default_factory=EvolutionConfig)
+    spector: SpectorConfig = Field(default_factory=SpectorConfig)
