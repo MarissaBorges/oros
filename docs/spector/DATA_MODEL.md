@@ -1,0 +1,29 @@
+# Modelo de dados Spector — F04
+
+Fonte: `spector.md` §5 e §13 F04. Banco: o mesmo SQLite WAL do Core, migração versionada `v006_spector_foundation.py`. O Django atual usa rotas sem ORM; F04 segue `SQLiteDatabase`/`MigrationRunner` e disponibiliza `SpectorRepository` em `OrosApplication.spector_repository`.
+
+## Entidades e relações
+
+- `Campaign`: objetivo, público, região, configuração e estado; serviços associados por `spector_campaign_service` e empresas descobertas por `spector_campaign_company`, ambos com FKs e vínculo idempotente.
+- `Company`: identidade, domínio, localização e canais. `document_key` normalizado e `website_domain` sem `www` são únicos quando presentes. Nomes iguais não são mesclados. `company_candidates` retorna coincidências exatas de nome e localização para revisão.
+- `Contact`: pertence a uma empresa, pode apontar para evidência da mesma empresa e começa com `consent_status=unknown`.
+- `Evidence`: observação comercial ligada à empresa e opcionalmente campanha, com fonte, confiança, datas e verificação. É distinta de `backend.contracts.evidence.Evidence`, que prova execução operacional.
+- `ProblemHypothesis`: empresa/campanha, grau de confiança, status explícito e evidências por tabela relacional. Hipótese marcada `verified` exige ao menos uma evidência. A relação exige a mesma empresa e campanha.
+- `LeadQualification`: pontuações e justificativa históricas. O cálculo determinístico e os pesos pertencem à F09; F04 persiste resultados, não atribui score por modelo.
+- `OutreachDraft`: empresa, campanha e vínculos opcionais a contato, serviço e hipótese. O repositório bloqueia aprovação e envio até os fluxos governados F13/F14.
+- `Conversation` e `ConversationMessage`: diálogo externo com potencial cliente e mensagens imutáveis. São distintos das sessões usuário↔O.R.O.S. do Core.
+- `Handoff`: pedido de transferência humana ligado à conversa.
+- `Service` e `ServiceVersion`: catálogo comercial e snapshots numerados. Cada `save(Service)` cria nova versão imutável; edição via F05 ainda não foi exposta.
+
+## Integridade e histórico
+
+- FKs SQLite habilitadas, checks de estados/faixas, índices de busca e unicidade parcial de documento, domínio e IDs externos.
+- Triggers validam vínculos entre empresa, contato, evidência, hipótese e conversa mesmo em escrita SQL direta. Mensagens, versões de serviço e histórico são imutáveis no banco.
+- `SpectorRepository.save` opera em transação: registro, vínculos, snapshot de histórico e versão de serviço são gravados juntos ou revertidos juntos. `spector_record_history` registra criação e atualização.
+- Deduplicação automática usa apenas documento normalizado ou domínio. Combinação nome/localização indica candidatos; não autoriza fusão automática.
+
+## Limites desta fase
+
+- Sem migração de dados antigos, pois não havia tabelas comerciais. Nenhuma tabela Core foi removida ou alterada.
+- Sem API comercial ou UI; F04 é persistência e contratos. F05 implementará cadastro e regras da base de serviços; F09 implementará scoring; F13/F14 aprovações e envio.
+- PII em contatos ainda depende das políticas de retenção/privacidade da F19; F04 não coleta nem envia dados.

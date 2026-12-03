@@ -4,9 +4,23 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F04 é a próxima.
+Nenhuma fase Spector em execução; F05 é a próxima.
 
 ## Completed
+
+### SPECTOR-F04 — [Spector · Etapa 02] Modelo de dados comercial
+
+- Status: completed (offline)
+- Created: 2026-12-03
+- Updated: 2026-12-03
+- Objective: Criar entidades, migração, repositórios, relações, histórico e deduplicação comercial no SQLite do Core.
+- Acceptance criteria:
+  - [x] 12 entidades tipadas e migração 6 com FKs, checks, índices e triggers
+  - [x] Repositório transacional, histórico/versionamento, dedup e vínculos validados
+  - [x] Testes de persistência, concorrência, reinício, regressão offline e Django check
+- Evidence: `docs/spector/phases/F04_AUDIT.md`; 6 testes focados passaram; regressão offline final passou com 1 exclusão e override temporário de CPU.
+- Next action: F05 base de serviços, sem antecipar score F09 ou envio F14.
+
 
 ### SPECTOR-F03 — [Spector · Etapa 01] Agentes e execução governada
 

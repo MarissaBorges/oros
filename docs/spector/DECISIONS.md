@@ -9,3 +9,5 @@
 6. O orçamento OpenAI é aplicado no `InferenceRuntime` compartilhado, com reserva e liquidação SQLite por requisição. Preços por modelo ficam em configuração; modelo sem preço é bloqueado. Fallback por erro de orçamento não é permitido. Motivo: limite comum a O.R.O.S. e Spector. Estado: implementado e testado offline em F02.
 
 7. Agentes Spector são perfis sobre `SpectorInference` e `BackgroundExecutionRuntime`; ferramentas usam `ToolRegistry`/`ExecutionGateway` e capacidades explícitas. Motivo: a auditoria não comprovou necessidade de outro runtime OpenJarvis. Estado: implementado e testado offline em F03.
+
+8. O Spector usa o SQLite WAL/migrações do Core, mas possui tabelas próprias para evidências de empresas e conversas com leads, semanticamente distintas dos registros operacionais do Core. Documento/domínio são chaves únicas; nome/localização apenas sugere candidatos. Estado: implementado e testado offline em F04.
