@@ -19,6 +19,9 @@ from backend.infrastructure.models import (
     OpenAIModelProvider,
     create_model_provider,
 )
+from backend.infrastructure.models.consumption import ConsumptionManager
+from backend.infrastructure.persistence.database import MigrationRunner, SQLiteDatabase
+from backend.infrastructure.persistence.migrations import ALL_MIGRATIONS
 
 
 def _cfg(provider: str = "local") -> ConfigManager:
@@ -195,11 +198,12 @@ def test_llama_cpp_provider_inference_tools_structured_health_and_unload() -> No
         assert loading.unload("qwen2.5:3b") is True
 
 
-def test_openai_stub_disabled_budget_cap_and_swappability_e2_17() -> None:
+def test_openai_stub_disabled_budget_cap_and_swappability_e2_17(tmp_path) -> None:
     cfg = _cfg("openai")
+    cfg.update({"models": {"default_model": "gpt-4o-mini", "profiles": {"general": "gpt-4o-mini"}}})
     stub = OpenAIModelProvider(cfg)
     assert stub.health_check().healthy is False
-    with pytest.raises(ModelProviderError, match="disabled in Etapa 2"):
+    with pytest.raises(ModelProviderError, match="requires an API key"):
         stub.infer(_req())
 
     def handler(req: httpx.Request) -> httpx.Response:
@@ -209,14 +213,17 @@ def test_openai_stub_disabled_budget_cap_and_swappability_e2_17() -> None:
             200,
             json={
                 "model": "gpt-4o-mini",
-                "choices": [{"message": {"content": "Resposta cloud simulada."}, "finish_reason": "stop"}],
-                "usage": {"prompt_tokens": 10, "completion_tokens": 5, "estimated_cost_usd": 6.0},
+                "status": "completed",
+                "output": [{"type": "message", "content": [{"type": "output_text", "text": "Resposta cloud simulada."}]}],
+                "usage": {"input_tokens": 10, "output_tokens": 5, "estimated_cost_usd": 6.0},
             },
         )
 
     with httpx.Client(transport=httpx.MockTransport(handler), base_url="https://api.openai.com") as client:
         cloud = OpenAIModelProvider(cfg, client=client)
-        runtime = InferenceRuntime(cloud, DefaultModelRouter(cfg))
+        db = SQLiteDatabase(tmp_path / "usage.sqlite3")
+        MigrationRunner(db, ALL_MIGRATIONS).apply_pending()
+        runtime = InferenceRuntime(cloud, DefaultModelRouter(cfg), providers={"openai": cloud}, consumption_manager=ConsumptionManager(cfg, db))
         resp, _ = runtime.infer(_req())
         assert resp.provider == "openai"
         assert cloud.budget_status().spent_usd == 6.0

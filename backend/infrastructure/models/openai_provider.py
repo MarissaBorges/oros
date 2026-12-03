@@ -1,9 +1,11 @@
-"""Cloud-ready OpenAI stub and monthly budget tracker for Etapa 2."""
+"""OpenAI Responses API adapter behind the shared ModelProvider contract."""
 
 from __future__ import annotations
 
 import threading
 import time
+import os
+import json
 from typing import Any
 
 import httpx
@@ -22,13 +24,12 @@ from .provider import (
     CloudBudgetExceededError,
     ModelProviderError,
     compute_tokens_per_second,
-    normalize_openai_tool_calls,
     parse_structured_content,
 )
 
 
 class OpenAIModelProvider:
-    """Placeholder OpenAI provider disabled by default until Etapa 10 cloud integration."""
+    """Responses API provider; enabled only with an injected client or API key."""
 
     def __init__(
         self,
@@ -39,7 +40,8 @@ class OpenAIModelProvider:
     ) -> None:
         self._config = config_manager
         self._endpoint = endpoint.rstrip("/")
-        self._client = client
+        api_key = os.getenv("OPENAI_API_KEY")
+        self._client = client or (httpx.Client(base_url=self._endpoint, headers={"Authorization": f"Bearer {api_key}"}, timeout=30.0) if api_key else None)
         self._lock = threading.Lock()
         self._requests = self._successes = self._failures = 0
         self._prompt_tokens = self._completion_tokens = 0
@@ -101,55 +103,72 @@ class OpenAIModelProvider:
             with self._lock:
                 self._requests += 1
                 self._failures += 1
-                self._last_error = "DisabledInEtapa2"
+                self._last_error = "MissingOpenAIClient"
             raise ModelProviderError(
-                "OpenAI cloud provider is disabled in Etapa 2 (local-first mode)"
+                "OpenAI provider requires an API key or injected client"
             )
 
         cfg = self._config.get()
         model_name = request.model_name or cfg.models.default_model
         payload: dict[str, Any] = {
             "model": model_name,
-            "messages": [msg.model_dump(exclude_none=True) for msg in request.messages],
+            "input": [msg.model_dump(exclude_none=True) for msg in request.messages],
             "temperature": request.temperature,
+            "store": False,
         }
         if request.max_tokens is not None:
-            payload["max_tokens"] = request.max_tokens
+            payload["max_output_tokens"] = request.max_tokens
         if request.tools:
-            payload["tools"] = request.tools
+            payload["tools"] = [
+                {"type": "function", **tool["function"]} if tool.get("type") == "function" and isinstance(tool.get("function"), dict) else tool
+                for tool in request.tools
+            ]
         if request.response_schema is not None:
-            payload["response_format"] = {
-                "type": "json_schema",
-                "json_schema": {
+            payload["text"] = {"format": {
+                    "type": "json_schema",
                     "name": "oros_structured",
                     "strict": True,
                     "schema": request.response_schema,
-                },
-            }
+            }}
 
         started = time.perf_counter()
         try:
-            response = self._client.post("/v1/chat/completions", json=payload)
+            response = self._client.post("/v1/responses", json=payload)
             response.raise_for_status()
             data = response.json()
-            choices = data.get("choices")
-            if not isinstance(choices, list) or not choices:
-                raise ValueError("missing choices")
-            first = choices[0]
-            message = first["message"]
-            raw_content = message.get("content")
-            content = "" if raw_content is None else raw_content
-            if not isinstance(content, str):
-                raise ValueError("invalid content")
+            if data.get("status") != "completed":
+                raise ValueError(f"response status: {data.get('status')}")
+            output = data.get("output")
+            if not isinstance(output, list):
+                raise ValueError("missing output")
+            texts: list[str] = []
+            tool_calls: list[dict[str, Any]] = []
+            for item in output:
+                if item.get("type") == "message":
+                    for part in item.get("content", []):
+                        if part.get("type") == "refusal":
+                            raise ValueError("model refused structured response")
+                        if part.get("type") == "output_text":
+                            texts.append(part["text"])
+                elif item.get("type") == "function_call":
+                    args = json.loads(item.get("arguments", "{}"))
+                    if not isinstance(args, dict):
+                        raise ValueError("tool arguments must be an object")
+                    tool_calls.append({"id": item["call_id"], "type": "function", "function": {"name": item["name"], "arguments": args}})
+            content = "".join(texts)
             structured = (
                 parse_structured_content(content, request.response_schema)
                 if request.response_schema is not None
                 else None
             )
-            tool_calls = normalize_openai_tool_calls(message.get("tool_calls"))
             usage = data.get("usage") or {}
-            prompt_tokens = int(usage.get("prompt_tokens") or 0)
-            completion_tokens = int(usage.get("completion_tokens") or 0)
+            if not isinstance(usage, dict) or "input_tokens" not in usage or "output_tokens" not in usage:
+                raise ValueError("missing token usage")
+            prompt_tokens = int(usage.get("input_tokens") or 0)
+            completion_tokens = int(usage.get("output_tokens") or 0)
+            cached_tokens = int((usage.get("input_tokens_details") or {}).get("cached_tokens") or 0)
+            if cached_tokens > prompt_tokens:
+                raise ValueError("cached tokens exceed input tokens")
             est_cost = float(usage.get("estimated_cost_usd") or 0.0)
             act_cost = (
                 float(usage["actual_cost_usd"])
@@ -166,10 +185,11 @@ class OpenAIModelProvider:
                 content=content,
                 structured_output=structured,
                 tool_calls=tool_calls,
-                finish_reason=str(first.get("finish_reason") or "stop"),
+                finish_reason="tool_calls" if tool_calls else "stop",
                 usage=ModelUsage(
                     prompt_tokens=prompt_tokens,
                     completion_tokens=completion_tokens,
+                    cached_input_tokens=cached_tokens,
                     total_tokens=prompt_tokens + completion_tokens,
                     latency_ms=latency_ms,
                     estimated_cost_usd=est_cost,
@@ -211,7 +231,7 @@ class OpenAIModelProvider:
                 endpoint=self._endpoint,
                 loaded_models=[],
                 latency_ms=0.0,
-                detail="Cloud provider disabled in Etapa 2",
+                detail="OpenAI client is not configured",
             )
         started = time.perf_counter()
         try:

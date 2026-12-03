@@ -49,6 +49,7 @@ class ModelUsage(BaseContract):
 
     prompt_tokens: int = Field(default=0, ge=0)
     completion_tokens: int = Field(default=0, ge=0)
+    cached_input_tokens: int = Field(default=0, ge=0)
     total_tokens: int = Field(default=0, ge=0)
     latency_ms: float = Field(default=0.0, ge=0.0)
     estimated_cost_usd: float = Field(default=0.0, ge=0.0)

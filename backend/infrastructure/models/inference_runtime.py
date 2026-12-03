@@ -8,7 +8,8 @@ from typing import Any
 
 from backend.contracts.models import ModelRequest, ModelResponse, ProviderHealth, RoutingDecision
 from backend.core.model_router import ModelRouter
-from .provider import ModelProvider
+from .consumption import ConsumptionManager
+from .provider import ModelProvider, ModelProviderError
 from .inference_manager import InferenceManager
 
 
@@ -18,13 +19,17 @@ class InferenceRuntime:
     router: ModelRouter
     providers: dict[str, ModelProvider] = field(default_factory=dict)
     inference_manager: InferenceManager = field(default_factory=InferenceManager)
+    consumption_manager: ConsumptionManager | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
     _active_model: str | None = field(default=None, init=False, repr=False)
     _active_provider_name: str | None = field(default=None, init=False, repr=False)
 
     def _select_provider(self, decision: RoutingDecision) -> ModelProvider:
-        if decision.runtime_name and decision.runtime_name in self.providers:
-            return self.providers[decision.runtime_name]
+        if decision.runtime_name:
+            if decision.runtime_name in self.providers:
+                return self.providers[decision.runtime_name]
+            if decision.runtime_name == "openai":
+                raise ModelProviderError("OpenAI provider is unavailable")
         return self.provider
 
     def _prepare_and_route(
@@ -71,6 +76,10 @@ class InferenceRuntime:
         routed, decision, target_provider, prev_model, prev_provider = self._prepare_and_route(
             request
         )
+        if decision.runtime_name == "openai" and self.consumption_manager is None:
+            raise ModelProviderError("Cloud budget manager is required")
+        if self.consumption_manager is not None:
+            self.consumption_manager.reserve(routed, decision.runtime_name or decision.provider_name, decision.model_name)
         manage_lifecycle = bool(self.providers) or bool(decision.preserve_vram_for)
         if manage_lifecycle and decision.unload_before_load and prev_model and prev_provider is not None:
             prev_provider.unload(prev_model)
@@ -80,7 +89,29 @@ class InferenceRuntime:
                     self._active_provider_name = None
 
         try:
-            response = call(target_provider, routed)
+            try:
+                response = call(target_provider, routed)
+            except ModelProviderError as initial_error:
+                if decision.runtime_name == "openai" or request.model_name or not request.metadata.get("strict_capabilities"):
+                    raise
+                retry_metadata = dict(request.metadata)
+                retry_metadata["exclude_models"] = [decision.model_name]
+                retry = request.model_copy(deep=True, update={"metadata": retry_metadata})
+                try:
+                    retry_routed, retry_decision, retry_provider, _, _ = self._prepare_and_route(retry)
+                except ValueError:
+                    raise initial_error
+                if retry_decision.model_name == decision.model_name:
+                    raise
+                response = call(retry_provider, retry_routed)
+                target_provider = retry_provider
+                decision = retry_decision.model_copy(update={"fallback_used": True, "reason": "local provider failure fallback"})
+            if self.consumption_manager is not None:
+                costs = self.consumption_manager.settle(response)
+                if costs is not None:
+                    response = response.model_copy(update={"usage": response.usage.model_copy(update={
+                        "estimated_cost_usd": costs[0], "actual_cost_usd": costs[1],
+                    })})
         finally:
             if manage_lifecycle and decision.unload_after_use:
                 target_provider.unload(decision.model_name)

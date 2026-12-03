@@ -1,0 +1,9 @@
+# Decisões de integração — 2026-12-03
+
+1. Spector será pacote modular no backend existente; usará `create_application`/Core para execução e SQLite com migrações versionadas. Motivo: evitar runtime e banco paralelos. Estado: planejado, F01/F04.
+2. Toda ação externa Spector passará pelo `ExecutionGateway`; aprovação de primeiro contato terá contrato próprio vinculado a conteúdo, canal, destinatário e versão. Motivo: Guardian legado e gateway genérico ainda não representam esse vínculo. Estado: planejado, F13.
+3. O provider OpenAI foi adaptado à Responses API em F02, com cliente explícito ou chave de ambiente e `store=false`; o domínio usa `ModelProvider`. O custo por tokens passou a ser calculado e persistido centralmente; teste externo não executado. Estado: implementado e validado offline.
+4. Agentes e bus OpenJarvis serão avaliados como adaptadores do Core, sem presumir persistência ou equivalência com o bus OROS. Motivo: `backend/orchestrator.py` instancia seu próprio bus. Estado: pendente, F03.
+5. Execução por fases F00–F20, com testes e estado conciso por fase. Motivo: dependências e economia de contexto em `spector.md` §§12, 16, 19. Estado: adotado.
+
+6. O orçamento OpenAI é aplicado no `InferenceRuntime` compartilhado, com reserva e liquidação SQLite por requisição. Preços por modelo ficam em configuração; modelo sem preço é bloqueado. Fallback por erro de orçamento não é permitido. Motivo: limite comum a O.R.O.S. e Spector. Estado: implementado e testado offline em F02.

@@ -4,9 +4,57 @@
 
 ## Active
 
+Nenhuma fase Spector em execução; F03 aguardando início.
+
+## Completed
+
+### SPECTOR-F02 — [Spector · Etapa 01] Integração com Model Router e providers
+
+- Status: completed (controles financeiros e fallback validados offline)
+- Created: 2026-12-03
+- Updated: 2026-12-03
+- Objective: Integrar perfis Spector ao Model Router e preparar provider OpenAI pela Responses API, mantendo domínio independente de SDK.
+- Acceptance criteria:
+  - [x] Contrato e roteamento Spector testados com providers simulados
+  - [x] Responses API integrada e validada com saídas estruturadas/ferramentas
+  - [x] Limites de custo, fallback e regressão verificados
+- Evidence: `docs/spector/phases/F02_AUDIT.md`; 25 testes focados passaram; regressão offline passou.
+- Next action: F03 somente após revisão do relatório de auditoria F02.
+
+## Completed
+
+### SPECTOR-F00 — [Spector · Etapa 00] Auditoria final do O.R.O.S. Core para o Spector
+
+- Status: completed
+- Created: 2026-12-03T14:40:00-03:00
+- Updated: 2026-12-03
+- Objective: Consolidar a integração real do Spector (módulo de inteligência comercial) com o Core: model router/providers, runtime/background, persistência/migrações, event bus, Guardian/ExecutionGateway, OpenJarvis, endpoints, frontend e testes. Sem funcionalidade comercial.
+- Spec: guia "SPECTOR — Guia de arquitetura e implementação no O.R.O.S." (fornecido pelo usuário em 2026-12-03); plano em `docs/spector/IMPLEMENTATION_PLAN.md`.
+- Acceptance criteria:
+  - [x] `docs/spector/REPOSITORY_AUDIT.md` com caminho, responsabilidade, símbolos/linhas, reuso e lacunas por componente (commit auditado 4625723)
+  - [x] `docs/spector/DECISIONS.md` com decisões de integração e motivos
+  - [x] Mapa de reutilização, lista de lacunas e plano de integração (`IMPLEMENTATION_PLAN.md`, `IMPLEMENTATION_STATE.md`, `phases/F00.md`, `phases/F01.md`)
+  - [x] Testes de imports/inicialização do Core, execução background, Guardian/ExecutionGateway executados com resultados registrados
+  - [x] Cada componente reutilizável com evidência de implementação+teste ou pendência explícita
+- Next action: F01 concluída; documentação em `docs/spector/` e 25 testes direcionados passaram.
+
+### SPECTOR-F01 — [Spector · Etapa 00] Fundação do módulo `backend/spector/`
+
+- Status: completed
+- Created: 2026-12-03T14:40:00-03:00
+- Updated: 2026-12-03
+- Objective: Criar pacote, registro, configuração (habilitado/desabilitado), rotas básicas, logging e estrutura de testes sem alterar comportamento existente.
+- Acceptance criteria:
+  - [x] Importação do módulo e inicialização do Django
+  - [x] Rotas básicas verificadas; config enabled/disabled testada
+  - [x] Regressão do backend existente aprovada
+- Next action: F02 iniciada; regressão offline: 184 testes passaram, 1 excluído.
+
+## Paused
+
 ### OROS-F28 — [Etapa 2.8 · Execução Independente] InferenceManager, Concorrência LLM/Whisper e Recovery
 
-- Status: in_progress
+- Status: paused (2026-12-03: prioridade transferida ao Spector a pedido do usuário)
 - Created: 2026-12-02T14:20:00-03:00
 - Updated: 2026-12-03
 - Objective: Implementar `InferenceManager` e `ModelLifecycle` (unload ocioso, políticas de prioridade e semáforo de concorrência em 16 GB RAM / 4 GB VRAM), conectar confirmações imediatas determinísticas com métricas separadas da inferência e validar concorrência e recuperação pós-falha.
@@ -19,6 +67,15 @@
 - Next action: Conectar Whisper à coordenação compartilhada e testar concorrência real/recuperação; validação de voz real de F27 continua adiada pelo usuário.
 
 ## Backlog
+
+### SPECTOR-ROADMAP — [Spector · Etapas 01–07] Fases F02–F20
+
+- Status: backlog
+- Created: 2026-12-03T14:40:00-03:00
+- Updated: 2026-12-03
+- Objective: Executar sequencialmente F02–F20 (providers, agentes governados, modelo de dados, base de serviços, discovery/research, diagnóstico/qualificação/estratégia, interface/aprovação, WhatsApp/conversas/handoff/políticas, observabilidade/segurança/E2E). Cada fase vira uma task `SPECTOR-Fnn` ao iniciar.
+- Source of truth: `docs/spector/IMPLEMENTATION_PLAN.md` e `docs/spector/IMPLEMENTATION_STATE.md`.
+- Next action: Depende de SPECTOR-F00 e SPECTOR-F01.
 
 ### OROS-F27 — [Etapa 2.7 · Whisper & Voz] Modularização ASR, Correção Contextual e Benchmark WER
 

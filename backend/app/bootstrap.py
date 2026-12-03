@@ -37,6 +37,7 @@ from backend.contracts.policies import PermissionLevel
 from backend.core.application_context import ApplicationContext
 from backend.core.event_bus import EventBus
 from backend.core.model_router import DefaultModelRouter
+from backend.infrastructure.models.consumption import ConsumptionManager
 from backend.core.orchestrator import CoreOrchestrator
 from backend.core.planning_engine import BasicPlanningEngine
 from backend.core.policy_manager import PolicyManager
@@ -45,6 +46,7 @@ from backend.infrastructure.models import (
     InferenceRuntime,
     LlamaCppModelProvider,
     LocalModelProvider,
+    OpenAIModelProvider,
     create_model_provider,
 )
 from backend.infrastructure.persistence.migrations import ALL_MIGRATIONS
@@ -444,6 +446,7 @@ def create_application(
     model_router = DefaultModelRouter(config_manager)
     local_model_provider = create_model_provider(config_manager)
     provider_pool = {
+        "openai": OpenAIModelProvider(config_manager),
         "local": local_model_provider
         if isinstance(local_model_provider, LocalModelProvider)
         else LocalModelProvider(config_manager),
@@ -452,7 +455,8 @@ def create_application(
         else LlamaCppModelProvider(config_manager),
     }
     inference_runtime = InferenceRuntime(
-        local_model_provider, model_router, providers=provider_pool
+        local_model_provider, model_router, providers=provider_pool,
+        consumption_manager=ConsumptionManager(config_manager, db),
     )
     prompt_registry = PromptRegistry(repos.prompts)
     evidence_tracker = EvidenceTracker(repos.evidences, repos.execution_logs)

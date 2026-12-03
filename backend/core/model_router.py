@@ -86,9 +86,13 @@ class DefaultModelRouter:
     ) -> tuple[ModelCatalogEntry | None, bool, str]:
         cfg = self._config_manager.get()
         catalog = [e for e in cfg.models.catalog if e.runtime != "openai"]
+        excluded = {str(name) for name in request.metadata.get("exclude_models", [])}
+        catalog = [e for e in catalog if e.model_name not in excluded]
         if available_runtimes is not None:
             catalog = [e for e in catalog if e.runtime in available_runtimes]
         if not catalog:
+            if request.metadata.get("strict_capabilities"):
+                raise ValueError("No configured local model for requested runtime")
             return None, False, "empty_catalog"
 
         requires_tools = bool(request.tools) or bool(request.metadata.get("requires_tools"))
@@ -104,6 +108,8 @@ class DefaultModelRouter:
         ]
         fallback_used = False
         if not capable:
+            if request.metadata.get("strict_capabilities"):
+                raise ValueError("No local model supports requested capabilities")
             capable = catalog
             fallback_used = True
 
@@ -184,6 +190,17 @@ class DefaultModelRouter:
     def route(self, request: ModelRequest) -> RoutingDecision:
         cfg = self._config_manager.get()
         profile = self.select_profile(request)
+        if request.metadata.get("preferred_runtime") == "openai" or (
+            cfg.models.default_provider == "openai" and not request.metadata.get("preferred_runtime")
+        ):
+            return RoutingDecision(
+                selected_profile=profile,
+                provider_name="openai",
+                runtime_name="openai",
+                model_name=request.model_name or cfg.spector.openai_model,
+                reason="explicit OpenAI provider selection",
+                preserved_context=True,
+            )
         probe_data = self._vram_probe() if self._vram_probe is not None else {}
 
         whisper_active = bool(request.metadata.get("whisper_active", False))

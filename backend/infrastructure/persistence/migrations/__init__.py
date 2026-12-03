@@ -6,8 +6,9 @@ from .v001_initial_foundation import MIGRATION_V001
 from .v002_approvals import MIGRATION_V002
 from .v003_evolution_changes import MIGRATION_V003
 from .v004_knowledge_foundation import MIGRATION_V004
+from .v005_model_usage import MIGRATION_V005
 
-ALL_MIGRATIONS = [MIGRATION_V001, MIGRATION_V002, MIGRATION_V003, MIGRATION_V004]
+ALL_MIGRATIONS = [MIGRATION_V001, MIGRATION_V002, MIGRATION_V003, MIGRATION_V004, MIGRATION_V005]
 
 __all__ = [
     "ALL_MIGRATIONS",
@@ -15,4 +16,5 @@ __all__ = [
     "MIGRATION_V002",
     "MIGRATION_V003",
     "MIGRATION_V004",
+    "MIGRATION_V005",
 ]

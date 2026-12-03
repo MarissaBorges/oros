@@ -1,27 +1,9 @@
 # Session Snapshot
 
-- Updated: 2026-12-03 (America/Sao_Paulo)
-- Project: oros; branch: main (14 commits ahead of origin/main; no push per prior session instruction).
-- Working tree: OROS-F27 in progress with uncommitted code; two staged frontend asset renames belong to earlier user work and were preserved.
-
-## Current task
-- Active: OROS-F28 (inference concurrency). F27 real-voice acceptance was deferred by the user and remains in backlog.
-- Backlog: OROS-F27 (real speech acceptance) and OROS-F29 (integrated evaluation). Legacy Django/OpenJarvis path unification remains a known integration issue.
-
-## Progress and evidence
-- Connected `backend/voice.py::transcribe_audio` to `backend/speech/` pipeline. Browser asks for confirmation on uncertain transcript; wake daemon requests repetition and holds execution.
-- Verified `.venv/bin/pytest --ignore=vendor --deselect=tests/test_api.py::test_vault_notes_endpoint --disable-warnings`: 180 passed, 1 deselected in 14.52 s.
-- Offline Piper synthetic benchmark (18 phrases, CPU/int8): corrected WER base 0.2426, small 0.1541; key-term recall 14/22 vs 19/22; mean latency 461 vs 1277 ms. See `.session-manager/notes/fase-2-7-validation.md`.
-- `git diff --check` and compileall passed before the final documentation changes.
-
-## F28 progress and next actions
-- Added `InferenceManager` priority admission and safe idle unload; integrated with `InferenceRuntime`. New concurrency tests pass; full offline suite: 182 passed, 1 deselected in 14.33 s.
-1. Coordinate Whisper with shared admission and wire automatic idle unload.
-2. Measure ack, inference TTFT and total latency separately and test recovery under load.
-3. Return to F27 real voice benchmark when the user supplies authorized recordings and references.
-
-## Read first
-- `.session-manager/TASKS.md`
-- `.session-manager/notes/fase-2-7-validation.md`
-- `.session-manager/TASKS.md`
-- `PROJECT_CONTEXT.md`
+- Updated: 2026-12-03 (America/Sao_Paulo); project O.R.O.S., branch `main`, base `4625723`.
+- Active: nenhuma fase Spector; F02 concluída offline. `OROS-F28` permanece pausada. F03 não iniciada.
+- Changed: `backend/spector/`, `backend/infrastructure/models/{openai_provider,inference_runtime,consumption}.py`, `backend/core/model_router.py`, `backend/infrastructure/persistence/migrations/v005_model_usage.py`, contratos/config/bootstrap, testes e `docs/spector/`. `spector.md` é arquivo não rastreado do usuário, preservado.
+- Evidence: F02 25 testes focados passaram; regressão offline passou com `OROS_CFG__RESOURCES__MAX_CPU_PERCENT=100` e 1 teste de vault externo excluído; `manage.py check` 0 issues. Regressão inicial sem override falhou em 7 testes de background porque host/probe estava em 100% CPU (limite padrão 85%).
+- Decisions/limits: ledger central reserva/liquida custo por tokens e persiste por mês; preço padrão apenas `gpt-4o-mini`; API real não chamada; execução de ferramentas segue para F03.
+- Next: revisar `docs/spector/phases/F02_AUDIT.md`; iniciar F03 após aceite; ler contratos Gateway/Guardian.
+- Read first: `docs/spector/IMPLEMENTATION_STATE.md`, `docs/spector/phases/F02_AUDIT.md`, `.session-manager/TASKS.md`.
