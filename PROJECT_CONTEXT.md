@@ -41,7 +41,7 @@
 | `backend/knowledge/` | Knowledge Mode (`ResearchMode`, `ResearchSessionFiles`, `KnowledgeContextManager`, `KnowledgeRetriever`, `VaultManager`) |
 | `backend/tools/` | Gateway-controlled tools (`web/`: `web_search`, `web_extract`; `terminal/`: `CommandExecutor`, `TerminalSpecialist`; `antigravity/`: `AntigravityAdapter`, P0–P2 tools) |
 | `backend/infrastructure/persistence/` | SQLite WAL database, versioned migrations, repository protocols and SQLite implementations; migration 6 adds commercial Spector tables |
-| `backend/spector/` | Spector module: governed agents and inference, 12 typed commercial records, versioned service catalog, bounded Discovery Engine and source-bound Research Engine |
+| `backend/spector/` | Spector module: governed agents and inference, 12 typed commercial records, service catalog, bounded Discovery/Research and conservative evidence-backed problem assessments |
 | `backend/observability/` | Structured JSONL logger with secret redaction, execution span tracer, 11 baseline §14.3 metrics, and `EvidenceAuditor` |
 | `backend/views.py`, `backend/urls.py` | Existing Django API/SSE routes + `/api/foundation/health` & `/api/runtime/*` |
 | `backend/orchestrator.py`, `backend/voice.py`, etc. | Existing OROS assistant, voice, vault, guardian, sentinel, coder modules |

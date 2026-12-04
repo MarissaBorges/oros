@@ -4,7 +4,7 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F08 é a próxima. `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
+Nenhuma fase Spector em execução; F09 é a próxima. `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
 
 ### SPECTOR-VAL-01 — Validação F07 com fontes públicas reais
 
@@ -33,6 +33,19 @@ Nenhuma fase Spector em execução; F08 é a próxima. `SPECTOR-SEC-01` e `SPECT
 - Next action: manter visível em cada atualização de fase; não marcar concluída por avanço de F07–F20.
 
 ## Completed
+
+### SPECTOR-F08 — [Spector · Etapa 04] Problem Detection
+
+- Status: completed (offline)
+- Created: 2026-12-04
+- Updated: 2026-12-04
+- Objective: produzir hipóteses comerciais cautelosas ou ausência explícita de hipótese, com evidência rastreável, confiança determinística e impacto condicionado.
+- Acceptance criteria:
+  - [x] Hipótese exige sinais específicos de fontes independentes e permanece marcada como hipótese
+  - [x] Confiança explicável, impacto sustentado separadamente, lacunas e ausência de problema persistidas
+  - [x] Fonte contestada/vencida invalida contexto de agente; testes F08, regressão offline e Django check
+- Evidence: `docs/spector/phases/F08_AUDIT.md`; 10 testes F08, 37 F04–F08, regressão offline e Django check.
+- Next action: F09 Matching/Qualification; preservar `SPECTOR-SEC-01` e `SPECTOR-VAL-01`.
 
 ### SPECTOR-F07 — [Spector · Etapa 03] Research Engine e Evidence Manager
 

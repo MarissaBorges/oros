@@ -1,14 +1,14 @@
 # Estado da implementação Spector
 
-- Fase atual: F07 concluída offline; próxima F08.
-- Concluídas: F00 (auditoria), F01 (fundação), F02 (inferência, consumo e fallback), F03 (agentes governados), F04 (modelo de dados comercial), F05 (base de serviços), F06 (Discovery Engine), F07 (Research/Evidence).
-- Pendentes: F08–F20.
+- Fase atual: F08 concluída offline; próxima F09.
+- Concluídas: F00 (auditoria), F01 (fundação), F02 (inferência, consumo e fallback), F03 (agentes governados), F04 (modelo de dados comercial), F05 (base de serviços), F06 (Discovery Engine), F07 (Research/Evidence), F08 (Problem Detection).
+- Pendentes: F09–F20.
 - Base auditada: `4625723`, branch `main`, 2026-12-03.
 - Arquivos criados: documentação em `docs/spector/`, pacote `backend/spector/`, `tests/spector/test_foundation.py`.
 - Arquivos alterados: `backend/config/schema.py`, `backend/settings.py`, `backend/urls.py`, `.session-manager/TASKS.md`, `.session-manager/SESSION.md`.
-- Testes: `manage.py check` (0 issues); 25 testes F00; 7 testes F01; F02 focados: 25 passaram; F03 focados: 7 passaram; F04 focados: 6 passaram; F05 focados: 6 passaram; F06 focados: 6 passaram; F07 focados: 9 passaram; regressão offline passou com override temporário `MAX_CPU_PERCENT=100` (host em 100% CPU), 1 excluído; Django check sem problemas.
+- Testes: `manage.py check` (0 issues); 25 testes F00; 7 testes F01; F02 focados: 25 passaram; F03 focados: 7 passaram; F04 focados: 6 passaram; F05 focados: 6 passaram; F06 focados: 6 passaram; F07 focados: 9 passaram; F08 focados: 10 passaram; regressão offline passou com override temporário `MAX_CPU_PERCENT=100` (host em 100% CPU), 1 excluído; Django check sem problemas.
 - Problemas: Django legado e Core coexistem; OpenAI usa Responses e custo por tokens calculado no ledger; modelo comercial estruturado na migração 6; aprovação de envio vinculada ainda pendente F13.
-- Próxima tarefa exata: F08, Problem Detection sobre evidências F07; ler `phases/F07_AUDIT.md`.
+- Próxima tarefa exata: F09, Service Matching e Qualification; ler `phases/F08_AUDIT.md` e preservar as pendências abertas.
 
 ## Pendência de segurança aberta — preservar nas próximas fases
 
@@ -30,3 +30,5 @@
 - Relatório F06: `phases/F06_AUDIT.md`; fontes governadas, consultas limitadas, candidatos com origem, dedup forte e retomada.
 
 - Relatório F07: `phases/F07_AUDIT.md`; fontes e trechos rastreáveis, verificação, conflitos, atualidade e retomada.
+
+- Relatório F08: `phases/F08_AUDIT.md`; hipóteses sustentadas por fontes independentes, impacto condicionado e ausência explícita de problema identificado.

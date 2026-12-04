@@ -23,6 +23,7 @@ Fonte: `spector.md` §5 e §13 F04. Banco: o mesmo SQLite WAL do Core, migraçã
 - Deduplicação automática usa apenas documento normalizado ou domínio. Combinação nome/localização indica candidatos; não autoriza fusão automática.
 - F06 acrescenta execução/consultas/hits de discovery na migração 7. Cada hit preserva fonte, URL, consulta, qualidade e decisão; `company_id` pode ser nulo quando a identidade é fraca ou conflitante. Limites e estado de retomada persistem. Essa origem ainda não é `Evidence` verificada da F07.
 - F07 acrescenta execução/jobs/afirmações vinculadas à `Evidence` comercial na migração 8. Um job sem resultado é registrado como `no_result`, sem criar evidência fictícia. Afirmações guardam trecho literal, URL, hash e prazo de revalidação; conflitos e confirmações atualizam o status da evidência com histórico.
+- F08 acrescenta avaliações imutáveis e vínculo à `ProblemHypothesis` na migração 9. A avaliação pode registrar `no_supported_hypothesis` ou `insufficient_evidence` sem criar hipótese. Hipóteses sempre permanecem hipóteses, com suporte, confiança determinística, lacunas e impacto qualitativo apenas quando sustentado.
 
 ## Limites desta fase
 
