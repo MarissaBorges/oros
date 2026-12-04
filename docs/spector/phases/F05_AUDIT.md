@@ -14,7 +14,7 @@ Data: 2026-12-03. Base: `main` após `1ab1618` (F04). Estado: concluída e valid
 
 - `backend/spector/services.py`: regras e operações do catálogo.
 - `backend/spector/services.html`: interface inicial de alimentação e edição.
-- `tests/spector/test_services_f05.py`: cinco testes de catálogo, HTTP/CSRF e recuperação.
+- `tests/spector/test_services_f05.py`: cinco testes originais de catálogo, HTTP/CSRF e recuperação; sexto teste de bloqueio remoto adicionado em 2026-12-04.
 - `docs/spector/phases/F05.md` e `F05_AUDIT.md`.
 
 ## Arquivos alterados
@@ -28,10 +28,11 @@ Data: 2026-12-03. Base: `main` após `1ab1618` (F04). Estado: concluída e valid
 - Os dois testes HTTP falharam inicialmente porque a suíte não configurava `DJANGO_SETTINGS_MODULE`; o setup foi incluído no arquivo de teste e os testes passaram.
 - Não existe exclusão física de serviços: o arquivamento substitui essa operação para cumprir preservação histórica. O CRUD das demais entidades da Etapa 02 continua no repositório F04; seus testes de integridade, deduplicação e reinício foram repetidos com a F05.
 - O Spector está desativado por padrão. A API e a tela foram verificadas pelo Django Client; ainda não houve inspeção visual manual em navegador. O projeto não oferece autenticação própria nessas rotas; antes de exposição em rede, controle de acesso precisa ser implementado. CSRF impede escritas cruzadas em navegador, mas não é autenticação.
+- Correção posterior (2026-12-04): as rotas do catálogo exigem IP de origem loopback e Host local, com teste de rejeição remota. Isso reduz a superfície até existir autenticação/autorização; não substitui esses controles nem autoriza exposição em rede.
 
 ## Evidências
 
-- `.venv/bin/pytest -q tests/spector/test_services_f05.py tests/spector/test_data_f04.py`: 11 testes passaram (5 F05 e 6 F04). Cobrem versões imutáveis, conflito de edição, arquivamento, busca por conteúdo e filtro por campanha, caracteres de busca literais, dados obrigatórios, unicidade de slug, reabertura do banco, API, CSRF, estado desativado e integridade das 12 entidades F04.
+- `.venv/bin/pytest -q tests/spector/test_services_f05.py tests/spector/test_data_f04.py`: 11 testes passaram na entrega original (5 F05 e 6 F04). Cobrem versões imutáveis, conflito de edição, arquivamento, busca por conteúdo e filtro por campanha, caracteres de busca literais, dados obrigatórios, unicidade de slug, reabertura do banco, API, CSRF, estado desativado e integridade das 12 entidades F04. O teste posterior de acesso remoto passou isolado com os demais testes F05.
 - `OROS_CFG__RESOURCES__MAX_CPU_PERCENT=100 .venv/bin/pytest -q --ignore=vendor --deselect=tests/test_api.py::test_vault_notes_endpoint`: passou; 1 teste de vault externo excluído. O override de CPU vale apenas para o processo de teste devido à carga do host.
 - `.venv/bin/python backend/manage.py check`: zero problemas. `git diff --check`: sem erros.
 - `node --check` no JavaScript extraído de `services.html`: sintaxe válida.

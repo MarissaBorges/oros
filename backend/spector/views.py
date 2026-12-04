@@ -1,7 +1,9 @@
 import logging
 import json
+import ipaddress
 import sqlite3
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
@@ -30,6 +32,23 @@ def _enabled() -> bool:
     return ConfigManager().load().spector.enabled
 
 
+def _local_only(request) -> bool:
+    try:
+        address = ipaddress.ip_address(request.META.get("REMOTE_ADDR", ""))
+        hostname = urlsplit("//" + request.get_host()).hostname
+    except ValueError:
+        return False
+    return address.is_loopback and hostname in {"localhost", "127.0.0.1", "::1"}
+
+
+def _availability_error(request):
+    if not _local_only(request):
+        return JsonResponse({"error": "Local access only"}, status=403)
+    if not _enabled():
+        return JsonResponse({"error": "Spector disabled"}, status=404)
+    return None
+
+
 def _body(request) -> dict:
     if len(request.body) > 65536:
         raise ValueError("Request body too large")
@@ -55,16 +74,16 @@ def _error(exc: Exception) -> JsonResponse:
 @ensure_csrf_cookie
 @require_GET
 def services_page(request):
-    if not _enabled():
-        return HttpResponse("Spector desativado", status=404)
+    if error := _availability_error(request):
+        return error
     page = Path(__file__).resolve().parent / "services.html"
     return HttpResponse(page.read_text(encoding="utf-8"), content_type="text/html; charset=utf-8")
 
 
 @csrf_protect
 def services_collection(request):
-    if not _enabled():
-        return JsonResponse({"error": "Spector disabled"}, status=404)
+    if error := _availability_error(request):
+        return error
     if request.method not in ("GET", "POST"):
         return JsonResponse({"error": "Use GET or POST"}, status=405)
     try:
@@ -82,8 +101,8 @@ def services_collection(request):
 
 @csrf_protect
 def service_detail(request, service_id: str):
-    if not _enabled():
-        return JsonResponse({"error": "Spector disabled"}, status=404)
+    if error := _availability_error(request):
+        return error
     if request.method not in ("GET", "PATCH"):
         return JsonResponse({"error": "Use GET or PATCH"}, status=405)
     try:
@@ -103,8 +122,8 @@ def service_detail(request, service_id: str):
 
 @csrf_protect
 def service_archive(request, service_id: str):
-    if not _enabled():
-        return JsonResponse({"error": "Spector disabled"}, status=404)
+    if error := _availability_error(request):
+        return error
     if request.method != "POST":
         return JsonResponse({"error": "Use POST"}, status=405)
     try:
@@ -119,8 +138,8 @@ def service_archive(request, service_id: str):
 
 @require_GET
 def service_versions(request, service_id: str):
-    if not _enabled():
-        return JsonResponse({"error": "Spector disabled"}, status=404)
+    if error := _availability_error(request):
+        return error
     try:
         versions = _catalog().versions(service_id)
         return JsonResponse({"versions": [version.model_dump(mode="json") for version in versions]})

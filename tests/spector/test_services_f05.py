@@ -91,7 +91,7 @@ def test_required_content_unique_slug_and_restart(catalog):
 def test_http_editor_crud_csrf_and_errors(catalog, monkeypatch):
     monkeypatch.setattr(views, "_enabled", lambda: True)
     monkeypatch.setattr(views, "_catalog", lambda: catalog)
-    client = Client(enforce_csrf_checks=True)
+    client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost")
     page = client.get("/api/spector/catalog")
     assert page.status_code == 200 and b"Base de servi" in page.content
     assert client.post("/api/spector/services", data="{}", content_type="application/json").status_code == 403
@@ -122,6 +122,16 @@ def test_http_editor_crud_csrf_and_errors(catalog, monkeypatch):
 def test_disabled_catalog_does_not_initialize_application(monkeypatch):
     monkeypatch.setattr(views, "_enabled", lambda: False)
     monkeypatch.setattr(views, "_catalog", lambda: (_ for _ in ()).throw(AssertionError("initialized")))
-    client = Client()
+    client = Client(HTTP_HOST="localhost")
     assert client.get("/api/spector/catalog").status_code == 404
     assert client.get("/api/spector/services").status_code == 404
+
+
+def test_catalog_rejects_remote_access_even_when_enabled(catalog, monkeypatch):
+    monkeypatch.setattr(views, "_enabled", lambda: True)
+    monkeypatch.setattr(views, "_catalog", lambda: catalog)
+    remote = Client(HTTP_HOST="localhost", REMOTE_ADDR="192.0.2.10")
+    assert remote.get("/api/spector/catalog").status_code == 403
+    assert remote.get("/api/spector/services").status_code == 403
+    wrong_host = Client(HTTP_HOST="public.example.org", REMOTE_ADDR="127.0.0.1")
+    assert wrong_host.get("/api/spector/services").status_code in (400, 403)
