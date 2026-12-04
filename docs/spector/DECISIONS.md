@@ -13,3 +13,5 @@
 8. O Spector usa o SQLite WAL/migrações do Core, mas possui tabelas próprias para evidências de empresas e conversas com leads, semanticamente distintas dos registros operacionais do Core. Documento/domínio são chaves únicas; nome/localização apenas sugere candidatos. Estado: implementado e testado offline em F04.
 
 9. A base de serviços é editada via `ServiceCatalog` com snapshots imutáveis, versão esperada em cada escrita e arquivamento em vez de exclusão. Busca textual é SQL parametrizado sobre o catálogo atual, com filtro opcional por campanha. A interface inicial usa rota local e CSRF; autenticação/controle de acesso em rede fica pendente antes de exposição externa. Estado: implementado e testado offline em F05.
+
+10. Discovery F06 usa conectores independentes e consultas determinísticas limitadas por tentativas reais. Resultado de busca web sem identidade forte permanece candidato não vinculado; documento/domínio explícitos permitem criar/vincular `Company`, com origem e histórico atômicos. Research/evidências ficam na F07 e hipótese de problema na F08. Estado: implementado e testado offline em F06.

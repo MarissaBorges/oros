@@ -4,9 +4,22 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F06 é a próxima.
+Nenhuma fase Spector em execução; F07 é a próxima.
 
 ## Completed
+
+### SPECTOR-F06 — [Spector · Etapa 03] Discovery Engine
+
+- Status: completed (offline)
+- Created: 2026-12-04
+- Updated: 2026-12-04
+- Objective: Descobrir candidatos empresariais por fontes independentes com origem, normalização, deduplicação e execução limitada/retomável, sem pesquisar problemas.
+- Acceptance criteria:
+  - [x] Web governada e adaptador de fonte estruturada; consultas determinísticas e limite de tentativas
+  - [x] Candidatos/hits persistentes com origem, dedup forte de empresas, conflito conservador e isolamento por campanha
+  - [x] Pausa, retomada, cancelamento e proteção contra resposta antiga; testes focados, regressão offline e Django check
+- Evidence: `docs/spector/phases/F06_AUDIT.md`; 6 testes F06, 18 com F04/F05, regressão offline e Django check.
+- Next action: F07 Research Engine e Evidence Manager; não antecipar F08.
 
 ### SPECTOR-F05 — [Spector · Etapa 02] Base de conhecimento comercial
 

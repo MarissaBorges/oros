@@ -70,6 +70,7 @@ class OrosApplication:
         inference_runtime: InferenceRuntime | None = None,
         spector_agents: Any | None = None,
         spector_repository: Any | None = None,
+        spector_discovery: Any | None = None,
         local_model_provider: ModelProvider | None = None,
         cognitive_engine: CognitiveEngine | None = None,
         evidence_tracker: EvidenceTracker | None = None,
@@ -110,6 +111,7 @@ class OrosApplication:
         self.inference_runtime = inference_runtime
         self.spector_agents = spector_agents
         self.spector_repository = spector_repository
+        self.spector_discovery = spector_discovery
         self.local_model_provider = local_model_provider
         self.cognitive_engine = cognitive_engine
         self.evidence_tracker = evidence_tracker

@@ -1,9 +1,9 @@
 # Session Snapshot
 
-- Updated: 2026-12-03 (America/Sao_Paulo); O.R.O.S. `main`.
-- Active: nenhuma; F05 concluída offline, F06 é a próxima. `OROS-F28` continua pausada.
-- Changes F05: `backend/spector/services.py`, `views.py`, `urls.py`, `services.html`, `repository.py`; testes F05 e documentação.
-- Evidence: 5 testes F05 e 6 F04 passaram; regressão offline passou com `OROS_CFG__RESOURCES__MAX_CPU_PERCENT=100`, 1 teste de vault externo excluído; Django check 0 issues.
-- Decisions: catálogo usa versões imutáveis e versão esperada para edição; arquivar preserva histórico; busca pode filtrar por campanha; API de escrita exige CSRF.
-- Limits: Spector desativado por padrão; UI/API testadas com Django Client, sem inspeção visual manual; não expor em rede antes de autenticação e controle de acesso. F06 é discovery, sem envio comercial.
-- Next: ler `docs/spector/IMPLEMENTATION_STATE.md`, `phases/F05_AUDIT.md`, `spector.md` §F06.
+- Updated: 2026-12-04 (America/Sao_Paulo); O.R.O.S. `main`.
+- Active: nenhuma; F06 concluída offline, F07 é a próxima. `OROS-F28` continua pausada.
+- Changes F06: migração 7, `backend/spector/discovery.py`, bootstrap/lifecycle, testes F06 e documentação.
+- Evidence: 6 testes F06 e 18 F04–F06 passaram; regressão offline com `OROS_CFG__RESOURCES__MAX_CPU_PERCENT=100`, 1 teste de vault externo excluído; Django check 0 issues.
+- Decisions: web via ToolRegistry/ExecutionGateway, fontes estruturadas injetáveis; identidade forte cria/vincula Company, busca web gera candidato fraco; orçamento de tentativas e retomada persistidos.
+- Limits: API F05 sem autenticação/autorização própria; commit `66f3953` restringe a loopback. Manter local e não expor em rede. CSRF não substitui autenticação. Interface F05 testada via Django Client, sem inspeção visual em navegador. Discovery não cria evidência ou hipóteses.
+- Next: ler `docs/spector/IMPLEMENTATION_STATE.md`, `phases/F06_AUDIT.md`, `spector.md` §F07.
