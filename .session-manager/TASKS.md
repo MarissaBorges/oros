@@ -4,7 +4,20 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F07 é a próxima.
+Nenhuma fase Spector em execução; F07 é a próxima. `SPECTOR-SEC-01` permanece aberta entre fases.
+
+### SPECTOR-SEC-01 — Autenticação e autorização das rotas do catálogo
+
+- Status: open (cross-phase)
+- Created: 2026-12-04
+- Updated: 2026-12-04
+- Objective: proteger leitura e escrita das rotas F05 com identidade e permissões verificáveis antes de qualquer exposição em rede.
+- Acceptance criteria:
+  - [ ] Autenticação e autorização próprias implementadas para o catálogo
+  - [ ] Testes de acesso não autenticado e sem permissão
+  - [ ] Revisão explícita da política de acesso; até lá, O.R.O.S. restrito ao ambiente local
+- Evidence: `docs/spector/IMPLEMENTATION_STATE.md`; loopback e CSRF são controles complementares.
+- Next action: manter visível em cada atualização de fase; não marcar concluída por avanço de F07–F20.
 
 ## Completed
 

@@ -9,7 +9,12 @@
 - Testes: `manage.py check` (0 issues); 25 testes F00; 7 testes F01; F02 focados: 25 passaram; F03 focados: 7 passaram; F04 focados: 6 passaram; F05 focados: 6 passaram (incluindo restrição local); F06 focados: 6 passaram; regressão offline passou com override temporário `MAX_CPU_PERCENT=100` (host em 100% CPU), 1 excluído; Django check sem problemas.
 - Problemas: Django legado e Core coexistem; OpenAI usa Responses e custo por tokens calculado no ledger; modelo comercial estruturado na migração 6; aprovação de envio vinculada ainda pendente F13.
 - Próxima tarefa exata: F07, Research Engine e Evidence Manager sobre os candidatos F06; ler `phases/F06_AUDIT.md`.
-- Pendência de segurança: rotas F05 não têm autenticação/autorização próprias, embora agora exijam IP de origem e Host loopback (`66f3953`). Não expor a API em rede; manter acesso no ambiente local. CSRF não substitui autenticação. Interface F05 testada pelo Django Client, sem inspeção visual em navegador.
+
+## Pendência de segurança aberta — preservar nas próximas fases
+
+- [ ] **SPECTOR-SEC-01: autenticação e autorização próprias nas rotas F05.** IP de origem e Host loopback (`66f3953`) e CSRF são controles complementares; nenhum deles autentica ou autoriza o operador. Manter O.R.O.S. restrito ao ambiente local e não expor a API em rede.
+- Critério para encerrar: implementar e testar autenticação e autorização para leitura e escrita do catálogo, incluindo rejeição de usuário não autenticado e de usuário sem permissão. Só então revisar a política de acesso; a conclusão de F07 ou de outra fase não encerra esta pendência automaticamente.
+- Validação de interface ainda pendente: tela F05 testada pelo Django Client, sem inspeção visual em navegador.
 
 - Relatório F03: `phases/F03_AUDIT.md`; regressão offline F03 passou com override temporário de CPU, 1 exclusão.
 
