@@ -4,7 +4,7 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F07 é a próxima. `SPECTOR-SEC-01` permanece aberta entre fases.
+Nenhuma fase Spector em execução; F08 é a próxima. `SPECTOR-SEC-01` permanece aberta entre fases.
 
 ### SPECTOR-SEC-01 — Autenticação e autorização das rotas do catálogo
 
@@ -20,6 +20,19 @@ Nenhuma fase Spector em execução; F07 é a próxima. `SPECTOR-SEC-01` permanec
 - Next action: manter visível em cada atualização de fase; não marcar concluída por avanço de F07–F20.
 
 ## Completed
+
+### SPECTOR-F07 — [Spector · Etapa 03] Research Engine e Evidence Manager
+
+- Status: completed (offline)
+- Created: 2026-12-04
+- Updated: 2026-12-04
+- Objective: investigar empresas identificadas com fontes, trechos literais, estados de confiabilidade, prazo de revalidação e retomada sem inventar informação.
+- Acceptance criteria:
+  - [x] Fontes e afirmações rastreáveis, confirmação independente, conflito e ausência explícita
+  - [x] Atualidade, dados externos isolados para agentes, nenhuma hipótese de problema F08
+  - [x] Falha parcial, retomada, testes F07, regressão offline e Django check
+- Evidence: `docs/spector/phases/F07_AUDIT.md`; 9 testes F07, 27 F04–F07, regressão offline e Django check.
+- Next action: F08 Problem Detection; preservar `SPECTOR-SEC-01`.
 
 ### SPECTOR-F06 — [Spector · Etapa 03] Discovery Engine
 

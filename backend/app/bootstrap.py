@@ -39,6 +39,7 @@ from backend.core.event_bus import EventBus
 from backend.core.model_router import DefaultModelRouter
 from backend.spector.agents import SpectorAgents
 from backend.spector.discovery import DiscoveryEngine, WebSearchConnector
+from backend.spector.research import ResearchEngine, WebExtractResearchConnector
 from backend.spector.inference import SpectorInference
 from backend.spector.repository import SpectorRepository
 from backend.infrastructure.models.consumption import ConsumptionManager
@@ -652,6 +653,8 @@ def create_application(
     spector_repository = SpectorRepository(db)
     spector_discovery = DiscoveryEngine(spector_repository, config=config_manager,
                                         connectors=[WebSearchConnector(tool_registry)])
+    spector_research = ResearchEngine(spector_repository, config=config_manager,
+                                      connectors=[WebExtractResearchConnector(tool_registry)])
     research_mode.attach_background_runtime(background_runtime)
     terminal_specialist.attach_background_runtime(background_runtime)
     antigravity_adapter.attach_background_runtime(background_runtime)
@@ -697,6 +700,7 @@ def create_application(
         spector_agents=spector_agents,
         spector_repository=spector_repository,
         spector_discovery=spector_discovery,
+        spector_research=spector_research,
         local_model_provider=local_model_provider,
         cognitive_engine=cognitive_engine,
         evidence_tracker=evidence_tracker,
