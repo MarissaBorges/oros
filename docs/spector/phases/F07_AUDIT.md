@@ -31,6 +31,7 @@ Data: 2026-12-04. Base: `main` após `1f656af` (registro persistente da pendênc
 - Conteúdo de página extraída não é prova automática de atividade, necessidade ou problema empresarial. O conector web o registra como observação da fonte, e o resumo mantém os campos comerciais vazios até existir afirmação estruturada com trecho literal.
 - Confirmação por duas fontes é uma regra operacional conservadora, não prova absoluta da verdade. Conflitos são preservados e expostos. `expires_at` determina quando revalidar, sem sobrescrever o registro histórico.
 - A pesquisa automatizada exige uma `Company` identificada e vinculada à campanha. Hits fracos da F06 sem `company_id` permanecem candidatos para revisão; não são promovidos por título de busca.
+- `SPECTOR-VAL-01` permanece aberta: conectores e fontes web da F07 foram validados com respostas simuladas. Uma execução controlada com fontes públicas reais ainda precisa registrar comportamento de rede, origem, atualidade, ausência e erros antes de alegar validação externa.
 - `SPECTOR-SEC-01` continua aberta: as rotas F05 não têm autenticação/autorização próprias. IP de origem, Host loopback e CSRF são controles complementares; manter O.R.O.S. local e não expor API em rede. A interface F05 só foi testada pelo Django Client, sem inspeção visual em navegador.
 
 ## Evidências

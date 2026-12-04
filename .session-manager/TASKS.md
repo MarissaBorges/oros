@@ -4,7 +4,20 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F08 é a próxima. `SPECTOR-SEC-01` permanece aberta entre fases.
+Nenhuma fase Spector em execução; F08 é a próxima. `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
+
+### SPECTOR-VAL-01 — Validação F07 com fontes públicas reais
+
+- Status: open (cross-phase)
+- Created: 2026-12-04
+- Updated: 2026-12-04
+- Objective: validar o Research Engine em fontes públicas reais, além das respostas simuladas usadas na F07.
+- Acceptance criteria:
+  - [ ] Execução controlada com URLs públicas reais e registro de data, origem, resultados e falhas
+  - [ ] Rastreabilidade, conflito, atualidade, ausência de evidência e isolamento de conteúdo externo verificados
+  - [ ] Relatório separado dos testes offline, sem exposição da API em rede
+- Evidence: `docs/spector/IMPLEMENTATION_STATE.md` e `docs/spector/phases/F07_AUDIT.md`.
+- Next action: preservar entre fases até teste externo real e relatório de validação.
 
 ### SPECTOR-SEC-01 — Autenticação e autorização das rotas do catálogo
 

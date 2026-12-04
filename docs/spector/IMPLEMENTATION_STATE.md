@@ -16,6 +16,11 @@
 - Critério para encerrar: implementar e testar autenticação e autorização para leitura e escrita do catálogo, incluindo rejeição de usuário não autenticado e de usuário sem permissão. Só então revisar a política de acesso; a conclusão de F07 ou de outra fase não encerra esta pendência automaticamente.
 - Validação de interface ainda pendente: tela F05 testada pelo Django Client, sem inspeção visual em navegador.
 
+## Pendência de validação externa aberta — preservar nas próximas fases
+
+- [ ] **SPECTOR-VAL-01: testar F07 com fontes públicas reais.** Os testes atuais usam conectores e respostas simuladas; ainda não comprovam comportamento de rede, disponibilidade, conteúdo variável nem qualidade das informações retornadas por fontes reais.
+- Critério para encerrar: executar pesquisa controlada em fontes públicas reais autorizadas, registrar URLs, datas de coleta, resultados e falhas, verificar rastreabilidade, classificação de confiança, atualização, ausência de dados e proteção contra conteúdo malicioso. Manter essa validação separada dos testes offline; concluir F08 ou outra fase não encerra a pendência.
+
 - Relatório F03: `phases/F03_AUDIT.md`; regressão offline F03 passou com override temporário de CPU, 1 exclusão.
 
 - Relatório F04: `phases/F04_AUDIT.md`; migração 6, 12 entidades, seis testes focados, regressão offline final passou com override temporário de CPU.
