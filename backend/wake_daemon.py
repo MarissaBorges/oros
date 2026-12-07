@@ -54,9 +54,13 @@ FRAME_MS = 100
 FRAME_SAMPLES = SAMPLE_RATE * FRAME_MS // 1000
 FRAME_BYTES = FRAME_SAMPLES * SAMPLE_WIDTH
 
-# Phonetic PT-BR variants Faster-Whisper may emit for "OROS" (plus "Jarvis")
+# Phonetic PT-BR variants Faster-Whisper may emit for "OROS" (plus "Jarvis"),
+# anchored to the start of the utterance (after optional brief greetings) so ambient
+# mid-sentence mentions or common words do not trigger global mode.
 WAKE_PATTERN = re.compile(
-    r"\b(?:oros|óros|orós|horos|hóros|horóis|horois|horus|hórus|joros|auros|ouros|euros|ôros|olá[\s\-]+los|jarvis)\b",
+    r"^[\s.,!?;:—-]*"
+    r"(?:(?:oi|ol[aá]|ei|hey|ok(?:ay)?|fala|escuta|[oô]|bom\s+dia|boa\s+tarde|boa\s+noite|e\s+a[ií])[\s,!.:;—-]+){0,2}"
+    r"(?:oros|óros|orós|horos|hóros|horóis|horois|horus|hórus|joros|auros|ôros|olá[\s\-]+los|jarvis)\b",
     re.IGNORECASE,
 )
 
@@ -76,7 +80,7 @@ def extract_wake_command(text: str) -> tuple[bool, str]:
     clean = (text or "").strip()
     if not clean:
         return False, ""
-    match = WAKE_PATTERN.search(clean)
+    match = WAKE_PATTERN.match(clean)
     if not match:
         return False, clean
     after = clean[match.end():].lstrip(" ,.:;!?-—").strip()
@@ -346,6 +350,7 @@ class WakeDaemon:
         self._silence_frames = int(float(os.getenv("OROS_WAKE_SILENCE_S", "0.7")) * 1000 / FRAME_MS)
         self._max_utterance_frames = int(14.0 * 1000 / FRAME_MS)
         self._active_until = 0.0
+        self._followup_seconds = max(0.0, float(os.getenv("OROS_WAKE_FOLLOWUP_S", "0")))
         self._cooldown_until = 0.0
         self._last_heard = ""
         self._last_reply = ""
@@ -355,14 +360,21 @@ class WakeDaemon:
         self._ack_chime = generate_chime_wav("ack")
         self._conversation_id = _get_or_create_voice_conversation()
 
+    def _apply_followup_window(self) -> None:
+        """Optionally keep a brief follow-up window after a reply when explicitly configured."""
+        followup = float(getattr(self, "_followup_seconds", 0.0))
+        self._active_until = (time.monotonic() + followup) if followup > 0.0 else 0.0
+
     def _is_echo_of_last_reply(self, text: str) -> bool:
         """Ignore speaker echo picked up by the microphone right after OROS finishes speaking."""
-        if not self._last_reply or (time.monotonic() - self._last_reply_at) > 10.0:
+        last_reply = str(getattr(self, "_last_reply", "") or "")
+        last_reply_at = float(getattr(self, "_last_reply_at", 0.0))
+        if not last_reply or (time.monotonic() - last_reply_at) > 10.0:
             return False
         heard_tokens = {tok for tok in re.findall(r"[0-9a-zA-ZÀ-ÿ]+", (text or "").casefold()) if len(tok) >= 3}
         if len(heard_tokens) < 2:
             return False
-        reply_tokens = {tok for tok in re.findall(r"[0-9a-zA-ZÀ-ÿ]+", self._last_reply.casefold()) if len(tok) >= 3}
+        reply_tokens = {tok for tok in re.findall(r"[0-9a-zA-ZÀ-ÿ]+", last_reply.casefold()) if len(tok) >= 3}
         if not reply_tokens:
             return False
         overlap = sum(1 for tok in heard_tokens if tok in reply_tokens)
@@ -436,7 +448,7 @@ class WakeDaemon:
             self._last_reply = reply
             notify_desktop("OROS", reply)
             self._speak(reply)
-            self._active_until = time.monotonic() + 6.0
+            self._apply_followup_window()
             return
 
         write_wake_status("processing", last_heard=command, last_reply=self._last_reply)
@@ -481,8 +493,7 @@ class WakeDaemon:
 
         notify_desktop("OROS", answer, timeout_ms=7000)
         self._speak(answer, drain=True)
-        # Keep brief follow-up window so user can reply naturally without saying "OROS" again
-        self._active_until = time.monotonic() + 7.0
+        self._apply_followup_window()
         write_wake_status("listening", last_heard=self._last_heard, last_reply=self._last_reply)
 
     def _process_utterance(self, pcm_bytes: bytes) -> None:
@@ -501,26 +512,34 @@ class WakeDaemon:
         text = (stt.get("text") or "").strip()
         if len(text) < 2:
             return
-        if stt.get("requires_confirmation"):
-            prompt = stt.get("confirmation_prompt") or "Não entendi com segurança. Repita o comando."
-            notify_desktop("OROS · Confirmação necessária", prompt, timeout_ms=7000)
-            self._speak(prompt)
-            self._active_until = time.monotonic() + 10.0
-            return
 
         print(f"[OROS Wake] Heard: {text!r}", flush=True)
         now = time.monotonic()
         in_active_window = now < self._active_until
         woke, command = extract_wake_command(text)
 
+        if not woke and not in_active_window:
+            return
+
         if not woke and self._is_echo_of_last_reply(text):
             print(f"[OROS Wake] Ignored speaker echo: {text!r}", flush=True)
+            return
+
+        if stt.get("requires_confirmation"):
+            if woke and (not command or len(command) < 2):
+                print(f"[OROS Wake] Ignored low-confidence bare wake: {text!r}", flush=True)
+                return
+            prompt = stt.get("confirmation_prompt") or "Não entendi com segurança. Repita o comando."
+            notify_desktop("OROS · Confirmação necessária", prompt, timeout_ms=7000)
+            self._speak(prompt)
+            self._active_until = time.monotonic() + 10.0
             return
 
         if woke:
             self._last_heard = text
             print(f"[OROS Wake] Triggered! command={command!r}", flush=True)
             if command and len(command) >= 2:
+                self._active_until = 0.0
                 play_audio_bytes(self._wake_chime, fmt="wav")
                 self._handle_command(command)
             else:
@@ -531,6 +550,7 @@ class WakeDaemon:
                 self._active_until = time.monotonic() + 10.0
                 self._drain_recorder_buffer()
         elif in_active_window:
+            self._active_until = 0.0
             play_audio_bytes(self._ack_chime, fmt="wav")
             self._handle_command(text)
 

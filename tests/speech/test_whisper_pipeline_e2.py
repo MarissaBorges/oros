@@ -389,3 +389,98 @@ def test_wake_daemon_holds_uncertain_command(monkeypatch):
     daemon._process_utterance(b"\x01\x02" * 16000)
     assert handled == []
     assert spoken == ["Confirme o comando."]
+
+
+def test_wake_daemon_ignores_uncertain_ambient_speech_without_wake_word(monkeypatch):
+    daemon = wake_mod.WakeDaemon.__new__(wake_mod.WakeDaemon)
+    daemon._active_until = 0.0
+    notified = []
+    handled = []
+    spoken = []
+    monkeypatch.setattr(wake_mod, "is_ui_voice_active", lambda: False)
+    monkeypatch.setattr(wake_mod, "transcribe_audio", lambda *_a, **_kw: {
+        "ok": True, "empty": False, "text": "a gente precisa revisar o orçamento hoje",
+        "requires_confirmation": True, "confirmation_prompt": "Confirme o comando.",
+    })
+    monkeypatch.setattr(wake_mod, "notify_desktop", lambda *a, **kw: notified.append((a, kw)))
+    daemon._speak = lambda message, **_kw: spoken.append(message)
+    daemon._handle_command = lambda command: handled.append(command)
+    daemon._process_utterance(b"\x01\x02" * 16000)
+    assert notified == []
+    assert spoken == []
+    assert handled == []
+    assert daemon._active_until == 0.0
+
+
+def test_wake_daemon_ignores_low_confidence_bare_wake_word(monkeypatch):
+    daemon = wake_mod.WakeDaemon.__new__(wake_mod.WakeDaemon)
+    daemon._active_until = 0.0
+    notified = []
+    handled = []
+    spoken = []
+    monkeypatch.setattr(wake_mod, "is_ui_voice_active", lambda: False)
+    monkeypatch.setattr(wake_mod, "transcribe_audio", lambda *_a, **_kw: {
+        "ok": True, "empty": False, "text": "OROS",
+        "requires_confirmation": True, "confirmation_prompt": "Confirme o comando.",
+    })
+    monkeypatch.setattr(wake_mod, "notify_desktop", lambda *a, **kw: notified.append((a, kw)))
+    daemon._speak = lambda message, **_kw: spoken.append(message)
+    daemon._handle_command = lambda command: handled.append(command)
+    daemon._process_utterance(b"\x01\x02" * 16000)
+    assert notified == []
+    assert spoken == []
+    assert handled == []
+    assert daemon._active_until == 0.0
+
+
+def test_wake_daemon_does_not_open_followup_window_by_default(monkeypatch):
+    daemon = wake_mod.WakeDaemon.__new__(wake_mod.WakeDaemon)
+    daemon._active_until = 0.0
+    daemon._followup_seconds = 0.0
+    daemon._last_heard = ""
+    daemon._last_reply = ""
+    daemon._last_reply_at = 0.0
+    daemon._conversation_id = None
+    daemon._wake_chime = b""
+    daemon._ack_chime = b""
+    spoken = []
+    orchestrated = []
+
+    monkeypatch.setattr(wake_mod, "is_ui_voice_active", lambda: False)
+    monkeypatch.setattr(wake_mod, "write_wake_status", lambda *_a, **_kw: None)
+    monkeypatch.setattr(wake_mod, "notify_desktop", lambda *_a, **_kw: None)
+    monkeypatch.setattr(wake_mod, "play_audio_bytes", lambda *_a, **_kw: True)
+    monkeypatch.setattr(wake_mod, "build_instant_ack", lambda _cmd: "")
+    monkeypatch.setattr(wake_mod, "_load_recent_voice_history", lambda _cid: [])
+    monkeypatch.setattr(wake_mod, "_save_voice_turn", lambda *_a, **_kw: None)
+    monkeypatch.setattr(
+        wake_mod,
+        "run_orchestrator",
+        lambda cmd, **_kw: orchestrated.append(cmd) or {"answer": "São 17 horas, Senhor."},
+    )
+    daemon._speak = lambda message, **_kw: spoken.append(message)
+
+    transcripts = iter([
+        {"ok": True, "empty": False, "text": "OROS, que horas são?", "requires_confirmation": False},
+        {"ok": True, "empty": False, "text": "que dia é hoje?", "requires_confirmation": False},
+    ])
+    monkeypatch.setattr(wake_mod, "transcribe_audio", lambda *_a, **_kw: next(transcripts))
+
+    daemon._process_utterance(b"\x01\x02" * 16000)
+    assert daemon._active_until == 0.0
+    assert orchestrated == ["que horas são?"]
+
+    daemon._process_utterance(b"\x01\x02" * 16000)
+    assert orchestrated == ["que horas são?"]
+    assert spoken == ["São 17 horas, Senhor."]
+
+
+def test_extract_wake_command_anchors_wake_word_and_rejects_false_positives():
+    assert wake_mod.extract_wake_command("OROS, liste os arquivos") == (True, "liste os arquivos")
+    assert wake_mod.extract_wake_command("Olá, OROS, tudo bem?") == (True, "tudo bem?")
+    assert wake_mod.extract_wake_command("Ei horóis, que horas são?") == (True, "que horas são?")
+    assert wake_mod.extract_wake_command("OROS") == (True, "")
+
+    assert wake_mod.extract_wake_command("paguei 50 euros") == (False, "paguei 50 euros")
+    assert wake_mod.extract_wake_command("carta de ouros") == (False, "carta de ouros")
+    assert wake_mod.extract_wake_command("eu falei sobre o OROS ontem") == (False, "eu falei sobre o OROS ontem")
