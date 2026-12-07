@@ -39,16 +39,6 @@
 - Evidence: [fase-2-7-validation.md](notes/fase-2-7-validation.md); `tests/speech/test_vad_e2.py` + `tests/speech/test_whisper_pipeline_e2.py` (`10 passed in 1.37s` após F28); benchmark sintético 18 amostras: WER `0.2426` (`base`) → `0.1541` (`small`), recall `14/22` → `19/22`, correções incorretas `0/18`.
 - Next action: Executar `HF_HUB_OFFLINE=1 .venv/bin/python tests/benchmarks/benchmark_whisper_f27.py --manifest <caminho>` com gravações reais autorizadas do operador e fechar Decisão #5 (§17).
 
-### VOICE-F05 — [Voice Runtime · Fase 5] TTS incremental e reprodução contínua
-
-- Status: backlog
-- Created: 2026-12-07
-- Updated: 2026-12-07
-- Objective: Sintetizar segmentos textuais incrementais via Piper local e reproduzir continuamente em ordem estrita com cancelamento imediato.
-- Acceptance criteria:
-  - [ ] Primeiro áudio reproduzido antes do fim da resposta, fila limitada, ordem preservada e cancelamento validado
-- Next action: Executar após F04.
-
 ### VOICE-F06 — [Voice Runtime · Fase 6] Full duplex, barge-in e cancelamento de eco
 
 - Status: backlog
@@ -100,6 +90,17 @@
 - Next action: Executar após F09.
 
 ## Completed
+
+### VOICE-F05 — [Voice Runtime · Fase 5] TTS incremental e reprodução contínua
+
+- Status: completed
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Sintetizar segmentos textuais incrementais via Piper local e reproduzir continuamente em ordem estrita com cancelamento imediato.
+- Acceptance criteria:
+  - [x] Primeiro áudio reproduzido antes do fim da resposta, fila limitada, ordem preservada e cancelamento validado
+- Evidence: `tests/speech/test_incremental_tts_f05.py` (`4 passed in 1.22s`), Piper ONNX chunk streaming + `ContinuousAudioPlayback` validados.
+- Next action: Completed
 
 ### VOICE-F04 — [Voice Runtime · Fase 4] Conversation Runtime e LLM em streaming
 

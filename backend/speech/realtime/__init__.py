@@ -9,6 +9,7 @@ from .capture import (
     build_capture_command,
     list_audio_devices,
 )
+from .playback import ContinuousAudioPlayback, SimulatedAudioPlayback, build_playback_command
 from .profile_manager import VoiceProfileError, VoiceProfileManager
 from .protocols import (
     AudioCaptureProtocol,
@@ -20,6 +21,9 @@ from .protocols import (
 )
 from .streaming_asr import IncrementalTextMerger, WindowedStreamingAsrEngine
 from .streaming_vad import StreamingVad, StreamingVadOutcome
+from .text_chunker import IncrementalTextChunker
+from .tts_engine import PiperIncrementalTtsEngine, SimulatedIncrementalTtsEngine
+from .tts_pipeline import IncrementalTtsPipeline
 from .turn_manager import PreparedVoiceContext, VoiceTurnManager
 
 __all__ = [
@@ -27,10 +31,16 @@ __all__ = [
     "AudioPlaybackProtocol",
     "BoundedEventQueue",
     "ContinuousAudioCapture",
+    "ContinuousAudioPlayback",
+    "IncrementalTextChunker",
     "IncrementalTextMerger",
+    "IncrementalTtsPipeline",
     "IncrementalTtsProtocol",
+    "PiperIncrementalTtsEngine",
     "PreparedVoiceContext",
     "SimulatedAudioCapture",
+    "SimulatedAudioPlayback",
+    "SimulatedIncrementalTtsEngine",
     "StreamingAsrProtocol",
     "StreamingVad",
     "StreamingVadOutcome",
@@ -41,5 +51,6 @@ __all__ = [
     "VoiceTurnManager",
     "WindowedStreamingAsrEngine",
     "build_capture_command",
+    "build_playback_command",
     "list_audio_devices",
 ]
