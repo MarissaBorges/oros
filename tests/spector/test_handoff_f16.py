@@ -34,7 +34,7 @@ django.setup()
 @pytest.fixture
 def env(tmp_path):
     db = SQLiteDatabase(tmp_path / "handoff.sqlite3")
-    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 18))
+    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 19))
     repo = SpectorRepository(db)
     bus = EventBus()
     catalog = ServiceCatalog(repo)
@@ -156,10 +156,15 @@ def test_negotiation_urgent_priority_accept_resolve_and_http_routes(env, monkeyp
     created = repo.get(Handoff, res["handoff_id"])
     assert created.priority == "urgent"
 
+    from backend.spector.security import SpectorSecurityService
+
+    sec = SpectorSecurityService(repo)
+    _, op_token = sec.issue_token(label="test-admin", role="admin", created_by="pytest")
     monkeypatch.setattr(views, "_enabled", lambda: True)
     monkeypatch.setattr(views, "_campaigns", lambda: campaigns)
     monkeypatch.setattr(views, "_handoffs", lambda: handoff)
-    client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost")
+    monkeypatch.setattr(views, "_security", lambda: sec)
+    client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost", HTTP_AUTHORIZATION=f"Bearer {op_token}")
     client.get("/api/spector/panel")
     headers = {"HTTP_X_CSRFTOKEN": client.cookies["csrftoken"].value}
 

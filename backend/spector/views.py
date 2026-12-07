@@ -6,6 +6,7 @@ import sqlite3
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from django.core import signing
 from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.views.decorators.csrf import csrf_exempt, csrf_protect, ensure_csrf_cookie
 from django.views.decorators.http import require_GET
@@ -22,6 +23,7 @@ from .dossier import OpportunityDossierService, OpportunityNotFound
 from .handoff import HandoffNotFound, HandoffService
 from .problem_detection import ProblemDetectionEngine
 from .qualification import QualificationEngine
+from .security import SpectorAuthError, SpectorPermissionError, SpectorSecurityService
 from .services import ServiceCatalog, ServiceConflict, ServiceNotFound
 from .strategy import SalesStrategyEngine
 
@@ -84,6 +86,18 @@ def _analytics() -> SpectorAnalytics:
     return SpectorAnalytics(app.spector_repository)
 
 
+def _security() -> SpectorSecurityService:
+    app = get_application()
+    if app.spector_security is not None:
+        return app.spector_security
+    return SpectorSecurityService(app.spector_repository)
+
+
+_SESSION_COOKIE = "spector_session"
+_SESSION_SALT = "spector.session"
+_SESSION_MAX_AGE = 86400 * 7
+
+
 def _dossier() -> OpportunityDossierService:
     app = get_application()
     if app.spector_dossier is not None:
@@ -114,11 +128,31 @@ def _local_only(request) -> bool:
     return address.is_loopback and hostname in {"localhost", "127.0.0.1", "::1"}
 
 
-def _availability_error(request):
+def _availability_error(request, *, permission: str | None = None):
     if not _local_only(request):
         return JsonResponse({"error": "Local access only"}, status=403)
     if not _enabled():
         return JsonResponse({"error": "Spector disabled"}, status=404)
+    if permission is None:
+        return None
+    auth_header = (request.META.get("HTTP_AUTHORIZATION") or "").strip()
+    cookie_val = request.COOKIES.get(_SESSION_COOKIE)
+    try:
+        if auth_header.lower().startswith("bearer "):
+            raw_token = auth_header[7:].strip()
+            principal = _security().authorize(raw_token, permission)
+        elif cookie_val:
+            data = signing.loads(cookie_val, salt=_SESSION_SALT, max_age=_SESSION_MAX_AGE)
+            token_id = data["token_id"] if isinstance(data, dict) else ""
+            principal = _security().authorize_token_id(token_id, permission)
+        else:
+            raise SpectorAuthError("Authentication required")
+    except (SpectorAuthError, signing.BadSignature, KeyError, TypeError) as exc:
+        msg = str(exc) if isinstance(exc, SpectorAuthError) else "Authentication required"
+        return JsonResponse({"error": msg}, status=401)
+    except SpectorPermissionError as exc:
+        return JsonResponse({"error": str(exc)}, status=403)
+    request.spector_principal = principal
     return None
 
 
@@ -147,6 +181,45 @@ def _error(exc: Exception) -> JsonResponse:
     return JsonResponse({"error": str(exc)}, status=status_code)
 
 
+@csrf_protect
+def auth_login(request):
+    if error := _availability_error(request):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        payload = _body(request)
+        token = payload.get("token")
+        if not isinstance(token, str) or not token.strip():
+            raise ValueError("token is required")
+        principal = _security().authenticate(token)
+    except SpectorAuthError as exc:
+        return JsonResponse({"error": str(exc)}, status=401)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    response = JsonResponse({"authenticated": True, "principal": principal.model_dump()})
+    signed = signing.dumps({"token_id": principal.token_id}, salt=_SESSION_SALT)
+    response.set_cookie(
+        _SESSION_COOKIE,
+        signed,
+        max_age=_SESSION_MAX_AGE,
+        httponly=True,
+        samesite="Strict",
+    )
+    return response
+
+
+@csrf_protect
+def auth_logout(request):
+    if error := _availability_error(request):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    response = JsonResponse({"authenticated": False})
+    response.delete_cookie(_SESSION_COOKIE, samesite="Strict")
+    return response
+
+
 @ensure_csrf_cookie
 @require_GET
 def services_page(request):
@@ -158,7 +231,8 @@ def services_page(request):
 
 @csrf_protect
 def services_collection(request):
-    if error := _availability_error(request):
+    required_permission = "read" if request.method == "GET" else "write"
+    if error := _availability_error(request, permission=required_permission):
         return error
     if request.method not in ("GET", "POST"):
         return JsonResponse({"error": "Use GET or POST"}, status=405)
@@ -177,7 +251,8 @@ def services_collection(request):
 
 @csrf_protect
 def service_detail(request, service_id: str):
-    if error := _availability_error(request):
+    required_permission = "read" if request.method == "GET" else "write"
+    if error := _availability_error(request, permission=required_permission):
         return error
     if request.method not in ("GET", "PATCH"):
         return JsonResponse({"error": "Use GET or PATCH"}, status=405)
@@ -198,7 +273,7 @@ def service_detail(request, service_id: str):
 
 @csrf_protect
 def service_archive(request, service_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="write"):
         return error
     if request.method != "POST":
         return JsonResponse({"error": "Use POST"}, status=405)
@@ -214,7 +289,7 @@ def service_archive(request, service_id: str):
 
 @require_GET
 def service_versions(request, service_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="read"):
         return error
     try:
         versions = _catalog().versions(service_id)
@@ -234,7 +309,8 @@ def panel_page(request):
 
 @csrf_protect
 def campaigns_collection(request):
-    if error := _availability_error(request):
+    required_permission = "read" if request.method == "GET" else "write"
+    if error := _availability_error(request, permission=required_permission):
         return error
     if request.method not in ("GET", "POST"):
         return JsonResponse({"error": "Use GET or POST"}, status=405)
@@ -256,7 +332,8 @@ def campaigns_collection(request):
 
 @csrf_protect
 def campaign_detail(request, campaign_id: str):
-    if error := _availability_error(request):
+    required_permission = "read" if request.method == "GET" else "write"
+    if error := _availability_error(request, permission=required_permission):
         return error
     if request.method not in ("GET", "PATCH"):
         return JsonResponse({"error": "Use GET or PATCH"}, status=405)
@@ -271,7 +348,7 @@ def campaign_detail(request, campaign_id: str):
 
 
 def _campaign_action(request, campaign_id: str, action: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="write"):
         return error
     if request.method != "POST":
         return JsonResponse({"error": "Use POST"}, status=405)
@@ -305,7 +382,7 @@ def campaign_cancel(request, campaign_id: str):
 
 @require_GET
 def campaign_opportunities(request, campaign_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="read"):
         return error
     try:
         min_raw = request.GET.get("min_score")
@@ -326,7 +403,7 @@ def campaign_opportunities(request, campaign_id: str):
 
 @require_GET
 def campaign_events_stream(request, campaign_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="read"):
         return error
     try:
         after_id = int(request.GET.get("after_id", "0"))
@@ -348,7 +425,7 @@ def campaign_events_stream(request, campaign_id: str):
 
 @require_GET
 def opportunity_dossier(request, campaign_id: str, company_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="read"):
         return error
     try:
         return JsonResponse(_dossier().get_dossier(campaign_id, company_id))
@@ -358,7 +435,7 @@ def opportunity_dossier(request, campaign_id: str, company_id: str):
 
 @csrf_protect
 def opportunity_approve_review(request, campaign_id: str, company_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="write"):
         return error
     if request.method != "POST":
         return JsonResponse({"error": "Use POST"}, status=405)
@@ -371,7 +448,7 @@ def opportunity_approve_review(request, campaign_id: str, company_id: str):
 
 @csrf_protect
 def opportunity_discard(request, campaign_id: str, company_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="write"):
         return error
     if request.method != "POST":
         return JsonResponse({"error": "Use POST"}, status=405)
@@ -384,7 +461,7 @@ def opportunity_discard(request, campaign_id: str, company_id: str):
 
 @csrf_protect
 def opportunity_pause(request, campaign_id: str, company_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="write"):
         return error
     if request.method != "POST":
         return JsonResponse({"error": "Use POST"}, status=405)
@@ -397,7 +474,7 @@ def opportunity_pause(request, campaign_id: str, company_id: str):
 
 @csrf_protect
 def opportunity_resume(request, campaign_id: str, company_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="write"):
         return error
     if request.method != "POST":
         return JsonResponse({"error": "Use POST"}, status=405)
@@ -409,7 +486,7 @@ def opportunity_resume(request, campaign_id: str, company_id: str):
 
 @csrf_protect
 def opportunity_request_research(request, campaign_id: str, company_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="write"):
         return error
     if request.method != "POST":
         return JsonResponse({"error": "Use POST"}, status=405)
@@ -422,7 +499,7 @@ def opportunity_request_research(request, campaign_id: str, company_id: str):
 
 @csrf_protect
 def opportunity_update_company(request, campaign_id: str, company_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="write"):
         return error
     if request.method != "PATCH":
         return JsonResponse({"error": "Use PATCH"}, status=405)
@@ -434,7 +511,7 @@ def opportunity_update_company(request, campaign_id: str, company_id: str):
 
 @csrf_protect
 def opportunity_edit_draft(request, campaign_id: str, company_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="write"):
         return error
     if request.method != "PATCH":
         return JsonResponse({"error": "Use PATCH"}, status=405)
@@ -456,7 +533,7 @@ def opportunity_edit_draft(request, campaign_id: str, company_id: str):
 
 @csrf_protect
 def opportunity_regenerate(request, campaign_id: str, company_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="write"):
         return error
     if request.method != "POST":
         return JsonResponse({"error": "Use POST"}, status=405)
@@ -473,7 +550,7 @@ def opportunity_regenerate(request, campaign_id: str, company_id: str):
 
 @csrf_protect
 def opportunity_approve_send(request, campaign_id: str, company_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="approve"):
         return error
     if request.method != "POST":
         return JsonResponse({"error": "Use POST"}, status=405)
@@ -515,13 +592,13 @@ def opportunity_approve_send(request, campaign_id: str, company_id: str):
 
 @csrf_protect
 def approval_revoke(request, approval_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="approve"):
         return error
     if request.method != "POST":
         return JsonResponse({"error": "Use POST"}, status=405)
     try:
         payload = _body(request)
-        actor = str(payload.get("actor") or "operator")
+        actor = str(payload.get("actor") or request.spector_principal.label)
         reason = str(payload.get("reason") or "manual_revocation")
         return JsonResponse(_approvals().revoke(approval_id, actor=actor, reason=reason))
     except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
@@ -530,7 +607,7 @@ def approval_revoke(request, approval_id: str):
 
 @require_GET
 def approval_detail(request, approval_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="read"):
         return error
     try:
         return JsonResponse(_approvals().get(approval_id))
@@ -562,7 +639,7 @@ def channel_webhook(request, channel: str):
 
 @require_GET
 def handoffs_collection(request):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="read"):
         return error
     try:
         items = _handoffs().list_handoffs(
@@ -577,7 +654,7 @@ def handoffs_collection(request):
 
 @csrf_protect
 def handoff_accept(request, handoff_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="write"):
         return error
     if request.method != "POST":
         return JsonResponse({"error": "Use POST"}, status=405)
@@ -593,7 +670,7 @@ def handoff_accept(request, handoff_id: str):
 
 @csrf_protect
 def handoff_resolve(request, handoff_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="write"):
         return error
     if request.method != "POST":
         return JsonResponse({"error": "Use POST"}, status=405)
@@ -614,7 +691,7 @@ def handoff_resolve(request, handoff_id: str):
 
 @require_GET
 def campaign_metrics(request, campaign_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="read"):
         return error
     try:
         return JsonResponse(_analytics().campaign_metrics(campaign_id))
@@ -624,9 +701,27 @@ def campaign_metrics(request, campaign_id: str):
 
 @require_GET
 def trace_detail(request, trace_id: str):
-    if error := _availability_error(request):
+    if error := _availability_error(request, permission="read"):
         return error
     try:
         return JsonResponse({"trace_id": trace_id, "spans": _analytics().trace_timeline(trace_id)})
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@csrf_protect
+def contact_erase(request, contact_id: str):
+    if error := _availability_error(request, permission="admin"):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        payload = _body(request) if request.body else {}
+        requested_by = str(payload.get("requested_by") or request.spector_principal.label)
+        reason = str(payload.get("reason") or "lgpd_erasure")
+        result = _security().erase_contact_data(contact_id, requested_by=requested_by, reason=reason)
+        return JsonResponse(result)
+    except KeyError as exc:
+        return JsonResponse({"error": str(exc)}, status=404)
     except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
         return _error(exc)

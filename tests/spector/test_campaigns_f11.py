@@ -29,7 +29,7 @@ django.setup()
 @pytest.fixture
 def env(tmp_path):
     db = SQLiteDatabase(tmp_path / "campaigns.sqlite3")
-    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 18))
+    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 19))
     repo = SpectorRepository(db)
     bus = EventBus()
     catalog = ServiceCatalog(repo)
@@ -144,15 +144,20 @@ def test_opportunity_listing_filters_progress_and_isolation(env):
 
 
 def test_http_panel_campaigns_sse_csrf_and_loopback(env, monkeypatch):
-    _, _, catalog, _, _, _, campaigns = env
+    from backend.spector.security import SpectorSecurityService
+
+    repo, _, catalog, _, _, _, campaigns = env
     seed_service(catalog)
+    sec = SpectorSecurityService(repo)
+    _, op_token = sec.issue_token(label="test-admin", role="admin", created_by="pytest")
     monkeypatch.setattr(views, "_enabled", lambda: True)
     monkeypatch.setattr(views, "_campaigns", lambda: campaigns)
+    monkeypatch.setattr(views, "_security", lambda: sec)
 
     remote_client = Client(HTTP_HOST="localhost", REMOTE_ADDR="192.168.1.50")
     assert remote_client.get("/api/spector/panel").status_code == 403
 
-    client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost")
+    client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost", HTTP_AUTHORIZATION=f"Bearer {op_token}")
     panel = client.get("/api/spector/panel")
     assert panel.status_code == 200
     assert b"Campanhas e Oportunidades" in panel.content
@@ -203,7 +208,7 @@ def test_event_immutability_and_bootstrap_disabled(env, tmp_path):
     app.start()
     try:
         assert app.spector_campaigns.repository.db.db_path == app.db.db_path
-        assert app.migration_runner.applied_versions()[-1] == 17
+        assert app.migration_runner.applied_versions()[-1] == 18
         with pytest.raises(RuntimeError, match="disabled"):
             app.spector_campaigns.list_campaigns()
     finally:

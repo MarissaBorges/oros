@@ -3,6 +3,8 @@ from django.urls import path
 from .views import (
     approval_detail,
     approval_revoke,
+    auth_login,
+    auth_logout,
     campaign_activate,
     campaign_cancel,
     campaign_detail,
@@ -13,6 +15,7 @@ from .views import (
     campaign_resume,
     campaigns_collection,
     channel_webhook,
+    contact_erase,
     handoff_accept,
     handoff_resolve,
     handoffs_collection,
@@ -38,6 +41,8 @@ from .views import (
 
 urlpatterns = [
     path("status", status, name="spector-status"),
+    path("auth/login", auth_login, name="spector-auth-login"),
+    path("auth/logout", auth_logout, name="spector-auth-logout"),
     path("services", services_collection, name="spector-services"),
     path("services/<str:service_id>", service_detail, name="spector-service-detail"),
     path("services/<str:service_id>/archive", service_archive, name="spector-service-archive"),
@@ -70,4 +75,5 @@ urlpatterns = [
     path("campaigns/<str:campaign_id>/metrics", campaign_metrics, name="spector-campaign-metrics"),
     path("traces/<str:trace_id>", trace_detail, name="spector-trace-detail"),
     path("campaigns/<str:campaign_id>/events", campaign_events_stream, name="spector-campaign-events"),
+    path("contacts/<str:contact_id>/erase", contact_erase, name="spector-contact-erase"),
 ]

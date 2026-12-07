@@ -19,6 +19,7 @@ from .v014_spector_channels import MIGRATION_V014
 from .v015_spector_conversations import MIGRATION_V015
 from .v016_spector_outreach_policies import MIGRATION_V016
 from .v017_spector_observability import MIGRATION_V017
+from .v018_spector_security_privacy import MIGRATION_V018
 
 ALL_MIGRATIONS = [
     MIGRATION_V001,
@@ -38,6 +39,7 @@ ALL_MIGRATIONS = [
     MIGRATION_V015,
     MIGRATION_V016,
     MIGRATION_V017,
+    MIGRATION_V018,
 ]
 
 __all__ = [

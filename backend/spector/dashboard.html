@@ -41,6 +41,12 @@
   <header>
     <div><p class="eyebrow">OROS / Spector</p><h1>Campanhas e Oportunidades</h1></div>
     <nav>
+      <form id="auth-form" class="toolbar">
+        <input id="auth-token" type="password" placeholder="Token de operador" aria-label="Token de operador" style="width:200px">
+        <button type="submit">Entrar</button>
+        <button id="auth-logout" type="button" hidden>Sair</button>
+      </form>
+      <span id="auth-status" class="muted"></span>
       <span id="stream-status" class="badge">Tempo real: aguardando</span>
       <a href="/api/spector/catalog" style="color:var(--muted)">Base de serviços</a>
       <a href="/" style="color:var(--muted)">Voltar ao OROS</a>
@@ -520,6 +526,31 @@
           } catch (err) { notify(err.message, true); }
         });
       }
+      el("auth-form").addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const input = el("auth-token");
+        try {
+          const data = await api("/api/spector/auth/login", {
+            method: "POST",
+            body: JSON.stringify({ token: input.value }),
+          });
+          input.value = "";
+          el("auth-logout").hidden = false;
+          el("auth-status").textContent = `${data.principal.label} (${data.principal.role})`;
+          notify("Sessão iniciada.");
+          await loadCampaigns();
+        } catch (err) { notify(err.message, true); }
+      });
+      el("auth-logout").addEventListener("click", async () => {
+        try {
+          await api("/api/spector/auth/logout", { method: "POST", body: "{}" });
+          el("auth-logout").hidden = true;
+          el("auth-status").textContent = "";
+          if (eventSource) { eventSource.close(); eventSource = null; }
+          el("stream-status").textContent = "Tempo real: aguardando";
+          notify("Sessão encerrada.");
+        } catch (err) { notify(err.message, true); }
+      });
       for (const filterId of ["camp-search", "camp-status-filter"]) el(filterId).addEventListener("input", loadCampaigns);
       for (const filterId of ["opp-search", "opp-state", "opp-priority", "opp-min-score"]) el(filterId).addEventListener("input", loadOpportunities);
       loadCampaigns().catch((err) => notify(err.message, true));

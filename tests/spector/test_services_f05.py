@@ -89,9 +89,14 @@ def test_required_content_unique_slug_and_restart(catalog):
 
 
 def test_http_editor_crud_csrf_and_errors(catalog, monkeypatch):
+    from backend.spector.security import SpectorSecurityService
+
+    sec = SpectorSecurityService(catalog.repository)
+    _, op_token = sec.issue_token(label="test-admin", role="admin", created_by="pytest")
     monkeypatch.setattr(views, "_enabled", lambda: True)
     monkeypatch.setattr(views, "_catalog", lambda: catalog)
-    client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost")
+    monkeypatch.setattr(views, "_security", lambda: sec)
+    client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost", HTTP_AUTHORIZATION=f"Bearer {op_token}")
     page = client.get("/api/spector/catalog")
     assert page.status_code == 200 and b"Base de servi" in page.content
     assert client.post("/api/spector/services", data="{}", content_type="application/json").status_code == 403

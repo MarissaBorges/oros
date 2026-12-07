@@ -1,19 +1,18 @@
 # Estado da implementação Spector
 
-- Fase atual: F18 concluída offline; próxima F19.
-- Concluídas: F00 (auditoria), F01 (fundação), F02 (inferência, consumo e fallback), F03 (agentes governados), F04 (modelo de dados comercial), F05 (base de serviços), F06 (Discovery Engine), F07 (Research/Evidence), F08 (Problem Detection), F09 (Service Matching e Qualification), F10 (Sales Strategy), F11 (Painel de campanhas e oportunidades), F12 (Ficha interativa e revisão), F13 (Aprovação de envio), F14 (Channel Adapter), F15 (Conversation Manager), F16 (Human Handoff), F17 (Políticas de atendimento e proteção), F18 (Observabilidade e analytics).
-- Pendentes: F19–F20.
+- Fase atual: F19 concluída offline; próxima F20 (final).
+- Concluídas: F00 (auditoria), F01 (fundação), F02 (inferência, consumo e fallback), F03 (agentes governados), F04 (modelo de dados comercial), F05 (base de serviços), F06 (Discovery Engine), F07 (Research/Evidence), F08 (Problem Detection), F09 (Service Matching e Qualification), F10 (Sales Strategy), F11 (Painel de campanhas e oportunidades), F12 (Ficha interativa e revisão), F13 (Aprovação de envio), F14 (Channel Adapter), F15 (Conversation Manager), F16 (Human Handoff), F17 (Políticas de atendimento e proteção), F18 (Observabilidade e analytics), F19 (Segurança e resiliência).
+- Pendentes: F20.
 - Base auditada: `4625723`, branch `main`, 2026-12-03.
 - Arquivos criados: documentação em `docs/spector/`, pacote `backend/spector/`, `tests/spector/test_foundation.py`.
 - Arquivos alterados: `backend/config/schema.py`, `backend/settings.py`, `backend/urls.py`, `.session-manager/TASKS.md`, `.session-manager/SESSION.md`.
-- Testes: `manage.py check` (0 issues); 25 testes F00; 7 testes F01; F02 focados: 25 passaram; F03 focados: 7 passaram; F04 focados: 6 passaram; F05 focados: 6 passaram; F06 focados: 6 passaram; F07 focados: 9 passaram; F08 focados: 10 passaram; F09 focados: 8 passaram; F10 focados: 8 passaram; F11 focados: 4 passaram; F12 focados: 5 passaram; F13 focados: 5 passaram; F14 focados: 5 passaram; F15 focados: 3 passaram; F16 focados: 3 passaram; F17 focados: 3 passaram; F18 focados: 2 passaram (83 em F04–F18); regressão offline completa: 285 passaram, 1 excluído (`tests/test_api.py::test_vault_notes_endpoint`); Django check sem problemas.
+- Testes: `manage.py check` (0 issues); 25 testes F00; 7 testes F01; F02 focados: 25 passaram; F03 focados: 7 passaram; F04 focados: 6 passaram; F05 focados: 6 passaram; F06 focados: 6 passaram; F07 focados: 9 passaram; F08 focados: 10 passaram; F09 focados: 8 passaram; F10 focados: 8 passaram; F11 focados: 4 passaram; F12 focados: 5 passaram; F13 focados: 5 passaram; F14 focados: 5 passaram; F15 focados: 3 passaram; F16 focados: 3 passaram; F17 focados: 3 passaram; F18 focados: 2 passaram; F19 focados: 6 passaram (89 em F04–F19); regressão offline completa: 291 passaram, 1 excluído (`tests/test_api.py::test_vault_notes_endpoint`); Django check sem problemas.
 - Problemas: Django legado e Core coexistem; OpenAI usa Responses e custo por tokens calculado no ledger; modelo comercial estruturado na migração 6; bot WhatsApp Web real validado apenas via mock HTTP.
-- Próxima tarefa exata: F19, Segurança e resiliência (incluindo fechamento de `SPECTOR-SEC-01`); ler `phases/F18_AUDIT.md`.
+- Próxima tarefa exata: F20, Testes end-to-end e documentação operacional/release; ler `phases/F19_AUDIT.md`.
 
-## Pendência de segurança aberta — preservar nas próximas fases
+## Pendência de segurança encerrada na F19
 
-- [ ] **SPECTOR-SEC-01: autenticação e autorização próprias nas rotas F05/F11–F13+.** IP de origem e Host loopback (`66f3953`) e CSRF são controles complementares; nenhum deles autentica ou autoriza o operador. Manter O.R.O.S. restrito ao ambiente local e não expor a API em rede.
-- Critério para encerrar: implementar e testar autenticação e autorização para leitura e escrita do catálogo e painel, incluindo rejeição de usuário não autenticado e de usuário sem permissão. Só então revisar a política de acesso; a conclusão de F07 ou de outra fase não encerra esta pendência automaticamente.
+- [x] **SPECTOR-SEC-01: autenticação e autorização próprias nas rotas F05/F11–F13+.** Encerrada na F19 (`v018_spector_security_privacy.py`, `backend/spector/security.py`, `views.py`, `urls.py`, `services.html`, `dashboard.html`). Rotas operacionais exigem token Bearer (`spector_tok_*` armazenado só via SHA-256) ou sessão assinada `spector_session` (`HttpOnly; SameSite=Strict`) com RBAC (`viewer`, `operator`, `approver`, `admin`), validado por `tests/spector/test_security_resilience_f19.py` (401 sem auth, 403 sem permissão, revogação e expiração). Manter O.R.O.S. restrito ao loopback local até auditoria externa.
 - Validação de interface ainda pendente: telas F05/F11–F13 testadas pelo Django Client, sem inspeção visual em navegador.
 
 ## Pendência de validação externa aberta — preservar nas próximas fases

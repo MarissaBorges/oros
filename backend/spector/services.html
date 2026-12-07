@@ -35,7 +35,19 @@
   </style>
 </head>
 <body>
-  <header><div><p class="eyebrow">OROS / Spector</p><h1>Base de serviços</h1></div><a href="/" style="color:var(--muted)">Voltar ao OROS</a></header>
+  <header>
+    <div><p class="eyebrow">OROS / Spector</p><h1>Base de serviços</h1></div>
+    <div class="toolbar">
+      <form id="auth-form" class="toolbar">
+        <input id="auth-token" type="password" placeholder="Token de operador" aria-label="Token de operador" style="width:210px">
+        <button type="submit">Entrar</button>
+        <button id="auth-logout" type="button" hidden>Sair</button>
+      </form>
+      <span id="auth-status" class="muted"></span>
+      <a href="/api/spector/panel" style="color:var(--muted)">Painel</a>
+      <a href="/" style="color:var(--muted)">Voltar ao OROS</a>
+    </div>
+  </header>
   <div class="layout">
     <aside aria-label="Serviços cadastrados">
       <div class="toolbar"><button id="new" type="button" class="primary">Novo serviço</button></div>
@@ -129,6 +141,26 @@
     document.getElementById('archive').onclick = async () => { if (!current || !confirm('Arquivar este serviço? O histórico continuará disponível.')) return;
       try { await request(`services/${encodeURIComponent(current)}/archive`, { method: 'POST', body: JSON.stringify({ expected_version: currentVersion }) });
         await refresh(); await openService(current); message('Serviço arquivado.'); } catch (error) { message(error.message, true); } };
+    document.getElementById('auth-form').onsubmit = async event => {
+      event.preventDefault();
+      const input = document.getElementById('auth-token');
+      try {
+        const res = await request('auth/login', { method: 'POST', body: JSON.stringify({ token: input.value }) });
+        input.value = '';
+        document.getElementById('auth-logout').hidden = false;
+        document.getElementById('auth-status').textContent = `${res.principal.label} (${res.principal.role})`;
+        message('Sessão iniciada.');
+        await refresh();
+      } catch (error) { message(error.message, true); }
+    };
+    document.getElementById('auth-logout').onclick = async () => {
+      try {
+        await request('auth/logout', { method: 'POST', body: '{}' });
+        document.getElementById('auth-logout').hidden = true;
+        document.getElementById('auth-status').textContent = '';
+        services = []; renderList(); message('Sessão encerrada.');
+      } catch (error) { message(error.message, true); }
+    };
     document.getElementById('new').onclick = reset;
     document.getElementById('search').oninput = refresh;
     document.getElementById('archived-filter').onchange = refresh;

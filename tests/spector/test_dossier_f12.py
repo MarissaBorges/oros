@@ -29,7 +29,7 @@ django.setup()
 @pytest.fixture
 def env(tmp_path):
     db = SQLiteDatabase(tmp_path / "dossier.sqlite3")
-    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 18))
+    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 19))
     repo = SpectorRepository(db)
     bus = EventBus()
     catalog = ServiceCatalog(repo)
@@ -205,18 +205,23 @@ def test_interactive_actions_edit_regenerate_company_fix_and_workflow(env):
 
 
 def test_http_dossier_endpoints_csrf_loopback_and_isolation(env, monkeypatch):
-    _, _, _, _, _, campaigns, dossier = env
+    from backend.spector.security import SpectorSecurityService
+
+    repo, _, _, _, _, campaigns, dossier = env
     camp, comp, _, svc2 = seed_full_opportunity(env)
     other_camp = campaigns.create_campaign({"name": "Isolada", "status": "active"})
 
+    sec = SpectorSecurityService(repo)
+    _, op_token = sec.issue_token(label="test-admin", role="admin", created_by="pytest")
     monkeypatch.setattr(views, "_enabled", lambda: True)
     monkeypatch.setattr(views, "_campaigns", lambda: campaigns)
     monkeypatch.setattr(views, "_dossier", lambda: dossier)
+    monkeypatch.setattr(views, "_security", lambda: sec)
 
     remote = Client(HTTP_HOST="localhost", REMOTE_ADDR="10.0.0.5")
     assert remote.get(f"/api/spector/campaigns/{camp.id}/opportunities/{comp.id}").status_code == 403
 
-    client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost")
+    client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost", HTTP_AUTHORIZATION=f"Bearer {op_token}")
     panel = client.get("/api/spector/panel")
     assert panel.status_code == 200
     assert b"Abrir ficha" in panel.content

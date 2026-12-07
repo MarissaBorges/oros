@@ -34,6 +34,7 @@ Fonte: `spector.md` §5 e §13 F04. Banco: o mesmo SQLite WAL do Core, migraçã
 - F16 reutiliza `spector_handoff` (migração 6) e atualiza `spector_conversation_control`/`spector_opportunity_state` ao transferir e resolver atendimentos humanos, sem nova migração.
 - F17 acrescenta lista global de supressão (`spector_suppression_list`), máquina de estado de proteção (`spector_protection_state`), auditoria imutável (`spector_protection_audit`) e telemetria de entregas/recusas (`spector_delivery_telemetry`) na migração 16.
 - F18 acrescenta spans imutáveis (`spector_trace_span`) na migração 17 para correlacionar execuções e consultar métricas agregadas com `model_usage`.
+- F19 acrescenta `spector_operator_token` (somente hash SHA-256 e papel RBAC) e `spector_lgpd_request` imutável na migração 18 para autenticação local e trilha auditável de apagamento LGPD com preservação de supressão.
 
 ## Limites desta fase
 

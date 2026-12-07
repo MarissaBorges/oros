@@ -34,7 +34,7 @@ django.setup()
 @pytest.fixture
 def env(tmp_path):
     db = SQLiteDatabase(tmp_path / "approvals.sqlite3")
-    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 18))
+    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 19))
     repo = SpectorRepository(db)
     bus = EventBus()
     gw_approvals = ApprovalManager(db)
@@ -239,14 +239,19 @@ def test_rejects_non_human_actor_and_manual_revocation_and_immutability(env):
 
 
 def test_http_approve_send_rejects_blind_approved_true_and_hash_mismatch(env, monkeypatch):
-    _, _, _, _, _, campaigns, approvals, dossier = env
+    from backend.spector.security import SpectorSecurityService
+
+    repo, _, _, _, _, campaigns, approvals, dossier = env
     camp, comp, draft = seed_draft(env)
+    sec = SpectorSecurityService(repo)
+    _, op_token = sec.issue_token(label="test-admin", role="admin", created_by="pytest")
     monkeypatch.setattr(views, "_enabled", lambda: True)
     monkeypatch.setattr(views, "_campaigns", lambda: campaigns)
     monkeypatch.setattr(views, "_approvals", lambda: approvals)
     monkeypatch.setattr(views, "_dossier", lambda: dossier)
+    monkeypatch.setattr(views, "_security", lambda: sec)
 
-    client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost")
+    client = Client(enforce_csrf_checks=True, HTTP_HOST="localhost", HTTP_AUTHORIZATION=f"Bearer {op_token}")
     panel = client.get("/api/spector/panel")
     assert panel.status_code == 200 and b"Aprovar envio" in panel.content
     headers = {"HTTP_X_CSRFTOKEN": client.cookies["csrftoken"].value}
@@ -319,7 +324,7 @@ def test_bootstrap_wires_approvals_and_respects_disabled_flag(tmp_path):
     try:
         assert app.spector_approvals.repository.db.db_path == app.db.db_path
         assert app.spector_dossier.approvals is app.spector_approvals
-        assert app.migration_runner.applied_versions()[-1] == 17
+        assert app.migration_runner.applied_versions()[-1] == 18
         with pytest.raises(RuntimeError, match="disabled"):
             app.spector_approvals.get("ssa_missing")
     finally:

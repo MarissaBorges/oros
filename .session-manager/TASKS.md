@@ -4,7 +4,7 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F19 é a próxima. `SPECTOR-SEC-01` (prevista para fechar na F19) e `SPECTOR-VAL-01` permanecem abertas entre fases.
+Nenhuma fase Spector em execução; F20 (final) é a próxima. `SPECTOR-SEC-01` foi encerrada na F19; `SPECTOR-VAL-01` permanece aberta até validação externa com fontes reais.
 
 ### SPECTOR-VAL-01 — Validação F07 com fontes públicas reais
 
@@ -19,20 +19,32 @@ Nenhuma fase Spector em execução; F19 é a próxima. `SPECTOR-SEC-01` (previst
 - Evidence: `docs/spector/IMPLEMENTATION_STATE.md` e `docs/spector/phases/F07_AUDIT.md`.
 - Next action: preservar entre fases até teste externo real e relatório de validação.
 
+## Completed
+
+### SPECTOR-F19 — [Spector · Etapa 07] Segurança e resiliência
+
+- Status: completed (offline)
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: autenticar/autorizar rotas do Spector (`SPECTOR-SEC-01`), validar proteção SSRF, redação de segredos, prompt injection, apagamento LGPD preservando supressão e resiliência de entregas.
+- Acceptance criteria:
+  - [x] `spector_operator_token` (SHA-256) e `spector_lgpd_request` imutável na migração 18
+  - [x] `SpectorSecurityService` com RBAC (`viewer`/`operator`/`approver`/`admin`), sessão assinada (`HttpOnly; SameSite=Strict`), `validate_public_url`, `redact_secrets`, `sanitize_untrusted_text` e `erase_contact_data` preservando `spector_suppression_list`
+  - [x] Rotas protegidas em `views.py`/`urls.py`, barra de login em `services.html`/`dashboard.html`, testes F19, regressão offline (291 passed) e Django check (0 issues)
+- Evidence: `docs/spector/phases/F19_AUDIT.md`; 6 testes F19, 89 F04–F19, 291 regressão offline e Django check (0 issues). Encerra `SPECTOR-SEC-01`.
+- Next action: F20 Testes end-to-end e documentação operacional/release; preservar `SPECTOR-VAL-01`.
+
 ### SPECTOR-SEC-01 — Autenticação e autorização das rotas do catálogo
 
-- Status: open (cross-phase)
+- Status: completed (closed in F19)
 - Created: 2026-12-04
-- Updated: 2026-12-04
-- Objective: proteger leitura e escrita das rotas F05 com identidade e permissões verificáveis antes de qualquer exposição em rede.
+- Updated: 2026-12-07
+- Objective: proteger leitura e escrita das rotas F05/F11–F18 com identidade e permissões verificáveis antes de qualquer exposição em rede.
 - Acceptance criteria:
-  - [ ] Autenticação e autorização próprias implementadas para o catálogo
-  - [ ] Testes de acesso não autenticado e sem permissão
-  - [ ] Revisão explícita da política de acesso; até lá, O.R.O.S. restrito ao ambiente local
-- Evidence: `docs/spector/IMPLEMENTATION_STATE.md`; loopback e CSRF são controles complementares.
-- Next action: manter visível em cada atualização de fase; não marcar concluída por avanço de F07–F20.
-
-## Completed
+  - [x] Autenticação e autorização próprias implementadas para o catálogo e painel (tokens `spector_tok_*` em SHA-256 e cookie assinado `spector_session`)
+  - [x] Testes de acesso não autenticado (`401`) e sem permissão (`403` entre `viewer`/`operator`/`approver`/`admin`) em `tests/spector/test_security_resilience_f19.py`
+  - [x] Política de acesso revisada mantendo restrição loopback local + CSRF como controles complementares
+- Evidence: `docs/spector/phases/F19_AUDIT.md` e `tests/spector/test_security_resilience_f19.py`.
 
 ### SPECTOR-F18 — [Spector · Etapa 07] Observabilidade e analytics
 

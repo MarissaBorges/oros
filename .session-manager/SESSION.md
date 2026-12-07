@@ -1,9 +1,9 @@
 # Session Snapshot
 
 - Updated: 2026-12-07 (America/Sao_Paulo); O.R.O.S. `main`.
-- Active: nenhuma; F18 concluída offline, F19 é a próxima. `OROS-F28` continua pausada.
-- Changes F18: migração 17 (`v017_spector_observability.py`), `backend/spector/analytics.py`, rotas em `views.py`/`urls.py`, bootstrap/lifecycle, testes F18 (`tests/spector/test_analytics_f18.py`) e documentação.
-- Evidence: 2 testes F18 e 83 F04–F18 passaram; regressão offline 285 passaram, 1 teste de vault externo excluído; Django check 0 issues; `git diff --check` limpo.
-- Decisions: métricas calculadas diretamente do SQLite e `model_usage`; spans imutáveis correlacionam `trace_id` entre campanha, tarefa, agente, modelo, ferramenta e fonte.
-- Limits: `SPECTOR-SEC-01` permanece aberta (será fechada na F19). `SPECTOR-VAL-01` permanece aberta (F07 testada só com fontes simuladas). Bot WhatsApp real não conectado. F19 ainda não iniciada.
-- Next: ler `docs/spector/IMPLEMENTATION_STATE.md`, `docs/spector/phases/F18_AUDIT.md`, `spector.md` §F19.
+- Active: nenhuma; F19 concluída offline (`SPECTOR-SEC-01` encerrada), F20 (final) é a próxima. `OROS-F28` continua pausada.
+- Changes F19: migração 18 (`v018_spector_security_privacy.py`), `backend/spector/security.py`, RBAC e sessão em `views.py`/`urls.py`, login UI em `services.html`/`dashboard.html`, `bootstrap.py`/`lifecycle.py`, testes F19 (`tests/spector/test_security_resilience_f19.py`) e documentação.
+- Evidence: 6 testes F19 e 89 F04–F19 passaram; regressão offline 291 passaram, 1 teste de vault externo excluído; Django check 0 issues; `git diff --check` limpo.
+- Decisions: tokens de operador `spector_tok_*` gravados somente em SHA-256; RBAC (`viewer`/`operator`/`approver`/`admin`); apagamento LGPD preserva `spector_suppression_list` com trilha imutável `spector_lgpd_request`; `SPECTOR-SEC-01` fechada.
+- Limits: `SPECTOR-VAL-01` permanece aberta (F07 testada só com fontes simuladas). Bot WhatsApp real e inspeção visual em navegador permanecem externos. F20 ainda não iniciada.
+- Next: criar suíte E2E F20 (`tests/spector/test_e2e_release_f20.py`), `docs/spector/OPERATIONS.md` e auditoria final F20.

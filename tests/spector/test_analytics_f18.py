@@ -35,7 +35,7 @@ django.setup()
 @pytest.fixture
 def env(tmp_path):
     db = SQLiteDatabase(tmp_path / "analytics.sqlite3")
-    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 18))
+    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 19))
     repo = SpectorRepository(db)
     bus = EventBus()
     catalog = ServiceCatalog(repo)
@@ -184,9 +184,14 @@ def test_campaign_metrics_tokens_costs_and_trace_correlation(env, monkeypatch):
             conn.execute("UPDATE spector_trace_span SET status='failed'")
 
     # HTTP routes
+    from backend.spector.security import SpectorSecurityService
+
+    sec = SpectorSecurityService(repo)
+    _, op_token = sec.issue_token(label="test-admin", role="admin", created_by="pytest")
     monkeypatch.setattr(views, "_enabled", lambda: True)
     monkeypatch.setattr(views, "_analytics", lambda: analytics)
-    client = Client(HTTP_HOST="localhost")
+    monkeypatch.setattr(views, "_security", lambda: sec)
+    client = Client(HTTP_HOST="localhost", HTTP_AUTHORIZATION=f"Bearer {op_token}")
     r_m = client.get(f"/api/spector/campaigns/{camp.id}/metrics")
     assert r_m.status_code == 200 and r_m.json()["human_handoffs"] == 1
     r_t = client.get(f"/api/spector/traces/{trace_id}")
@@ -203,7 +208,7 @@ def test_bootstrap_wires_analytics_and_respects_disabled_flag(tmp_path):
     app.start()
     try:
         assert app.spector_analytics.repository.db.db_path == app.db.db_path
-        assert app.migration_runner.applied_versions()[-1] == 17
+        assert app.migration_runner.applied_versions()[-1] == 18
         with pytest.raises(RuntimeError, match="disabled"):
             app.spector_analytics.global_summary()
     finally:

@@ -40,8 +40,8 @@
 | `backend/evolution/` | Supervised self-evolution (`FeedbackInterpreter`, `BehaviorAnalyzer`, `ComponentMapper`, `ChangePlanner`, `PatchGenerator`, `TestRunner`, `VersionManager`, `RollbackManager`) |
 | `backend/knowledge/` | Knowledge Mode (`ResearchMode`, `ResearchSessionFiles`, `KnowledgeContextManager`, `KnowledgeRetriever`, `VaultManager`) |
 | `backend/tools/` | Gateway-controlled tools (`web/`: `web_search`, `web_extract`; `terminal/`: `CommandExecutor`, `TerminalSpecialist`; `antigravity/`: `AntigravityAdapter`, P0–P2 tools) |
-| `backend/infrastructure/persistence/` | SQLite WAL database, versioned migrations, repository protocols and SQLite implementations; migrations 6–17 add commercial Spector tables |
-| `backend/spector/` | Spector module: governed agents and inference, 12 typed commercial records, service catalog, bounded Discovery/Research, problem assessments, matching/qualification, sales strategy, campaign panel, interactive dossier, send approvals, channel adapter/outbox, conversation manager, human handoff, outreach policies and analytics/tracing |
+| `backend/infrastructure/persistence/` | SQLite WAL database, versioned migrations, repository protocols and SQLite implementations; migrations 6–18 add commercial Spector tables |
+| `backend/spector/` | Spector module: governed agents and inference, 12 typed commercial records, service catalog, bounded Discovery/Research, problem assessments, matching/qualification, sales strategy, campaign panel, interactive dossier, send approvals, channel adapter/outbox, conversation manager, human handoff, outreach policies, analytics/tracing, and operator RBAC/SSRF/LGPD security |
 | `backend/observability/` | Structured JSONL logger with secret redaction, execution span tracer, 11 baseline §14.3 metrics, and `EvidenceAuditor` |
 | `backend/views.py`, `backend/urls.py` | Existing Django API/SSE routes + `/api/foundation/health` & `/api/runtime/*` |
 | `backend/orchestrator.py`, `backend/voice.py`, etc. | Existing OROS assistant, voice, vault, guardian, sentinel, coder modules |

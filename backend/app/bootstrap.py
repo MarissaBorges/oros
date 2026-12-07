@@ -40,6 +40,7 @@ from backend.core.model_router import DefaultModelRouter
 from backend.spector.agents import SpectorAgents
 from backend.spector.analytics import SpectorAnalytics
 from backend.spector.approvals import OutreachApprovalService
+from backend.spector.security import SpectorSecurityService
 from backend.spector.campaigns import CampaignManager
 from backend.spector.channels import OutreachDispatcher, SimulatedChannelAdapter
 from backend.spector.conversations import ConversationManager
@@ -709,6 +710,11 @@ def create_application(
     )
     spector_conversations.handoff_service = spector_handoff
     spector_analytics = SpectorAnalytics(spector_repository, config=config_manager)
+    spector_security = SpectorSecurityService(
+        spector_repository,
+        config=config_manager,
+        policies=spector_policies,
+    )
     spector_dossier = OpportunityDossierService(
         spector_repository,
         spector_campaigns,
@@ -775,6 +781,7 @@ def create_application(
         spector_handoff=spector_handoff,
         spector_policies=spector_policies,
         spector_analytics=spector_analytics,
+        spector_security=spector_security,
         local_model_provider=local_model_provider,
         cognitive_engine=cognitive_engine,
         evidence_tracker=evidence_tracker,
