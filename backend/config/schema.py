@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from backend.contracts.common import BaseContract
 from backend.contracts.models import ModelCatalogEntry, ModelProfile
@@ -163,6 +164,91 @@ class SpectorConfig(BaseContract):
     max_output_tokens: int = Field(default=512, ge=1, le=16384)
 
 
+_PLAIN_API_KEY_RE = re.compile(
+    r"(?:^|[\s=:])(?:sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|Bearer\s+[A-Za-z0-9._-]{16,})"
+)
+
+
+class VoiceAsrConfig(BaseContract):
+    provider: Literal["local"] = "local"
+    model: str = Field(default="auto", min_length=1)
+    language: Literal["auto", "pt", "en"] = "auto"
+    partial_interval_ms: int = Field(default=320, ge=80, le=2000)
+    window_overlap_ms: int = Field(default=400, ge=0, le=2000)
+    max_window_seconds: float = Field(default=12.0, ge=2.0, le=30.0)
+
+
+class VoiceTtsConfig(BaseContract):
+    provider: Literal["local"] = "local"
+    model: str = Field(default="auto", min_length=1)
+    voice: str = Field(default="piper:pt_BR-cadu-medium", min_length=1)
+    rate: str = Field(default="+2%", min_length=1)
+    min_chunk_chars: int = Field(default=28, ge=8, le=240)
+    max_chunk_chars: int = Field(default=180, ge=40, le=600)
+
+
+class VoiceLlmConfig(BaseContract):
+    provider: Literal["local", "llama_cpp", "api"] = "local"
+    model: str = Field(default="auto", min_length=1)
+    fallback: Literal["local", "llama_cpp", "none"] = "local"
+    api_model: str = Field(default="gpt-4o-mini", min_length=1)
+    api_key_env: str = Field(default="OPENAI_API_KEY", min_length=1)
+    timeout_seconds: float = Field(default=25.0, ge=1.0, le=180.0)
+
+    @field_validator("api_key_env")
+    @classmethod
+    def _validate_api_key_env_name(cls, value: str) -> str:
+        if _PLAIN_API_KEY_RE.search(value) or not re.match(r"^[A-Z][A-Z0-9_]{2,63}$", value):
+            raise ValueError("api_key_env must be an environment variable name, never a literal secret")
+        return value
+
+
+class VoiceAudioConfig(BaseContract):
+    input_device: str = Field(default="default", min_length=1)
+    output_device: str = Field(default="default", min_length=1)
+    sample_rate: int = Field(default=16000, ge=8000, le=48000)
+    frame_ms: int = Field(default=20, ge=10, le=100)
+    capture_queue_max_frames: int = Field(default=150, ge=10, le=2000)
+    playback_queue_max_chunks: int = Field(default=64, ge=4, le=512)
+    aec_enabled: bool = True
+    aec_filter_length: int = Field(default=256, ge=64, le=2048)
+    aec_step_size: float = Field(default=0.25, gt=0.0, le=1.0)
+
+
+class VoiceRealtimeConfig(BaseContract):
+    enabled: bool = True
+    barge_in: bool = True
+    continuous_capture: bool = True
+    barge_in_min_speech_ms: int = Field(default=140, ge=40, le=1500)
+    end_of_turn_silence_ms: int = Field(default=650, ge=150, le=4000)
+    short_pause_tolerance_ms: int = Field(default=320, ge=50, le=2000)
+    max_turn_seconds: float = Field(default=20.0, ge=3.0, le=120.0)
+    allow_silent_profile_switch: Literal[False] = False
+
+
+class VoiceConfig(BaseContract):
+    profile: Literal["local", "hybrid"] = "local"
+    asr: VoiceAsrConfig = Field(default_factory=VoiceAsrConfig)
+    tts: VoiceTtsConfig = Field(default_factory=VoiceTtsConfig)
+    llm: VoiceLlmConfig = Field(default_factory=VoiceLlmConfig)
+    audio: VoiceAudioConfig = Field(default_factory=VoiceAudioConfig)
+    realtime: VoiceRealtimeConfig = Field(default_factory=VoiceRealtimeConfig)
+
+    @model_validator(mode="after")
+    def _validate_profile_consistency(self) -> "VoiceConfig":
+        # Reject any plaintext API key pattern accidentally placed inside config fields
+        for val in (self.asr.model, self.tts.model, self.tts.voice, self.llm.model, self.llm.api_model):
+            if _PLAIN_API_KEY_RE.search(val):
+                raise ValueError("Plaintext API keys must never be stored in VoiceConfig")
+        if self.profile == "local" and self.llm.provider not in ("local", "llama_cpp"):
+            raise ValueError("Voice profile 'local' requires llm.provider to be 'local' or 'llama_cpp'")
+        if self.profile == "hybrid" and self.llm.provider != "api":
+            raise ValueError("Voice profile 'hybrid' requires llm.provider to be 'api'")
+        if self.realtime.short_pause_tolerance_ms >= self.realtime.end_of_turn_silence_ms:
+            raise ValueError("short_pause_tolerance_ms must be smaller than end_of_turn_silence_ms")
+        return self
+
+
 class OrosConfig(BaseContract):
     """Root validated O.R.O.S. configuration model."""
 
@@ -180,3 +266,4 @@ class OrosConfig(BaseContract):
     speech: SpeechConfig = Field(default_factory=SpeechConfig)
     evolution: EvolutionConfig = Field(default_factory=EvolutionConfig)
     spector: SpectorConfig = Field(default_factory=SpectorConfig)
+    voice: VoiceConfig = Field(default_factory=VoiceConfig)

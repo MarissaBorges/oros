@@ -39,6 +39,19 @@ class StandardEventType(str, Enum):
     POLICY_DENIED = "policy.denied"
     MODEL_ROUTED = "model.routed"
     MODEL_INFERENCE_FAILED = "model.inference_failed"
+    VOICE_SESSION_STARTED = "voice.session_started"
+    VOICE_SESSION_STOPPED = "voice.session_stopped"
+    VOICE_STATE_CHANGED = "voice.state_changed"
+    VOICE_PROFILE_CHANGED = "voice.profile_changed"
+    VOICE_PROVIDER_FALLBACK = "voice.provider_fallback"
+    VOICE_ASR_PARTIAL = "voice.asr_partial"
+    VOICE_ASR_FINAL = "voice.asr_final"
+    VOICE_SPEECH_STARTED = "voice.speech_started"
+    VOICE_SPEECH_ENDED = "voice.speech_ended"
+    VOICE_LLM_CHUNK = "voice.llm_chunk"
+    VOICE_TTS_CHUNK = "voice.tts_chunk"
+    VOICE_BARGE_IN = "voice.barge_in"
+    VOICE_ERROR = "voice.error"
 
 
 class Event(BaseContract):

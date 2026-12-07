@@ -39,18 +39,6 @@
 - Evidence: [fase-2-7-validation.md](notes/fase-2-7-validation.md); `tests/speech/test_vad_e2.py` + `tests/speech/test_whisper_pipeline_e2.py` (`10 passed in 1.37s` após F28); benchmark sintético 18 amostras: WER `0.2426` (`base`) → `0.1541` (`small`), recall `14/22` → `19/22`, correções incorretas `0/18`.
 - Next action: Executar `HF_HUB_OFFLINE=1 .venv/bin/python tests/benchmarks/benchmark_whisper_f27.py --manifest <caminho>` com gravações reais autorizadas do operador e fechar Decisão #5 (§17).
 
-### VOICE-F01 — [Voice Runtime · Fase 1] Contratos, perfis operacionais e primitivas de eventos
-
-- Status: backlog
-- Created: 2026-12-07
-- Updated: 2026-12-07
-- Objective: Definir contratos agnósticos de ASR streaming, TTS incremental, captura contínua, perfis Local/Híbrido em `VoiceConfig` e primitivas limitadas de eventos/cancelamento.
-- Acceptance criteria:
-  - [ ] Contratos Pydantic v2 e `StandardEventType.VOICE_*` documentados e testados sem acoplamento a modelos específicos
-  - [ ] `VoiceConfig` validado com rejeição de chaves em texto claro e sem troca silenciosa de perfil
-  - [ ] Testes unitários, de cancelamento e de concorrência aprovados
-- Next action: Iniciar implementação da Fase F01 após fechamento da F00.
-
 ### VOICE-F02 — [Voice Runtime · Fase 2] Benchmark real e seleção de modelos (Local e Híbrido)
 
 - Status: backlog
@@ -143,6 +131,19 @@
 - Next action: Executar após F09.
 
 ## Completed
+
+### VOICE-F01 — [Voice Runtime · Fase 1] Contratos, perfis operacionais e primitivas de eventos
+
+- Status: completed
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Definir contratos agnósticos de ASR streaming, TTS incremental, captura contínua, perfis Local/Híbrido em `VoiceConfig` e primitivas limitadas de eventos/cancelamento.
+- Acceptance criteria:
+  - [x] Contratos Pydantic v2 e `StandardEventType.VOICE_*` documentados e testados sem acoplamento a modelos específicos
+  - [x] `VoiceConfig` validado com rejeição de chaves em texto claro e sem troca silenciosa de perfil
+  - [x] Testes unitários, de cancelamento e de concorrência aprovados
+- Evidence: `tests/speech/test_voice_contracts_f01.py` (`5 passed`), regressão offline (`305 passed, 1 deselected`), `ADR-0005`, `docs/voice/CONTRACTS.md`, `docs/voice/PROFILES_CONFIG.md`.
+- Next action: Completed
 
 ### VOICE-F00 — [Voice Runtime · Fase 0] Auditoria técnica e planejamento da migração de voz
 

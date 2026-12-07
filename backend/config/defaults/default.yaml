@@ -188,3 +188,46 @@ evolution:
   personality_changes: configurable
   core_changes_require_approval: true
   security_changes_require_approval: true
+
+voice:
+  profile: local
+  asr:
+    provider: local
+    model: auto
+    language: auto
+    partial_interval_ms: 320
+    window_overlap_ms: 400
+    max_window_seconds: 12.0
+  tts:
+    provider: local
+    model: auto
+    voice: piper:pt_BR-cadu-medium
+    rate: "+2%"
+    min_chunk_chars: 28
+    max_chunk_chars: 180
+  llm:
+    provider: local
+    model: auto
+    fallback: local
+    api_model: gpt-4o-mini
+    api_key_env: OPENAI_API_KEY
+    timeout_seconds: 25.0
+  audio:
+    input_device: default
+    output_device: default
+    sample_rate: 16000
+    frame_ms: 20
+    capture_queue_max_frames: 150
+    playback_queue_max_chunks: 64
+    aec_enabled: true
+    aec_filter_length: 256
+    aec_step_size: 0.25
+  realtime:
+    enabled: true
+    barge_in: true
+    continuous_capture: true
+    barge_in_min_speech_ms: 140
+    end_of_turn_silence_ms: 650
+    short_pause_tolerance_ms: 320
+    max_turn_seconds: 20.0
+    allow_silent_profile_switch: false
