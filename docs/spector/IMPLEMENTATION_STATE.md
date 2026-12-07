@@ -1,8 +1,8 @@
 # Estado da implementação Spector
 
-- Fase atual: F00–F20 concluídas offline (aguardando apenas validações externas/manuais).
+- Fase atual: Spector (F00–F20) **implementado com pendências** (todas as etapas concluídas e validadas offline; aguardando apenas validações externas/manuais).
 - Concluídas: F00 (auditoria), F01 (fundação), F02 (inferência, consumo e fallback), F03 (agentes governados), F04 (modelo de dados comercial), F05 (base de serviços), F06 (Discovery Engine), F07 (Research/Evidence), F08 (Problem Detection), F09 (Service Matching e Qualification), F10 (Sales Strategy), F11 (Painel de campanhas e oportunidades), F12 (Ficha interativa e revisão), F13 (Aprovação de envio), F14 (Channel Adapter), F15 (Conversation Manager), F16 (Human Handoff), F17 (Políticas de atendimento e proteção), F18 (Observabilidade e analytics), F19 (Segurança e resiliência), F20 (Testes end-to-end e release).
-- Pendentes: nenhuma fase de implementação pendente; permanecem abertas apenas validações externas (`SPECTOR-VAL-01`, bot WhatsApp Web real e inspeção visual em navegador).
+- Pendentes: Spector considerado implementado com pendências externas/manuais registradas (`SPECTOR-VAL-01`, bot WhatsApp Web real em F14 e inspeção visual em navegador real de `/api/spector/catalog` e `/api/spector/panel`).
 - Base auditada: `4625723`, branch `main`, 2026-12-03.
 - Arquivos criados: documentação em `docs/spector/`, pacote `backend/spector/`, `tests/spector/test_foundation.py`.
 - Arquivos alterados: `backend/config/schema.py`, `backend/settings.py`, `backend/urls.py`, `.session-manager/TASKS.md`, `.session-manager/SESSION.md`.

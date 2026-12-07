@@ -4,7 +4,12 @@
 
 ## Active
 
-Todas as fases Spector F00–F20 concluídas offline. `SPECTOR-SEC-01` encerrada na F19; permanece aberta apenas `SPECTOR-VAL-01` (além de pareamento real WhatsApp Web e inspeção visual em navegador).
+**Spector (F00–F20): implementado com pendências** (todas as fases F00–F20 concluídas e verificadas em modo offline; `SPECTOR-SEC-01` encerrada na F19). Permanecem abertas apenas as pendências externas/manuais listadas abaixo, além das tasks O.R.O.S. pausadas/backlog:
+
+- Pendências externas/manuais abertas do Spector:
+  - `SPECTOR-VAL-01`: validação controlada da F07 (`ResearchEngine`) com fontes públicas web reais.
+  - Bot WhatsApp Web real (F14): pareamento QR e entrega/recepção via webhook HMAC com serviço bot ativo.
+  - Inspeção visual em navegador real (F05, F11–F13, F19): verificação visual e SSE ao vivo de `/api/spector/catalog` e `/api/spector/panel`.
 
 ### SPECTOR-VAL-01 — Validação F07 com fontes públicas reais
 
@@ -20,6 +25,16 @@ Todas as fases Spector F00–F20 concluídas offline. `SPECTOR-SEC-01` encerrada
 - Next action: preservar entre fases até teste externo real e relatório de validação.
 
 ## Completed
+
+### SPECTOR-ROADMAP — [Spector · Etapas 01–07] Fases F02–F20
+
+- Status: completed (offline — implementado com pendências externas)
+- Created: 2026-12-03T14:40:00-03:00
+- Updated: 2026-12-07
+- Objective: Executar sequencialmente F02–F20 (providers, agentes governados, modelo de dados, base de serviços, discovery/research, diagnóstico/qualificação/estratégia, interface/aprovação, WhatsApp/conversas/handoff/políticas, observabilidade/segurança/E2E).
+- Source of truth: `docs/spector/IMPLEMENTATION_PLAN.md`, `docs/spector/IMPLEMENTATION_STATE.md` e `docs/spector/OPERATIONS.md`.
+- Evidence: todas as fases `SPECTOR-F02`..`SPECTOR-F20` concluídas offline (`110 passed` em `tests/spector/`, `292 passed` offline), `SPECTOR-SEC-01` encerrada na F19; pendências externas preservadas em `SPECTOR-VAL-01` e `docs/spector/OPERATIONS.md`.
+- Next action: validações externas/manuais (`SPECTOR-VAL-01`, bot WhatsApp Web real e inspeção visual em navegador).
 
 ### SPECTOR-F20 — [Spector · Etapa 07] Testes end-to-end e release
 
@@ -282,8 +297,6 @@ Todas as fases Spector F00–F20 concluídas offline. `SPECTOR-SEC-01` encerrada
 - Evidence: `docs/spector/phases/F02_AUDIT.md`; 25 testes focados passaram; regressão offline passou.
 - Next action: F03 somente após revisão do relatório de auditoria F02.
 
-## Completed
-
 ### SPECTOR-F00 — [Spector · Etapa 00] Auditoria final do O.R.O.S. Core para o Spector
 
 - Status: completed
@@ -329,15 +342,6 @@ Todas as fases Spector F00–F20 concluídas offline. `SPECTOR-SEC-01` encerrada
 
 ## Backlog
 
-### SPECTOR-ROADMAP — [Spector · Etapas 01–07] Fases F02–F20
-
-- Status: backlog
-- Created: 2026-12-03T14:40:00-03:00
-- Updated: 2026-12-03
-- Objective: Executar sequencialmente F02–F20 (providers, agentes governados, modelo de dados, base de serviços, discovery/research, diagnóstico/qualificação/estratégia, interface/aprovação, WhatsApp/conversas/handoff/políticas, observabilidade/segurança/E2E). Cada fase vira uma task `SPECTOR-Fnn` ao iniciar.
-- Source of truth: `docs/spector/IMPLEMENTATION_PLAN.md` e `docs/spector/IMPLEMENTATION_STATE.md`.
-- Next action: Depende de SPECTOR-F00 e SPECTOR-F01.
-
 ### OROS-F27 — [Etapa 2.7 · Whisper & Voz] Modularização ASR, Correção Contextual e Benchmark WER
 
 - Status: backlog
@@ -362,8 +366,6 @@ Todas as fases Spector F00–F20 concluídas offline. `SPECTOR-SEC-01` encerrada
   - [ ] 2.9.1 Executar suíte E2E completa validando `E2-01`..`E2-17` em modo offline/local e registrar as 12 métricas obrigatórias de §13.1
   - [ ] 2.9.2 Fechar as 8 decisões técnicas de §17 com evidências reais, documentar limitações conhecidas e passar `session_manager.py audit`
 - Next action: Depende da conclusão de `OROS-F21`..`OROS-F28`.
-## Completed
-
 ### OROS-F26 — [Etapa 2.6 · Antigravity CLI] Inspeção de Capacidades e AntigravityAdapter Independente
 
 - Status: completed
