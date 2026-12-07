@@ -1,0 +1,51 @@
+{
+  "manifest_version": "2.0.0",
+  "description": "Versioned reference corpus manifest for Level 2 automated voice runtime benchmarks.",
+  "synthetic_provenance": {
+    "engine": "piper-tts",
+    "license": "MIT / GPL-compatible local Piper ONNX voices in data/voices/",
+    "disclaimer": "Synthetic audio generated deterministically from local Piper voices; does not replace authorized real-microphone human recordings."
+  },
+  "authorized_human_corpus": {
+    "status": "pending_operator_recordings",
+    "note": "Provide an external private JSON manifest via --human-manifest with operator consent to close OROS-F27 E2-09/E2-10."
+  },
+  "samples": [
+    {
+      "id": "pt_clean_01",
+      "language": "pt",
+      "condition": "clean",
+      "voice": "piper:pt_BR-cadu-medium",
+      "reference": "OROS, conecte os projetos NOMOS e SPECTOR usando Antigravity."
+    },
+    {
+      "id": "pt_clean_02",
+      "language": "pt",
+      "condition": "clean",
+      "voice": "piper:pt_BR-faber-medium",
+      "reference": "Verifique os logs do Sentinel e do Guardian no banco SQLite."
+    },
+    {
+      "id": "pt_noise_01",
+      "language": "pt",
+      "condition": "noise_16db",
+      "noise_snr_db": 16.0,
+      "voice": "piper:pt_BR-jeff-medium",
+      "reference": "Rode o diagnóstico do sistema sem bloquear a conversa atual."
+    },
+    {
+      "id": "mixed_01",
+      "language": "mixed",
+      "condition": "clean",
+      "voice": "piper:pt_BR-cadu-medium",
+      "reference": "OROS, abra o terminal e execute status check do sistema."
+    },
+    {
+      "id": "en_proxy_01",
+      "language": "en",
+      "condition": "ptbr_voice_proxy",
+      "voice": "piper:pt_BR-faber-medium",
+      "reference": "System status check and memory report."
+    }
+  ]
+}

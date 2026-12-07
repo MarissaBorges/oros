@@ -1,0 +1,163 @@
+{
+  "benchmark_level": "level_2_automated",
+  "manifest_version": "2.0.0",
+  "source_type": "synthetic_piper_corpus_v2",
+  "timestamp_utc": "2026-12-07T15:57:53Z",
+  "model": "faster-whisper-small",
+  "device": "cpu",
+  "compute_type": "int8",
+  "hardware": {
+    "gpu_name": "NVIDIA GeForce GTX 1650",
+    "gpu_compute_cap": "7.5",
+    "vram_used_mb": 59,
+    "rss_before_mb": 67.44,
+    "rss_after_mb": 897.33,
+    "cpu_percent_after": 42.94,
+    "ram_percent_before": 33.06,
+    "ram_percent_after": 37.49
+  },
+  "summary": {
+    "samples": 5,
+    "avg_wer": 0.3697,
+    "avg_cer": 0.0812,
+    "avg_partial_ms": 1381.03,
+    "avg_final_ms": 1367.0,
+    "by_language": {
+      "en": {
+        "count": 1,
+        "avg_wer": 0.6667,
+        "avg_cer": 0.0789,
+        "avg_final_latency_ms": 1175.0
+      },
+      "mixed": {
+        "count": 1,
+        "avg_wer": 0.6,
+        "avg_cer": 0.1273,
+        "avg_final_latency_ms": 1418.0
+      },
+      "pt": {
+        "count": 3,
+        "avg_wer": 0.1939,
+        "avg_cer": 0.0667,
+        "avg_final_latency_ms": 1414.0
+      }
+    },
+    "by_condition": {
+      "clean": {
+        "count": 3,
+        "avg_wer": 0.2606,
+        "avg_final_latency_ms": 1429.33
+      },
+      "noise_16db": {
+        "count": 1,
+        "avg_wer": 0.4,
+        "avg_final_latency_ms": 1372.0
+      },
+      "ptbr_voice_proxy": {
+        "count": 1,
+        "avg_wer": 0.6667,
+        "avg_final_latency_ms": 1175.0
+      }
+    }
+  },
+  "details": [
+    {
+      "id": "pt_clean_01",
+      "language": "pt",
+      "condition": "clean",
+      "detected_language": "pt",
+      "reference": "OROS, conecte os projetos NOMOS e SPECTOR usando Antigravity.",
+      "hypothesis": "OROS, conecte os projetos NOMOS e SPECTOR usando Antigravity.",
+      "wer": 0.0,
+      "cer": 0.0,
+      "partial_latencies_ms": [
+        1032.0,
+        1152.0,
+        1122.0,
+        1104.0,
+        1112.0,
+        1196.0,
+        1263.0
+      ],
+      "final_latency_ms": 1337.0
+    },
+    {
+      "id": "pt_clean_02",
+      "language": "pt",
+      "condition": "clean",
+      "detected_language": "pt",
+      "reference": "Verifique os logs do Sentinel e do Guardian no banco SQLite.",
+      "hypothesis": "Perifique os laws do Sentinel e do Guardian no banco SQLite.",
+      "wer": 0.1818,
+      "cer": 0.05,
+      "partial_latencies_ms": [
+        1024.0,
+        1048.0,
+        1109.0,
+        1064.0,
+        1101.0,
+        1132.0,
+        1354.0
+      ],
+      "final_latency_ms": 1533.0
+    },
+    {
+      "id": "pt_noise_01",
+      "language": "pt",
+      "condition": "noise_16db",
+      "detected_language": "pt",
+      "reference": "Rode o diagnóstico do sistema sem bloquear a conversa atual.",
+      "hypothesis": "Código de aerinóstico de sistema sem bloquear a conversa atual.",
+      "wer": 0.4,
+      "cer": 0.15,
+      "partial_latencies_ms": [
+        983.0,
+        1021.0,
+        1068.0,
+        1099.0,
+        1104.0,
+        1191.0,
+        1153.0
+      ],
+      "final_latency_ms": 1372.0
+    },
+    {
+      "id": "mixed_01",
+      "language": "mixed",
+      "condition": "clean",
+      "detected_language": "pt",
+      "reference": "OROS, abra o terminal e execute status check do sistema.",
+      "hypothesis": "OROS ABROTERMINAL EXECUTE STATUS CHECK DOS SISTEMAS",
+      "wer": 0.6,
+      "cer": 0.1273,
+      "partial_latencies_ms": [
+        1807.0,
+        1806.0,
+        1915.0,
+        1879.0,
+        1885.0,
+        1866.0,
+        1881.0
+      ],
+      "final_latency_ms": 1418.0
+    },
+    {
+      "id": "en_proxy_01",
+      "language": "en",
+      "condition": "ptbr_voice_proxy",
+      "detected_language": "pt",
+      "reference": "System status check and memory report.",
+      "hypothesis": "System status checkandmemoryreport.",
+      "wer": 0.6667,
+      "cer": 0.0789,
+      "partial_latencies_ms": [
+        1793.0,
+        1764.0,
+        1846.0,
+        1824.0,
+        1876.0
+      ],
+      "final_latency_ms": 1175.0
+    }
+  ]
+}

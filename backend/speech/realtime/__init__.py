@@ -11,6 +11,7 @@ from .capture import (
     build_capture_command,
     list_audio_devices,
 )
+from .interactive_session import InteractiveVoiceRunner
 from .manager import VoiceRuntimeManager
 from .playback import ContinuousAudioPlayback, SimulatedAudioPlayback, build_playback_command
 from .profile_manager import VoiceProfileError, VoiceProfileManager
@@ -43,6 +44,7 @@ __all__ = [
     "IncrementalTextMerger",
     "IncrementalTtsPipeline",
     "IncrementalTtsProtocol",
+    "InteractiveVoiceRunner",
     "PiperIncrementalTtsEngine",
     "PreparedVoiceContext",
     "RealtimeVoiceSession",

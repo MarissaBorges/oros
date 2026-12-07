@@ -39,16 +39,6 @@
 - Evidence: [fase-2-7-validation.md](notes/fase-2-7-validation.md); `tests/speech/test_vad_e2.py` + `tests/speech/test_whisper_pipeline_e2.py` (`10 passed in 1.37s` após F28); benchmark sintético 18 amostras: WER `0.2426` (`base`) → `0.1541` (`small`), recall `14/22` → `19/22`, correções incorretas `0/18`.
 - Next action: Executar `HF_HUB_OFFLINE=1 .venv/bin/python tests/benchmarks/benchmark_whisper_f27.py --manifest <caminho>` com gravações reais autorizadas do operador e fechar Decisão #5 (§17).
 
-### VOICE-F08 — [Voice Runtime · Fase 8] Substituição dos testes de gravação e tratamento de F27
-
-- Status: backlog
-- Created: 2026-12-07
-- Updated: 2026-12-07
-- Objective: Implementar validação em 3 níveis (CI determinístico, benchmark versionado, sessão interativa) e publicar matriz de substituição tratando honestamente `OROS-F27`.
-- Acceptance criteria:
-  - [ ] Níveis 1, 2 e 3 operacionais e matriz/relatório F27 publicados sem fechar `OROS-F27` indevidamente
-- Next action: Executar após F07.
-
 ### VOICE-F09 — [Voice Runtime · Fase 9] Interface de conversação por voz
 
 - Status: backlog
@@ -70,6 +60,17 @@
 - Next action: Executar após F09.
 
 ## Completed
+
+### VOICE-F08 — [Voice Runtime · Fase 8] Substituição dos testes de gravação e tratamento de F27
+
+- Status: completed
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Implementar validação em 3 níveis (CI determinístico, benchmark versionado, sessão interativa) e publicar matriz de substituição tratando honestamente `OROS-F27`.
+- Acceptance criteria:
+  - [x] Níveis 1, 2 e 3 operacionais e matriz/relatório F27 publicados sem fechar `OROS-F27` indevidamente
+- Evidence: `tests/speech/test_voice_ci_level1_f08.py`, `docs/voice/benchmarks/level2_benchmark_results.json`, `scripts/voice-interactive-test.py`, `tests/speech/test_interactive_session_f08.py`, `docs/voice/RECORDING_TEST_MIGRATION_REPORT.md` (`OROS-F27` mantida `blocked`).
+- Next action: Completed
 
 ### VOICE-F07 — [Voice Runtime · Fase 7] Recursos e integração com o Core
 
