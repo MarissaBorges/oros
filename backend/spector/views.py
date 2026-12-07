@@ -13,7 +13,11 @@ from pydantic import ValidationError
 from backend.app.bootstrap import get_application
 from backend.config.config_manager import ConfigManager
 from .campaigns import CampaignManager, CampaignNotFound
+from .dossier import OpportunityDossierService, OpportunityNotFound
+from .problem_detection import ProblemDetectionEngine
+from .qualification import QualificationEngine
 from .services import ServiceCatalog, ServiceConflict, ServiceNotFound
+from .strategy import SalesStrategyEngine
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +38,16 @@ def _campaigns() -> CampaignManager:
     if app.spector_campaigns is not None:
         return app.spector_campaigns
     return CampaignManager(app.spector_repository)
+
+
+def _dossier() -> OpportunityDossierService:
+    app = get_application()
+    if app.spector_dossier is not None:
+        return app.spector_dossier
+    detector = app.spector_problem_detection or ProblemDetectionEngine(app.spector_repository)
+    qualifier = app.spector_qualification or QualificationEngine(app.spector_repository, detector)
+    strategy = app.spector_strategy or SalesStrategyEngine(app.spector_repository, qualifier)
+    return OpportunityDossierService(app.spector_repository, _campaigns(), detector, qualifier, strategy)
 
 
 def _enabled() -> bool:
@@ -70,7 +84,7 @@ def _body(request) -> dict:
 
 
 def _error(exc: Exception) -> JsonResponse:
-    if isinstance(exc, (ServiceNotFound, CampaignNotFound)):
+    if isinstance(exc, (ServiceNotFound, CampaignNotFound, OpportunityNotFound)):
         status_code = 404
     elif isinstance(exc, (ServiceConflict, sqlite3.IntegrityError)):
         status_code = 409
@@ -276,3 +290,128 @@ def campaign_events_stream(request, campaign_id: str):
     response = StreamingHttpResponse(_stream(), content_type="text/event-stream")
     response["Cache-Control"] = "no-cache"
     return response
+
+
+@require_GET
+def opportunity_dossier(request, campaign_id: str, company_id: str):
+    if error := _availability_error(request):
+        return error
+    try:
+        return JsonResponse(_dossier().get_dossier(campaign_id, company_id))
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@csrf_protect
+def opportunity_approve_review(request, campaign_id: str, company_id: str):
+    if error := _availability_error(request):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        payload = _body(request)
+        return JsonResponse(_dossier().approve_opportunity(campaign_id, company_id, notes=str(payload.get("notes", ""))))
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@csrf_protect
+def opportunity_discard(request, campaign_id: str, company_id: str):
+    if error := _availability_error(request):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        payload = _body(request)
+        return JsonResponse(_dossier().discard_opportunity(campaign_id, company_id, reason=str(payload.get("reason", ""))))
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@csrf_protect
+def opportunity_pause(request, campaign_id: str, company_id: str):
+    if error := _availability_error(request):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        payload = _body(request)
+        return JsonResponse(_dossier().pause_opportunity(campaign_id, company_id, reason=str(payload.get("reason", ""))))
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@csrf_protect
+def opportunity_resume(request, campaign_id: str, company_id: str):
+    if error := _availability_error(request):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        return JsonResponse(_dossier().resume_opportunity(campaign_id, company_id))
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@csrf_protect
+def opportunity_request_research(request, campaign_id: str, company_id: str):
+    if error := _availability_error(request):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        payload = _body(request)
+        return JsonResponse(_dossier().request_more_research(campaign_id, company_id, notes=str(payload.get("notes", ""))))
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@csrf_protect
+def opportunity_update_company(request, campaign_id: str, company_id: str):
+    if error := _availability_error(request):
+        return error
+    if request.method != "PATCH":
+        return JsonResponse({"error": "Use PATCH"}, status=405)
+    try:
+        return JsonResponse(_dossier().update_company_info(campaign_id, company_id, _body(request)))
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@csrf_protect
+def opportunity_edit_draft(request, campaign_id: str, company_id: str):
+    if error := _availability_error(request):
+        return error
+    if request.method != "PATCH":
+        return JsonResponse({"error": "Use PATCH"}, status=405)
+    try:
+        payload = _body(request)
+        draft_id = payload.get("draft_id")
+        message = payload.get("message")
+        if not isinstance(draft_id, str) or not isinstance(message, str):
+            raise ValueError("draft_id and message strings required")
+        channel = payload.get("channel")
+        if channel is not None and not isinstance(channel, str):
+            raise ValueError("channel must be a string")
+        return JsonResponse(_dossier().edit_draft_message(
+            campaign_id, company_id, draft_id=draft_id, message=message, channel=channel
+        ))
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@csrf_protect
+def opportunity_regenerate(request, campaign_id: str, company_id: str):
+    if error := _availability_error(request):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        payload = _body(request)
+        service_id = payload.get("service_id")
+        channel = payload.get("channel")
+        return JsonResponse(_dossier().regenerate_approach(
+            campaign_id, company_id, service_id=service_id, channel=channel
+        ))
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)

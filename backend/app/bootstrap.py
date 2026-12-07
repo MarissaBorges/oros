@@ -40,6 +40,7 @@ from backend.core.model_router import DefaultModelRouter
 from backend.spector.agents import SpectorAgents
 from backend.spector.campaigns import CampaignManager
 from backend.spector.discovery import DiscoveryEngine, WebSearchConnector
+from backend.spector.dossier import OpportunityDossierService
 from backend.spector.research import ResearchEngine, WebExtractResearchConnector
 from backend.spector.problem_detection import ProblemDetectionEngine
 from backend.spector.qualification import QualificationEngine
@@ -670,6 +671,14 @@ def create_application(
     spector_campaigns = CampaignManager(
         spector_repository, config=config_manager, events=event_bus
     )
+    spector_dossier = OpportunityDossierService(
+        spector_repository,
+        spector_campaigns,
+        spector_problem_detection,
+        spector_qualification,
+        spector_strategy,
+        config=config_manager,
+    )
     research_mode.attach_background_runtime(background_runtime)
     terminal_specialist.attach_background_runtime(background_runtime)
     antigravity_adapter.attach_background_runtime(background_runtime)
@@ -720,6 +729,7 @@ def create_application(
         spector_qualification=spector_qualification,
         spector_strategy=spector_strategy,
         spector_campaigns=spector_campaigns,
+        spector_dossier=spector_dossier,
         local_model_provider=local_model_provider,
         cognitive_engine=cognitive_engine,
         evidence_tracker=evidence_tracker,

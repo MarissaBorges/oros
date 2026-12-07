@@ -126,6 +126,7 @@
   <script>
     (() => {
       let currentCampaignId = null;
+      let currentCompanyId = null;
       let eventSource = null;
       const STATE_LABELS = {
         researching: "Pesquisando",
@@ -218,6 +219,189 @@
         await loadCampaigns();
         if (reconnect) connectStream(campaignId);
       }
+      function safeLink(url, label) {
+        try {
+          const parsed = new URL(url);
+          if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+            const a = document.createElement("a");
+            a.href = parsed.href;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = label || parsed.href;
+            a.style.color = "var(--accent)";
+            return a;
+          }
+        } catch (_) {}
+        const span = document.createElement("span");
+        span.textContent = url || "";
+        return span;
+      }
+      function addSection(parent, title) {
+        const box = document.createElement("div");
+        box.style.borderTop = "1px solid var(--line)";
+        box.style.paddingTop = ".8rem";
+        box.style.marginTop = ".8rem";
+        const h = document.createElement("h3");
+        h.textContent = title;
+        box.appendChild(h);
+        parent.appendChild(box);
+        return box;
+      }
+      async function openDossier(companyId) {
+        if (!currentCampaignId) return;
+        currentCompanyId = companyId;
+        const d = await api(`/api/spector/campaigns/${encodeURIComponent(currentCampaignId)}/opportunities/${encodeURIComponent(companyId)}`);
+        renderDossier(d);
+      }
+      function renderDossier(d) {
+        const panel = el("dossier-panel");
+        panel.hidden = false;
+        panel.textContent = "";
+        const top = document.createElement("div");
+        top.className = "toolbar";
+        top.style.justifyContent = "space-between";
+        const h2 = document.createElement("h2");
+        h2.textContent = `Ficha: ${d.identification.company.trade_name || d.identification.company.legal_name}`;
+        const st = document.createElement("span");
+        st.className = "badge ok";
+        st.textContent = (STATE_LABELS[d.workflow.state] || d.workflow.state) + (d.workflow.paused ? " (pausada)" : "");
+        top.appendChild(h2);
+        top.appendChild(st);
+        panel.appendChild(top);
+
+        // 1. Identificação
+        const secId = addSection(panel, "1. Identificação");
+        const c = d.identification.company;
+        const idP = document.createElement("p");
+        idP.textContent = [c.industry, [c.city, c.state, c.country].filter(Boolean).join("/"), c.phone, c.email].filter(Boolean).join(" · ") || "Sem dados adicionais";
+        secId.appendChild(idP);
+        if (c.website) secId.appendChild(safeLink(c.website, c.website));
+
+        // 2. Pesquisa e Evidências
+        const secRes = addSection(panel, "2. Pesquisa e Evidências");
+        const sumP = document.createElement("p");
+        sumP.textContent = d.research.summary;
+        secRes.appendChild(sumP);
+        for (const ev of d.research.evidence) {
+          const row = document.createElement("div");
+          row.className = "muted";
+          row.style.marginBottom = ".35rem";
+          row.appendChild(document.createTextNode(`[${ev.effective_status} · não confiável] ${ev.relevant_excerpt || ev.title} — `));
+          if (ev.source_url) row.appendChild(safeLink(ev.source_url, ev.source_url));
+          secRes.appendChild(row);
+        }
+
+        // 3. Diagnóstico comercial
+        const secDiag = addSection(panel, "3. Diagnóstico comercial");
+        const diagP = document.createElement("p");
+        diagP.textContent = d.diagnosis.reason;
+        secDiag.appendChild(diagP);
+        for (const h of d.diagnosis.hypotheses) {
+          const hp = document.createElement("p");
+          hp.textContent = `Hipótese (a confirmar): ${h.hypothesis.title} · confiança ${h.hypothesis.confidence} (${h.confidence_band})`;
+          secDiag.appendChild(hp);
+        }
+
+        // 4. Soluções
+        const secSol = addSection(panel, "4. Soluções compatíveis");
+        for (const s of d.solutions.compatible_services) {
+          const sp = document.createElement("p");
+          sp.textContent = `${s.service_name} (v${s.service_version}) · fit ${s.commercial_fit_score} · ${s.rationale}`;
+          secSol.appendChild(sp);
+        }
+
+        // 5. Qualificação
+        const secQual = addSection(panel, "5. Qualificação");
+        const qp = document.createElement("p");
+        if (d.qualification.scores) {
+          const sc = d.qualification.scores;
+          qp.textContent = `Prioridade: ${d.qualification.priority} · Geral ${sc.overall_score} (Fit ${sc.fit_score} / Nec ${sc.need_score} / Timing ${sc.timing_score} / Evid ${sc.evidence_score})`;
+        } else {
+          qp.textContent = "Qualificação ainda não executada.";
+        }
+        secQual.appendChild(qp);
+
+        // 6. Abordagem e Ações
+        const secApp = addSection(panel, "6. Abordagem e Revisão");
+        if (d.approach.draft) {
+          const ta = document.createElement("textarea");
+          ta.id = "dossier-draft-msg";
+          ta.value = d.approach.draft.message;
+          secApp.appendChild(ta);
+          const editRow = document.createElement("div");
+          editRow.className = "toolbar";
+          const saveBtn = document.createElement("button");
+          saveBtn.type = "button";
+          saveBtn.textContent = "Salvar rascunho";
+          saveBtn.addEventListener("click", async () => {
+            try {
+              const updated = await api(`/api/spector/campaigns/${encodeURIComponent(d.campaign_id)}/opportunities/${encodeURIComponent(d.company_id)}/draft`, {
+                method: "PATCH",
+                body: JSON.stringify({ draft_id: d.approach.draft.id, message: ta.value }),
+              });
+              notify("Rascunho atualizado.");
+              renderDossier(updated);
+            } catch (err) { notify(err.message, true); }
+          });
+          editRow.appendChild(saveBtn);
+          if (d.solutions.compatible_services.length > 0) {
+            const sel = document.createElement("select");
+            sel.style.maxWidth = "260px";
+            for (const svc of d.solutions.compatible_services) {
+              const opt = document.createElement("option");
+              opt.value = svc.service_id;
+              opt.textContent = svc.service_name;
+              if (svc.service_id === d.approach.service_id) opt.selected = true;
+              sel.appendChild(opt);
+            }
+            const regenBtn = document.createElement("button");
+            regenBtn.type = "button";
+            regenBtn.textContent = "Gerar nova abordagem";
+            regenBtn.addEventListener("click", async () => {
+              try {
+                const updated = await api(`/api/spector/campaigns/${encodeURIComponent(d.campaign_id)}/opportunities/${encodeURIComponent(d.company_id)}/regenerate`, {
+                  method: "POST",
+                  body: JSON.stringify({ service_id: sel.value }),
+                });
+                notify("Nova abordagem gerada.");
+                renderDossier(updated);
+              } catch (err) { notify(err.message, true); }
+            });
+            editRow.appendChild(sel);
+            editRow.appendChild(regenBtn);
+          }
+          secApp.appendChild(editRow);
+        } else {
+          const np = document.createElement("p");
+          np.className = "muted";
+          np.textContent = "Nenhum rascunho de abordagem gerado ainda.";
+          secApp.appendChild(np);
+        }
+        const actions = document.createElement("div");
+        actions.className = "toolbar";
+        const actionDefs = [
+          ["Aprovar oportunidade", "approve-opportunity", "primary"],
+          ["Solicitar mais pesquisa", "request-research", ""],
+          [d.workflow.paused ? "Retomar oportunidade" : "Pausar oportunidade", d.workflow.paused ? "resume" : "pause", ""],
+          ["Descartar", "discard", "danger"],
+        ];
+        for (const [label, slug, cls] of actionDefs) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          if (cls) btn.className = cls;
+          btn.textContent = label;
+          btn.addEventListener("click", async () => {
+            try {
+              const updated = await api(`/api/spector/campaigns/${encodeURIComponent(d.campaign_id)}/opportunities/${encodeURIComponent(d.company_id)}/${slug}`, { method: "POST", body: "{}" });
+              notify(`Ação '${label}' registrada.`);
+              renderDossier(updated);
+              await loadOpportunities();
+            } catch (err) { notify(err.message, true); }
+          });
+          actions.appendChild(btn);
+        }
+        secApp.appendChild(actions);
+      }
       async function loadOpportunities() {
         if (!currentCampaignId) return;
         const params = new URLSearchParams();
@@ -244,7 +428,12 @@
           const badge = document.createElement("span");
           badge.className = "badge";
           badge.textContent = (STATE_LABELS[opp.state] || opp.state) + (opp.paused ? " (pausada)" : "");
+          const openBtn = document.createElement("button");
+          openBtn.type = "button";
+          openBtn.textContent = "Abrir ficha";
+          openBtn.addEventListener("click", () => openDossier(opp.company_id).catch((err) => notify(err.message, true)));
           right.appendChild(badge);
+          right.appendChild(openBtn);
           li.appendChild(info);
           li.appendChild(right);
           list.appendChild(li);

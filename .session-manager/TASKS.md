@@ -4,7 +4,7 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F12 é a próxima. `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
+Nenhuma fase Spector em execução; F13 é a próxima (conclusão da Etapa 05). `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
 
 ### SPECTOR-VAL-01 — Validação F07 com fontes públicas reais
 
@@ -33,6 +33,19 @@ Nenhuma fase Spector em execução; F12 é a próxima. `SPECTOR-SEC-01` e `SPECT
 - Next action: manter visível em cada atualização de fase; não marcar concluída por avanço de F07–F20.
 
 ## Completed
+
+### SPECTOR-F12 — [Spector · Etapa 05] Ficha interativa e revisão
+
+- Status: completed (offline)
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: disponibilizar ficha interativa de 6 seções por oportunidade e ações de revisão/edição humana sem autorizar ou executar envio automático na abertura.
+- Acceptance criteria:
+  - [x] `get_dossier` somente leitura com 6 seções (§8.1) completas ou parciais e evidências marcadas como não confiáveis
+  - [x] Ações interativas (`approve_opportunity`, `discard`, `pause`/`resume`, `request_more_research`, `update_company_info`, `edit_draft_message`, `regenerate_approach`)
+  - [x] Rotas HTTP e extensão segura do painel (`/api/spector/panel`); testes F12, regressão offline e Django check
+- Evidence: `docs/spector/phases/F12_AUDIT.md`; 5 testes F12, 62 F04–F12, 264 regressão offline e Django check (0 issues).
+- Next action: F13 Aprovação de envio; preservar `SPECTOR-SEC-01` e `SPECTOR-VAL-01`.
 
 ### SPECTOR-F11 — [Spector · Etapa 05] Painel de campanhas e oportunidades
 

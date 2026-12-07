@@ -27,6 +27,7 @@ Fonte: `spector.md` §5 e §13 F04. Banco: o mesmo SQLite WAL do Core, migraçã
 - F09 acrescenta avaliações imutáveis de qualificação (`spector_qualification_assessment`) e correspondências versionadas de serviço (`spector_service_match`) na migração 10, ligadas a `spector_lead_qualification` e `spector_problem_assessment` com histórico e triggers contra alteração/exclusão.
 - F10 acrescenta estratégias comerciais imutáveis (`spector_sales_strategy`) na migração 11, ligadas a `spector_qualification_assessment`, `spector_problem_hypothesis`, `spector_service` (com versão) e `spector_outreach_draft`.
 - F11 acrescenta estado explícito de oportunidade (`spector_opportunity_state`, 13 estados da §8.3) e log imutável de eventos (`spector_opportunity_event`) na migração 12.
+- F12 consome as visões F04–F11 de forma somente leitura na abertura e registra correções em `Company`, edições em `OutreachDraft`, transições em `spector_opportunity_state` e eventos em `spector_opportunity_event`, sem nova migração.
 
 ## Limites desta fase
 

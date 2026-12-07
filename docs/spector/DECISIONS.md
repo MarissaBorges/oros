@@ -25,3 +25,5 @@
 14. Sales Strategy F10 exige qualificação F09 `current_snapshot` com serviço ativo compatível e valida toda mensagem (`validate_message_grounding`) contra promessas não cadastradas, afirmação de hipótese como fato ou prompt injection, mantendo todo `OutreachDraft` em `draft` até F13. Estado: implementado e testado offline em F10 (encerra Etapa 04).
 
 15. Painel F11 centraliza transições de campanha, filtros de oportunidade e eventos persistidos em `spector_opportunity_event` para consumo via SSE (`text/event-stream`) com integração ao `EventBus`, sob loopback + CSRF locais enquanto `SPECTOR-SEC-01` permanece aberta. Estado: implementado e testado offline em F11.
+
+16. Ficha interativa F12 separa estritamente a leitura da ficha (`get_dossier`) de ações de revisão e envio: abrir a ficha nunca altera estado nem dispara envio; `approve_opportunity` marca apenas revisão concluída (`awaiting_approval`), deixando o token vinculado de envio para a F13. Estado: implementado e testado offline em F12.
