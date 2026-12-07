@@ -4,7 +4,7 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F20 (final) é a próxima. `SPECTOR-SEC-01` foi encerrada na F19; `SPECTOR-VAL-01` permanece aberta até validação externa com fontes reais.
+Todas as fases Spector F00–F20 concluídas offline. `SPECTOR-SEC-01` encerrada na F19; permanece aberta apenas `SPECTOR-VAL-01` (além de pareamento real WhatsApp Web e inspeção visual em navegador).
 
 ### SPECTOR-VAL-01 — Validação F07 com fontes públicas reais
 
@@ -20,6 +20,19 @@ Nenhuma fase Spector em execução; F20 (final) é a próxima. `SPECTOR-SEC-01` 
 - Next action: preservar entre fases até teste externo real e relatório de validação.
 
 ## Completed
+
+### SPECTOR-F20 — [Spector · Etapa 07] Testes end-to-end e release
+
+- Status: completed (offline)
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: validar o ciclo comercial completo de ponta a ponta com reinício da aplicação e publicar guia operacional/release.
+- Acceptance criteria:
+  - [x] Suíte `tests/spector/test_e2e_release_f20.py` cobrindo as 16 etapas integradas (Discovery até LGPD com reinício completo via `create_application`)
+  - [x] Guia operacional em `docs/spector/OPERATIONS.md` incluindo itens externos abertos
+  - [x] `pytest tests/spector/` (110 passed), regressão offline completa (292 passed, 1 deselected) e Django check (0 issues)
+- Evidence: `docs/spector/phases/F20_AUDIT.md`; 110 passaram em `tests/spector/`, 292 regressão offline, Django check (0 issues).
+- Next action: validações externas/manuais (`SPECTOR-VAL-01`, bot WhatsApp Web real e navegador real).
 
 ### SPECTOR-F19 — [Spector · Etapa 07] Segurança e resiliência
 

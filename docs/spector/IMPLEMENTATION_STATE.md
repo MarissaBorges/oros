@@ -1,14 +1,14 @@
 # Estado da implementação Spector
 
-- Fase atual: F19 concluída offline; próxima F20 (final).
-- Concluídas: F00 (auditoria), F01 (fundação), F02 (inferência, consumo e fallback), F03 (agentes governados), F04 (modelo de dados comercial), F05 (base de serviços), F06 (Discovery Engine), F07 (Research/Evidence), F08 (Problem Detection), F09 (Service Matching e Qualification), F10 (Sales Strategy), F11 (Painel de campanhas e oportunidades), F12 (Ficha interativa e revisão), F13 (Aprovação de envio), F14 (Channel Adapter), F15 (Conversation Manager), F16 (Human Handoff), F17 (Políticas de atendimento e proteção), F18 (Observabilidade e analytics), F19 (Segurança e resiliência).
-- Pendentes: F20.
+- Fase atual: F00–F20 concluídas offline (aguardando apenas validações externas/manuais).
+- Concluídas: F00 (auditoria), F01 (fundação), F02 (inferência, consumo e fallback), F03 (agentes governados), F04 (modelo de dados comercial), F05 (base de serviços), F06 (Discovery Engine), F07 (Research/Evidence), F08 (Problem Detection), F09 (Service Matching e Qualification), F10 (Sales Strategy), F11 (Painel de campanhas e oportunidades), F12 (Ficha interativa e revisão), F13 (Aprovação de envio), F14 (Channel Adapter), F15 (Conversation Manager), F16 (Human Handoff), F17 (Políticas de atendimento e proteção), F18 (Observabilidade e analytics), F19 (Segurança e resiliência), F20 (Testes end-to-end e release).
+- Pendentes: nenhuma fase de implementação pendente; permanecem abertas apenas validações externas (`SPECTOR-VAL-01`, bot WhatsApp Web real e inspeção visual em navegador).
 - Base auditada: `4625723`, branch `main`, 2026-12-03.
 - Arquivos criados: documentação em `docs/spector/`, pacote `backend/spector/`, `tests/spector/test_foundation.py`.
 - Arquivos alterados: `backend/config/schema.py`, `backend/settings.py`, `backend/urls.py`, `.session-manager/TASKS.md`, `.session-manager/SESSION.md`.
-- Testes: `manage.py check` (0 issues); 25 testes F00; 7 testes F01; F02 focados: 25 passaram; F03 focados: 7 passaram; F04 focados: 6 passaram; F05 focados: 6 passaram; F06 focados: 6 passaram; F07 focados: 9 passaram; F08 focados: 10 passaram; F09 focados: 8 passaram; F10 focados: 8 passaram; F11 focados: 4 passaram; F12 focados: 5 passaram; F13 focados: 5 passaram; F14 focados: 5 passaram; F15 focados: 3 passaram; F16 focados: 3 passaram; F17 focados: 3 passaram; F18 focados: 2 passaram; F19 focados: 6 passaram (89 em F04–F19); regressão offline completa: 291 passaram, 1 excluído (`tests/test_api.py::test_vault_notes_endpoint`); Django check sem problemas.
+- Testes: `manage.py check` (0 issues); suíte Spector completa (`tests/spector/`): 110 passaram (incluindo F20 `test_e2e_release_f20.py`); regressão offline completa: 292 passaram, 1 excluído (`tests/test_api.py::test_vault_notes_endpoint`); `git diff --check` limpo.
 - Problemas: Django legado e Core coexistem; OpenAI usa Responses e custo por tokens calculado no ledger; modelo comercial estruturado na migração 6; bot WhatsApp Web real validado apenas via mock HTTP.
-- Próxima tarefa exata: F20, Testes end-to-end e documentação operacional/release; ler `phases/F19_AUDIT.md`.
+- Próxima tarefa exata: validação externa controlada `SPECTOR-VAL-01` (F07 com fontes reais), teste real com bot WhatsApp Web e inspeção visual em navegador (ver `docs/spector/OPERATIONS.md`).
 
 ## Pendência de segurança encerrada na F19
 
