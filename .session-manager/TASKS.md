@@ -39,17 +39,18 @@
 - Evidence: [fase-2-7-validation.md](notes/fase-2-7-validation.md); `tests/speech/test_vad_e2.py` + `tests/speech/test_whisper_pipeline_e2.py` (`10 passed in 1.37s` após F28); benchmark sintético 18 amostras: WER `0.2426` (`base`) → `0.1541` (`small`), recall `14/22` → `19/22`, correções incorretas `0/18`.
 - Next action: Executar `HF_HUB_OFFLINE=1 .venv/bin/python tests/benchmarks/benchmark_whisper_f27.py --manifest <caminho>` com gravações reais autorizadas do operador e fechar Decisão #5 (§17).
 
+## Completed
+
 ### VOICE-F10 — [Voice Runtime · Fase 10] Validação ponta a ponta e encerramento
 
-- Status: backlog
+- Status: completed
 - Created: 2026-12-07
 - Updated: 2026-12-07
 - Objective: Executar suíte E2E dos cenários Local e Híbrido com métricas por estágio, consolidar os 14 documentos obrigatórios e encerrar o ciclo com auditoria limpa.
 - Acceptance criteria:
-  - [ ] Suíte E2E Local + Híbrido + experiência aprovada, 14 documentos completos, limitações registradas e `session_manager.py audit` limpo
-- Next action: Executar após F09.
-
-## Completed
+  - [x] Suíte E2E Local + Híbrido + experiência aprovada, 14 documentos completos, limitações registradas e `session_manager.py audit` limpo
+- Evidence: `tests/integration/test_voice_e2e_f10.py` (`3 passed in 37.80s`), `docs/voice/benchmarks/f10_e2e_results.json`, `docs/voice/README.md` (14 docs §15 completos + `F00`..`F10`), `docs/voice/E2E_VALIDATION_REPORT.md`, `docs/voice/LIMITATIONS_AND_PENDENCIES.md`, `docs/voice/phases/F10_REPORT.md` (`OROS-F27` e `SPECTOR-VAL-01` mantidas `blocked`).
+- Next action: Completed
 
 ### VOICE-F09 — [Voice Runtime · Fase 9] Interface de conversação por voz
 

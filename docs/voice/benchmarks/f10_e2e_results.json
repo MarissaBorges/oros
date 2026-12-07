@@ -1,0 +1,175 @@
+{
+  "environment": "offline_sandbox",
+  "scenarios": {
+    "scenario_a_local": {
+      "passed": true,
+      "real_asr_engine": "faster-whisper-small",
+      "real_tts_engine": "piper:pt_BR-cadu-medium",
+      "streaming_overlap_verified": true,
+      "barge_in_count": 1,
+      "prolonged_turns_completed": 15,
+      "final_transcript_last": "Pai agora."
+    },
+    "scenario_b_hybrid": {
+      "passed": true,
+      "gpu_lease_bypassed_for_openai": true,
+      "fallback_triggers_verified": [
+        "connect_error",
+        "read_timeout",
+        "budget_exceeded"
+      ],
+      "fallback_events_emitted": 3,
+      "context_preserved_across_fallbacks": true,
+      "prolonged_turns_completed": 15
+    }
+  },
+  "experience_s14": {
+    "short_utterance": true,
+    "long_utterance_and_self_correction": true,
+    "mid_phrase_pause_preserved_turn": true,
+    "chained_followup_context_preserved": true,
+    "pt_en_language_switch": true,
+    "barge_in_during_playback": true,
+    "noisy_speech_16db_asr": {
+      "passed": true,
+      "transcript": "Verificar status do sistema local"
+    },
+    "double_talk_aec_and_echo_guard": true
+  },
+  "stage_metrics": {},
+  "stage_metrics_scenario_a": {
+    "capture_ms": {
+      "count": 766,
+      "avg": 0.302,
+      "median": 0.003,
+      "p95": 0.008,
+      "max": 41.622
+    },
+    "vad_ms": {
+      "count": 681,
+      "avg": 0.031,
+      "median": 0.026,
+      "p95": 0.05,
+      "max": 0.28
+    },
+    "asr_partial_ms": {
+      "count": 13,
+      "avg": 1054.846,
+      "median": 1054.0,
+      "p95": 1157.0,
+      "max": 1157.0
+    },
+    "asr_final_ms": {
+      "count": 3,
+      "avg": 1180.333,
+      "median": 1172.0,
+      "p95": 1263.0,
+      "max": 1263.0
+    },
+    "llm_ttft_ms": {
+      "count": 18,
+      "avg": 0.001,
+      "median": 0.001,
+      "p95": 0.002,
+      "max": 0.002
+    },
+    "tts_first_audio_ms": {
+      "count": 17,
+      "avg": 13.164,
+      "median": 0.313,
+      "p95": 116.994,
+      "max": 116.994
+    },
+    "tts_segment_ms": {
+      "count": 4,
+      "avg": 157.458,
+      "median": 158.385,
+      "p95": 210.92,
+      "max": 210.92
+    },
+    "barge_in_ms": {
+      "count": 1,
+      "avg": 0.093,
+      "median": 0.093,
+      "p95": 0.093,
+      "max": 0.093
+    },
+    "cpu_percent": 20.0,
+    "ram_percent": 36.0,
+    "vram_used_mb": 240.0,
+    "dropped_frames": 0,
+    "queue_depths": {
+      "capture": 0,
+      "tts_segments": 0
+    },
+    "cancellations": 1,
+    "provider_failures": 0,
+    "profile_switches": 0
+  },
+  "stage_metrics_s14": {
+    "capture_ms": {
+      "count": 223,
+      "avg": 0.879,
+      "median": 0.002,
+      "p95": 0.007,
+      "max": 39.381
+    },
+    "vad_ms": {
+      "count": 214,
+      "avg": 0.029,
+      "median": 0.024,
+      "p95": 0.05,
+      "max": 0.142
+    },
+    "asr_partial_ms": {
+      "count": 5,
+      "avg": 1039.8,
+      "median": 1050.0,
+      "p95": 1069.0,
+      "max": 1069.0
+    },
+    "asr_final_ms": {
+      "count": 1,
+      "avg": 1236.0,
+      "median": 1236.0,
+      "p95": 1236.0,
+      "max": 1236.0
+    },
+    "llm_ttft_ms": {
+      "count": 7,
+      "avg": 0.002,
+      "median": 0.001,
+      "p95": 0.005,
+      "max": 0.005
+    },
+    "tts_first_audio_ms": {
+      "count": 0,
+      "avg": null,
+      "median": null,
+      "p95": null,
+      "max": null
+    },
+    "tts_segment_ms": {
+      "count": 0,
+      "avg": null,
+      "median": null,
+      "p95": null,
+      "max": null
+    },
+    "barge_in_ms": {
+      "count": 1,
+      "avg": 0.029,
+      "median": 0.029,
+      "p95": 0.029,
+      "max": 0.029
+    },
+    "cpu_percent": 20.0,
+    "ram_percent": 36.0,
+    "vram_used_mb": 240.0,
+    "dropped_frames": 0,
+    "queue_depths": {},
+    "cancellations": 1,
+    "provider_failures": 0,
+    "profile_switches": 0
+  }
+}

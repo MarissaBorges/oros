@@ -7,7 +7,7 @@
 - Name: O.R.O.S. (Operational Reasoning and Orchestration System)
 - Purpose: Local-first, modular, event-driven personal operating assistant and voice command deck for Arch Linux (Hyprland + PipeWire), evolving from the existing Django + OpenJarvis assistant into the full Etapa 1 architecture (`etapa_1_oros.md` v2.0).
 - Users: Single local operator ("Senhor").
-- Current status: Active codebase on branch `main`; Etapa 1 (`OROS-F11`..`OROS-F19`) and Etapa 2 (`OROS-F21`..`OROS-F26`, `OROS-F28`..`OROS-F29`) implemented and validated locally/offline (`OROS-F27` modular speech pipeline implemented with real-microphone corpus validation pending); Spector (`F00`..`F20`) implemented offline with external validation pendencies.
+- Current status: Active codebase on branch `main`; Etapa 1 (`OROS-F11`..`OROS-F19`), Etapa 2 (`OROS-F21`..`OROS-F26`, `OROS-F28`..`OROS-F29`), and Realtime Voice Runtime (`VOICE-F00`..`VOICE-F10`) implemented and validated locally/offline (`OROS-F27` modular speech pipeline implemented with real-microphone corpus validation pending); Spector (`F00`..`F20`) implemented offline with external validation pendencies.
 
 ## 2. Technology stack
 - Languages: Python 3.12 (`>=3.12,<3.14`), JavaScript/HTML/CSS (vanilla frontend).
@@ -42,11 +42,11 @@
 | `backend/tools/` | Gateway-controlled tools (`web/`: `web_search`, `web_extract`; `terminal/`: `CommandExecutor`, `TerminalSpecialist`; `antigravity/`: `AntigravityAdapter`, P0–P2 tools) |
 | `backend/infrastructure/persistence/` | SQLite WAL database, versioned migrations, repository protocols and SQLite implementations; migrations 6–18 add commercial Spector tables |
 | `backend/spector/` | Spector module: governed agents and inference, 12 typed commercial records, service catalog, bounded Discovery/Research, problem assessments, matching/qualification, sales strategy, campaign panel, interactive dossier, send approvals, channel adapter/outbox, conversation manager, human handoff, outreach policies, analytics/tracing, and operator RBAC/SSRF/LGPD security |
-| `backend/observability/` | Structured JSONL logger with secret redaction, execution span tracer, 11 baseline §14.3 metrics, and `EvidenceAuditor` |
-| `backend/views.py`, `backend/urls.py` | Existing Django API/SSE routes + `/api/foundation/health` & `/api/runtime/*` |
-| `backend/orchestrator.py`, `backend/voice.py`, etc. | Existing OROS assistant, voice, vault, guardian, sentinel, coder modules |
-| `config/oros.json` | Existing local workspace/vault/shell allowlist & denylist JSON |
-| `frontend/` | SPA command deck & SVG synaptic core UI |
+| `backend/observability/` | Structured JSONL logger with secret redaction, execution span tracer, 11 baseline §14.3 metrics, 15+ realtime voice telemetry metrics, and `EvidenceAuditor` |
+| `backend/speech/` | Realtime Full-Duplex Voice Runtime (`speech/realtime/`: `VoiceRuntimeManager`, `RealtimeVoiceSession`, `ContinuousAudioCapture`, `StreamingVad`, `WindowedStreamingAsrEngine`, `VoiceTurnManager`, `IncrementalTextChunker`, `PiperIncrementalTtsEngine`, `ContinuousAudioPlayback`, `SoftwareEchoCanceller`, `BargeInController`, `VoiceProfileManager`, `InteractiveVoiceRunner`) + modular ASR/VAD/correction |
+| `backend/views.py`, `backend/urls.py` | Existing Django API/SSE routes + `/api/foundation/health`, `/api/runtime/*`, and `/api/voice/realtime/{status,session/*,profile,devices,events,frame}` |
+| `frontend/` | SPA command deck, SVG synaptic core UI & `#rt-voice-hud` realtime SSE voice controls |
+| `docs/voice/` | Complete 14-doc (§15) Voice Runtime technical documentation, phase reports `F00`–`F10`, and benchmark JSON reports (`docs/voice/README.md`) |
 | `tests/` | Unit & integration tests (`tests/unit/`, `tests/integration/`, `tests/test_*.py`) |
 | `etapa_1_oros.md` | Authoritative Engineering Specification for Etapa 1 (v2.0) |
 | `etapa_2_oros.md` | Authoritative Engineering Specification for Etapa 2 (v2.0) |
@@ -70,7 +70,7 @@
 
 ## 8. Current capabilities
 - Implemented: Existing Django/OpenJarvis orchestrator, STT/TTS/wake voice pipeline, Obsidian vault CRUD/graph, Arch Sentinel, Guardian approval table, Antigravity `agy` delegation, RAG/learned memory FTS5, Frontend Studio; full Etapa 1 foundation (`OROS-F11`..`OROS-F19`); Etapa 2 `OROS-F21` (`ModelProvider` evolution, `LlamaCppModelProvider`, `OpenAIModelProvider` stub + US$ 10 budget cap, local `llama.cpp` CUDA `sm_75` build), `OROS-F22` (10-dimension PT-BR benchmark across 4 candidates, offload/KV calibration, Whisper coexistence evaluation, catalog/resource-aware `DefaultModelRouter` + `SPECIALIST` profile), `OROS-F23` (`backend/contracts/tools.py` strict schemas, JSON Schema validation in providers, unified `ToolRegistry`/`CognitiveEngine` -> `ExecutionGateway` integration), `OROS-F24` (`backend/tools/web/` via `ExecutionGateway`, atomic SHA-256 `research_session/*.md` checkpoints + tamper detection/recovery, `VaultManager` index/staleness, and non-blocking `knowledge_research` background worker), `OROS-F25` (`backend/tools/terminal/`: `CommandExecutor` `shell=False`/allowlist/symlink-safe/bounded-output/killpg/cancellable + `TerminalSpecialist` + P0–P3 Gateway tools + `terminal_command` background handler), `OROS-F26` (`backend/tools/antigravity/`: real `agy 1.5.17` capability probing, replaceable `ExternalAgentAdapter`/`AntigravityAdapter`, persistent `--conversation` sessions, `ExecutionGateway` tools + `antigravity_task` background worker), `OROS-F27` (modular `backend/speech/` with Silero/PCM VAD, YAML vocabulary, conservative post-correction, confidence gate, and synthetic Piper WER harness), `OROS-F28` (same-thread re-entrant priority `InferenceManager`, `ModelLifecycle` idle unload, deadlock-free LLM/Whisper coordination, separated `ack_latency_ms` vs `inference_ttft_ms`/`inference_total_ms` telemetry, and restart task recovery), and `OROS-F29` (offline Etapa 2 E2E validation `E2-01`..`E2-17` and §13.1/§17 closure); plus Spector (`F00`..`F20` offline).
-- Pending: `OROS-F27` real-microphone operator voice corpus benchmark (`E2-09`/`E2-10` real mic & §17 Decision #5 final confirmation), Spector external validations (`SPECTOR-VAL-01`, real WhatsApp Web bot pairing, live browser inspection), and legacy Django/OpenJarvis path unification.
+- Pending: `OROS-F27` real-microphone operator voice corpus benchmark (`E2-09`/`E2-10` real mic & §17 Decision #5 final confirmation), live PipeWire/Ollama/OpenAI physical host validation for Voice Runtime (`docs/voice/LIMITATIONS_AND_PENDENCIES.md`), Spector external validations (`SPECTOR-VAL-01`, real WhatsApp Web bot pairing, live browser inspection), and legacy Django/OpenJarvis path unification.
 - Planned: Cloud enhancement, advanced semantic memory, broad MCP ecosystem (out of Etapa 1 core scope per §19).
 
 ## 9. Constraints and non-goals
@@ -82,6 +82,8 @@
 - [ADR-0002](.session-manager/decisions/0002-pydantic-v2-contracts-and-yaml-config.md): Strict Pydantic v2 schemas and layered YAML settings.
 - [ADR-0003](.session-manager/decisions/0003-local-model-selection-and-resource-aware-routing.md): Local model selection (`qwen2.5:3b` resident + `qwen3:4b-instruct` on-demand), Q8_0 KV calibration, and resource-aware routing.
 - [ADR-0004](.session-manager/decisions/0004-inference-concurrency-lifecycle-and-etapa2-closure.md): Re-entrant priority `InferenceManager`, `ModelLifecycle` idle unload, and separated latency telemetry.
+- [ADR-0005](.session-manager/decisions/0005-realtime-voice-runtime-architecture.md): Model-agnostic full-duplex realtime voice runtime architecture (`backend/contracts/voice.py` + `backend/speech/realtime/`).
+- [ADR-0006](.session-manager/decisions/0006-voice-model-selection-profiles.md): Local (`4 GB` `sm_75`) vs Hybrid voice model profiles and non-silent fallback policy.
 
 ## 11. Known issues and risks
 - `tests/test_api.py::test_vault_notes_endpoint` fails inside isolated filesystem sandboxes when `/home/borges/minha-mente` is unreachable (returns HTTP 400).
