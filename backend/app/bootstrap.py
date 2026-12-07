@@ -41,6 +41,7 @@ from backend.spector.agents import SpectorAgents
 from backend.spector.discovery import DiscoveryEngine, WebSearchConnector
 from backend.spector.research import ResearchEngine, WebExtractResearchConnector
 from backend.spector.problem_detection import ProblemDetectionEngine
+from backend.spector.qualification import QualificationEngine
 from backend.spector.inference import SpectorInference
 from backend.spector.repository import SpectorRepository
 from backend.infrastructure.models.consumption import ConsumptionManager
@@ -657,6 +658,9 @@ def create_application(
     spector_research = ResearchEngine(spector_repository, config=config_manager,
                                       connectors=[WebExtractResearchConnector(tool_registry)])
     spector_problem_detection = ProblemDetectionEngine(spector_repository, config=config_manager)
+    spector_qualification = QualificationEngine(
+        spector_repository, spector_problem_detection, config=config_manager
+    )
     research_mode.attach_background_runtime(background_runtime)
     terminal_specialist.attach_background_runtime(background_runtime)
     antigravity_adapter.attach_background_runtime(background_runtime)
@@ -704,6 +708,7 @@ def create_application(
         spector_discovery=spector_discovery,
         spector_research=spector_research,
         spector_problem_detection=spector_problem_detection,
+        spector_qualification=spector_qualification,
         local_model_provider=local_model_provider,
         cognitive_engine=cognitive_engine,
         evidence_tracker=evidence_tracker,

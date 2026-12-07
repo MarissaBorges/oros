@@ -24,9 +24,10 @@ Fonte: `spector.md` §5 e §13 F04. Banco: o mesmo SQLite WAL do Core, migraçã
 - F06 acrescenta execução/consultas/hits de discovery na migração 7. Cada hit preserva fonte, URL, consulta, qualidade e decisão; `company_id` pode ser nulo quando a identidade é fraca ou conflitante. Limites e estado de retomada persistem. Essa origem ainda não é `Evidence` verificada da F07.
 - F07 acrescenta execução/jobs/afirmações vinculadas à `Evidence` comercial na migração 8. Um job sem resultado é registrado como `no_result`, sem criar evidência fictícia. Afirmações guardam trecho literal, URL, hash e prazo de revalidação; conflitos e confirmações atualizam o status da evidência com histórico.
 - F08 acrescenta avaliações imutáveis e vínculo à `ProblemHypothesis` na migração 9. A avaliação pode registrar `no_supported_hypothesis` ou `insufficient_evidence` sem criar hipótese. Hipóteses sempre permanecem hipóteses, com suporte, confiança determinística, lacunas e impacto qualitativo apenas quando sustentado.
+- F09 acrescenta avaliações imutáveis de qualificação (`spector_qualification_assessment`) e correspondências versionadas de serviço (`spector_service_match`) na migração 10, ligadas a `spector_lead_qualification` e `spector_problem_assessment` com histórico e triggers contra alteração/exclusão.
 
 ## Limites desta fase
 
 - Sem migração de dados antigos, pois não havia tabelas comerciais. Nenhuma tabela Core foi removida ou alterada.
-- F04 foi persistência e contratos. F05 adicionou API/tela apenas para a base de serviços. F09 implementará scoring; F13/F14 aprovações e envio.
+- F04 foi persistência e contratos. F05 adicionou API/tela apenas para a base de serviços. F09 implementou matching e scoring determinístico; F10 implementará estratégia comercial; F13/F14 aprovações e envio.
 - PII em contatos ainda depende das políticas de retenção/privacidade da F19; F04 não coleta nem envia dados.

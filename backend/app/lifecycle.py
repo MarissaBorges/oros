@@ -73,6 +73,7 @@ class OrosApplication:
         spector_discovery: Any | None = None,
         spector_research: Any | None = None,
         spector_problem_detection: Any | None = None,
+        spector_qualification: Any | None = None,
         local_model_provider: ModelProvider | None = None,
         cognitive_engine: CognitiveEngine | None = None,
         evidence_tracker: EvidenceTracker | None = None,
@@ -116,6 +117,7 @@ class OrosApplication:
         self.spector_discovery = spector_discovery
         self.spector_research = spector_research
         self.spector_problem_detection = spector_problem_detection
+        self.spector_qualification = spector_qualification
         self.local_model_provider = local_model_provider
         self.cognitive_engine = cognitive_engine
         self.evidence_tracker = evidence_tracker

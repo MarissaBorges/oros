@@ -4,7 +4,7 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F09 é a próxima. `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
+Nenhuma fase Spector em execução; F10 é a próxima. `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
 
 ### SPECTOR-VAL-01 — Validação F07 com fontes públicas reais
 
@@ -33,6 +33,19 @@ Nenhuma fase Spector em execução; F09 é a próxima. `SPECTOR-SEC-01` e `SPECT
 - Next action: manter visível em cada atualização de fase; não marcar concluída por avanço de F07–F20.
 
 ## Completed
+
+### SPECTOR-F09 — [Spector · Etapa 04] Service Matching e Qualification
+
+- Status: completed (offline)
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: corresponder hipóteses F08 válidas a serviços ativos do catálogo F05 e qualificar oportunidades com score determinístico, pesos configuráveis, explicação de adequação/riscos/lacunas e bloqueio de promessas fora do catálogo.
+- Acceptance criteria:
+  - [x] Matching determinístico com serviços `active` (problema, ICP/target_market, limitações e requisitos) sem recomendar `draft`/`archived`
+  - [x] Score determinístico reproduzível com pesos/limiares configuráveis (`model_score_used=False`) e persistência imutável na migração 10
+  - [x] `no_suitable_service` / `needs_more_research` explícitos, invalidação por mudança no catálogo ou evidência, testes F09, regressão offline e Django check
+- Evidence: `docs/spector/phases/F09_AUDIT.md`; 8 testes F09, 45 F04–F09, 247 regressão offline e Django check (0 issues).
+- Next action: F10 Sales Strategy; preservar `SPECTOR-SEC-01` e `SPECTOR-VAL-01`.
 
 ### SPECTOR-F08 — [Spector · Etapa 04] Problem Detection
 
