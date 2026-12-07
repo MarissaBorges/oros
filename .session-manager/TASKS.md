@@ -39,7 +39,122 @@
 - Evidence: [fase-2-7-validation.md](notes/fase-2-7-validation.md); `tests/speech/test_vad_e2.py` + `tests/speech/test_whisper_pipeline_e2.py` (`10 passed in 1.37s` após F28); benchmark sintético 18 amostras: WER `0.2426` (`base`) → `0.1541` (`small`), recall `14/22` → `19/22`, correções incorretas `0/18`.
 - Next action: Executar `HF_HUB_OFFLINE=1 .venv/bin/python tests/benchmarks/benchmark_whisper_f27.py --manifest <caminho>` com gravações reais autorizadas do operador e fechar Decisão #5 (§17).
 
+### VOICE-F01 — [Voice Runtime · Fase 1] Contratos, perfis operacionais e primitivas de eventos
+
+- Status: backlog
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Definir contratos agnósticos de ASR streaming, TTS incremental, captura contínua, perfis Local/Híbrido em `VoiceConfig` e primitivas limitadas de eventos/cancelamento.
+- Acceptance criteria:
+  - [ ] Contratos Pydantic v2 e `StandardEventType.VOICE_*` documentados e testados sem acoplamento a modelos específicos
+  - [ ] `VoiceConfig` validado com rejeição de chaves em texto claro e sem troca silenciosa de perfil
+  - [ ] Testes unitários, de cancelamento e de concorrência aprovados
+- Next action: Iniciar implementação da Fase F01 após fechamento da F00.
+
+### VOICE-F02 — [Voice Runtime · Fase 2] Benchmark real e seleção de modelos (Local e Híbrido)
+
+- Status: backlog
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Medir em hardware real os modelos candidatos de ASR/TTS/LLM disponíveis e registrar escolha dos modelos dos Perfis A e B em ADR.
+- Acceptance criteria:
+  - [ ] Benchmark reproduzível executado em processos isolados com VRAM/RAM/latência/WER reais
+  - [ ] Tabela comparativa e ADR de seleção publicados com limitações registradas
+- Next action: Executar após F01.
+
+### VOICE-F03 — [Voice Runtime · Fase 3] Streaming ASR e captura contínua
+
+- Status: backlog
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Implementar captura contínua não-bloqueante, Streaming VAD com pre-roll e reconhecimento incremental por janelas PT-BR/EN.
+- Acceptance criteria:
+  - [ ] Captura contínua com métricas de perda de frames, Streaming VAD e `WindowedStreamingAsrEngine` com deduplicação e cancelamento validados
+- Next action: Executar após F02.
+
+### VOICE-F04 — [Voice Runtime · Fase 4] Conversation Runtime e LLM em streaming
+
+- Status: backlog
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Adicionar streaming nos providers Local, llama.cpp e OpenAI, conectar ao `VoiceTurnManager` e suportar fallback explícito `hybrid -> local` preservando contexto.
+- Acceptance criteria:
+  - [ ] Streaming local/remoto com cancelamento, reserva/liquidação de orçamento, e controle de turnos sem responder prematuramente a parciais
+- Next action: Executar após F03.
+
+### VOICE-F05 — [Voice Runtime · Fase 5] TTS incremental e reprodução contínua
+
+- Status: backlog
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Sintetizar segmentos textuais incrementais via Piper local e reproduzir continuamente em ordem estrita com cancelamento imediato.
+- Acceptance criteria:
+  - [ ] Primeiro áudio reproduzido antes do fim da resposta, fila limitada, ordem preservada e cancelamento validado
+- Next action: Executar após F04.
+
+### VOICE-F06 — [Voice Runtime · Fase 6] Full duplex, barge-in e cancelamento de eco
+
+- Status: backlog
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Implementar sessão full duplex com AEC adaptativo em software, guarda textual residual e `BargeInController` com cercamento por `generation_id`/`turn_id`.
+- Acceptance criteria:
+  - [ ] Captura ativa durante reprodução, barge-in interrompe playback/TTS/LLM sem emitir segmentos obsoletos e AEC suprime eco simulado
+- Next action: Executar após F05.
+
+### VOICE-F07 — [Voice Runtime · Fase 7] Recursos e integração com o Core
+
+- Status: backlog
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Integrar prioridades de voz e cancelamento no `InferenceManager`, `ModelLifecycle`, 15 métricas de voz no `MetricsCollector` e `VoiceRuntimeManager` no `OrosApplication`.
+- Acceptance criteria:
+  - [ ] Sem deadlocks ou contenção indevida; LLM remoto não ocupa lease de GPU; 15 métricas integradas
+- Next action: Executar após F06.
+
+### VOICE-F08 — [Voice Runtime · Fase 8] Substituição dos testes de gravação e tratamento de F27
+
+- Status: backlog
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Implementar validação em 3 níveis (CI determinístico, benchmark versionado, sessão interativa) e publicar matriz de substituição tratando honestamente `OROS-F27`.
+- Acceptance criteria:
+  - [ ] Níveis 1, 2 e 3 operacionais e matriz/relatório F27 publicados sem fechar `OROS-F27` indevidamente
+- Next action: Executar após F07.
+
+### VOICE-F09 — [Voice Runtime · Fase 9] Interface de conversação por voz
+
+- Status: backlog
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Expor endpoints `/api/voice/realtime/*` com SSE e controles em tempo real na Câmara Neural e Configurações preservando contratos existentes.
+- Acceptance criteria:
+  - [ ] API, SSE e UI para sessão contínua, parciais/finais, interrupção e perfil/dispositivos testados sem regressão
+- Next action: Executar após F08.
+
+### VOICE-F10 — [Voice Runtime · Fase 10] Validação ponta a ponta e encerramento
+
+- Status: backlog
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Executar suíte E2E dos cenários Local e Híbrido com métricas por estágio, consolidar os 14 documentos obrigatórios e encerrar o ciclo com auditoria limpa.
+- Acceptance criteria:
+  - [ ] Suíte E2E Local + Híbrido + experiência aprovada, 14 documentos completos, limitações registradas e `session_manager.py audit` limpo
+- Next action: Executar após F09.
+
 ## Completed
+
+### VOICE-F00 — [Voice Runtime · Fase 0] Auditoria técnica e planejamento da migração de voz
+
+- Status: completed
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Inspecionar código, testes dependentes de gravação, F27, hardware real, runtimes e modelos disponíveis e produzir o plano de arquitetura e substituição.
+- Acceptance criteria:
+  - [x] Relatório de auditoria (`docs/voice/AUDIT_REPORT.md`) com mapa de componentes, inventário, matriz de substituição, hardware e riscos
+  - [x] Relatório da fase (`docs/voice/phases/F00_REPORT.md`) e suíte basal (`300 passed, 1 deselected`) verificados
+- Evidence: `docs/voice/AUDIT_REPORT.md`, `docs/voice/phases/F00_REPORT.md`, baseline offline `300 passed, 1 deselected`.
+- Next action: Completed
 
 ### OROS-F29 — [Etapa 2.9 · Avaliação Final] Bateria E2E, Métricas §13.1, Fechamento de Decisões §17 e Aceite
 
