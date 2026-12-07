@@ -42,6 +42,7 @@ from backend.spector.discovery import DiscoveryEngine, WebSearchConnector
 from backend.spector.research import ResearchEngine, WebExtractResearchConnector
 from backend.spector.problem_detection import ProblemDetectionEngine
 from backend.spector.qualification import QualificationEngine
+from backend.spector.strategy import SalesStrategyEngine
 from backend.spector.inference import SpectorInference
 from backend.spector.repository import SpectorRepository
 from backend.infrastructure.models.consumption import ConsumptionManager
@@ -645,8 +646,9 @@ def create_application(
         "antigravity_task",
         _build_antigravity_task_handler(antigravity_adapter),
     )
+    spector_inference = SpectorInference(config_manager, inference_runtime)
     spector_agents = SpectorAgents(
-        config_manager, SpectorInference(config_manager, inference_runtime),
+        config_manager, spector_inference,
         tool_registry, event_bus, repos.execution_logs,
     )
     spector_agents.register_capabilities("discovery", ["web_search"])
@@ -660,6 +662,9 @@ def create_application(
     spector_problem_detection = ProblemDetectionEngine(spector_repository, config=config_manager)
     spector_qualification = QualificationEngine(
         spector_repository, spector_problem_detection, config=config_manager
+    )
+    spector_strategy = SalesStrategyEngine(
+        spector_repository, spector_qualification, config=config_manager, inference=spector_inference
     )
     research_mode.attach_background_runtime(background_runtime)
     terminal_specialist.attach_background_runtime(background_runtime)
@@ -709,6 +714,7 @@ def create_application(
         spector_research=spector_research,
         spector_problem_detection=spector_problem_detection,
         spector_qualification=spector_qualification,
+        spector_strategy=spector_strategy,
         local_model_provider=local_model_provider,
         cognitive_engine=cognitive_engine,
         evidence_tracker=evidence_tracker,

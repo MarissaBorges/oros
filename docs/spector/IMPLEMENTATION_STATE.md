@@ -1,14 +1,14 @@
 # Estado da implementação Spector
 
-- Fase atual: F09 concluída offline; próxima F10.
-- Concluídas: F00 (auditoria), F01 (fundação), F02 (inferência, consumo e fallback), F03 (agentes governados), F04 (modelo de dados comercial), F05 (base de serviços), F06 (Discovery Engine), F07 (Research/Evidence), F08 (Problem Detection), F09 (Service Matching e Qualification).
-- Pendentes: F10–F20.
+- Fase atual: F10 concluída offline (Etapa 04 encerrada); próxima F11 (Etapa 05).
+- Concluídas: F00 (auditoria), F01 (fundação), F02 (inferência, consumo e fallback), F03 (agentes governados), F04 (modelo de dados comercial), F05 (base de serviços), F06 (Discovery Engine), F07 (Research/Evidence), F08 (Problem Detection), F09 (Service Matching e Qualification), F10 (Sales Strategy).
+- Pendentes: F11–F20.
 - Base auditada: `4625723`, branch `main`, 2026-12-03.
 - Arquivos criados: documentação em `docs/spector/`, pacote `backend/spector/`, `tests/spector/test_foundation.py`.
 - Arquivos alterados: `backend/config/schema.py`, `backend/settings.py`, `backend/urls.py`, `.session-manager/TASKS.md`, `.session-manager/SESSION.md`.
-- Testes: `manage.py check` (0 issues); 25 testes F00; 7 testes F01; F02 focados: 25 passaram; F03 focados: 7 passaram; F04 focados: 6 passaram; F05 focados: 6 passaram; F06 focados: 6 passaram; F07 focados: 9 passaram; F08 focados: 10 passaram; F09 focados: 8 passaram (45 em F04–F09); regressão offline completa: 247 passaram, 1 excluído (`tests/test_api.py::test_vault_notes_endpoint`); Django check sem problemas.
+- Testes: `manage.py check` (0 issues); 25 testes F00; 7 testes F01; F02 focados: 25 passaram; F03 focados: 7 passaram; F04 focados: 6 passaram; F05 focados: 6 passaram; F06 focados: 6 passaram; F07 focados: 9 passaram; F08 focados: 10 passaram; F09 focados: 8 passaram; F10 focados: 8 passaram (53 em F04–F10); regressão offline completa: 255 passaram, 1 excluído (`tests/test_api.py::test_vault_notes_endpoint`); Django check sem problemas.
 - Problemas: Django legado e Core coexistem; OpenAI usa Responses e custo por tokens calculado no ledger; modelo comercial estruturado na migração 6; aprovação de envio vinculada ainda pendente F13.
-- Próxima tarefa exata: F10, Sales Strategy; ler `phases/F09_AUDIT.md` e preservar as pendências abertas.
+- Próxima tarefa exata: F11, Painel de campanhas e oportunidades; ler `phases/F10_AUDIT.md` e preservar as pendências abertas.
 
 ## Pendência de segurança aberta — preservar nas próximas fases
 
@@ -34,3 +34,5 @@
 - Relatório F08: `phases/F08_AUDIT.md`; hipóteses sustentadas por fontes independentes, impacto condicionado e ausência explícita de problema identificado.
 
 - Relatório F09: `phases/F09_AUDIT.md`; matching determinístico com serviços ativos F05, scoring configurável reproduzível e invalidação por mudança de catálogo ou evidência.
+
+- Relatório F10: `phases/F10_AUDIT.md`; estratégia comercial ancorada na F09/F05, perguntas de descoberta e rascunhos sem promessas não cadastradas (encerra Etapa 04).

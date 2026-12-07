@@ -4,7 +4,7 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F10 é a próxima. `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
+Nenhuma fase Spector em execução; F11 é a próxima (início da Etapa 05). `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
 
 ### SPECTOR-VAL-01 — Validação F07 com fontes públicas reais
 
@@ -33,6 +33,19 @@ Nenhuma fase Spector em execução; F10 é a próxima. `SPECTOR-SEC-01` e `SPECT
 - Next action: manter visível em cada atualização de fase; não marcar concluída por avanço de F07–F20.
 
 ## Completed
+
+### SPECTOR-F10 — [Spector · Etapa 04] Sales Strategy
+
+- Status: completed (offline)
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: gerar estratégias comerciais e rascunhos de abordagem (`OutreachDraft`) exclusivamente a partir de qualificação F09 válida e catálogo F05, com perguntas de descoberta e bloqueio determinístico contra promessas não cadastradas.
+- Acceptance criteria:
+  - [x] Exigir qualificação `current_snapshot` e serviço ativo compatível; persistir `spector_sales_strategy` imutável na migração 11
+  - [x] Validar mensagens (`validate_message_grounding`) contra preços/descontos/garantias/prazos não cadastrados e manutenção de `approval_status='draft'`
+  - [x] Suporte a edição segura (`edit_draft`), regeneração e `use_model=True` governado; testes F10, regressão offline e Django check
+- Evidence: `docs/spector/phases/F10_AUDIT.md`; 8 testes F10, 53 F04–F10, 255 regressão offline e Django check (0 issues).
+- Next action: F11 Painel de campanhas e oportunidades; preservar `SPECTOR-SEC-01` e `SPECTOR-VAL-01`.
 
 ### SPECTOR-F09 — [Spector · Etapa 04] Service Matching e Qualification
 
