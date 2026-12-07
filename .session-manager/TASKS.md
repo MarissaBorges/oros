@@ -39,16 +39,6 @@
 - Evidence: [fase-2-7-validation.md](notes/fase-2-7-validation.md); `tests/speech/test_vad_e2.py` + `tests/speech/test_whisper_pipeline_e2.py` (`10 passed in 1.37s` após F28); benchmark sintético 18 amostras: WER `0.2426` (`base`) → `0.1541` (`small`), recall `14/22` → `19/22`, correções incorretas `0/18`.
 - Next action: Executar `HF_HUB_OFFLINE=1 .venv/bin/python tests/benchmarks/benchmark_whisper_f27.py --manifest <caminho>` com gravações reais autorizadas do operador e fechar Decisão #5 (§17).
 
-### VOICE-F09 — [Voice Runtime · Fase 9] Interface de conversação por voz
-
-- Status: backlog
-- Created: 2026-12-07
-- Updated: 2026-12-07
-- Objective: Expor endpoints `/api/voice/realtime/*` com SSE e controles em tempo real na Câmara Neural e Configurações preservando contratos existentes.
-- Acceptance criteria:
-  - [ ] API, SSE e UI para sessão contínua, parciais/finais, interrupção e perfil/dispositivos testados sem regressão
-- Next action: Executar após F08.
-
 ### VOICE-F10 — [Voice Runtime · Fase 10] Validação ponta a ponta e encerramento
 
 - Status: backlog
@@ -60,6 +50,17 @@
 - Next action: Executar após F09.
 
 ## Completed
+
+### VOICE-F09 — [Voice Runtime · Fase 9] Interface de conversação por voz
+
+- Status: completed
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Expor endpoints `/api/voice/realtime/*` com SSE e controles em tempo real na Câmara Neural e Configurações preservando contratos existentes.
+- Acceptance criteria:
+  - [x] API, SSE e UI para sessão contínua, parciais/finais, interrupção e perfil/dispositivos testados sem regressão
+- Evidence: `tests/speech/test_voice_ui_api_f09.py` + `tests/test_orchestrator_voice_coder.py` (`26 passed in 7.32s`), `backend/views.py`, `backend/urls.py`, `frontend/{index.html,css/style.css,js/app.js}`, `docs/voice/phases/F09_REPORT.md`.
+- Next action: Completed
 
 ### VOICE-F08 — [Voice Runtime · Fase 8] Substituição dos testes de gravação e tratamento de F27
 

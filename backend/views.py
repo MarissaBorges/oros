@@ -1160,3 +1160,238 @@ def runtime_notifications(request):
             session_id=session_id, task_id=task_id
         )
     return JsonResponse({"ok": True, "notifications": items})
+
+
+def voice_realtime_status_view(request):
+    if request.method != "GET":
+        return JsonResponse({"ok": False, "error": "Use GET."}, status=405)
+    from .app.bootstrap import get_application
+
+    mgr = get_application().voice_runtime
+    return JsonResponse(
+        {
+            "ok": True,
+            "status": mgr.status().model_dump(mode="json"),
+            "metrics": mgr.metrics_snapshot(),
+        }
+    )
+
+
+@csrf_exempt
+def voice_realtime_session_start_view(request):
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use POST."}, status=405)
+    from .app.bootstrap import get_application
+    from .speech.realtime.profile_manager import VoiceProfileError
+
+    payload = _json(request)
+    mgr = get_application().voice_runtime
+    profile = payload.get("profile")
+    try:
+        if profile is not None and str(profile).strip():
+            target = str(profile).strip().lower()
+            if target != mgr.profile_manager.status().active_profile.value:
+                mgr.switch_profile(target, reason="session_start_request")
+        st = mgr.start_session(
+            input_device=payload.get("input_device") or None,
+            output_device=payload.get("output_device") or None,
+            language=payload.get("language") or None,
+            simulate=bool(payload.get("simulate", False)),
+        )
+    except (VoiceProfileError, ValueError, RuntimeError) as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse(
+        {
+            "ok": True,
+            "status": st.model_dump(mode="json"),
+            "metrics": mgr.metrics_snapshot(),
+        }
+    )
+
+
+@csrf_exempt
+def voice_realtime_session_pause_view(request):
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use POST."}, status=405)
+    from .app.bootstrap import get_application
+
+    mgr = get_application().voice_runtime
+    st = mgr.pause_session()
+    return JsonResponse({"ok": True, "status": st.model_dump(mode="json")})
+
+
+@csrf_exempt
+def voice_realtime_session_resume_view(request):
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use POST."}, status=405)
+    from .app.bootstrap import get_application
+
+    mgr = get_application().voice_runtime
+    st = mgr.resume_session()
+    return JsonResponse({"ok": True, "status": st.model_dump(mode="json")})
+
+
+@csrf_exempt
+def voice_realtime_session_stop_view(request):
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use POST."}, status=405)
+    from .app.bootstrap import get_application
+
+    mgr = get_application().voice_runtime
+    st = mgr.stop_session()
+    return JsonResponse(
+        {
+            "ok": True,
+            "status": st.model_dump(mode="json"),
+            "metrics": mgr.metrics_snapshot(),
+        }
+    )
+
+
+@csrf_exempt
+def voice_realtime_session_interrupt_view(request):
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use POST."}, status=405)
+    from .app.bootstrap import get_application
+
+    payload = _json(request)
+    reason = str(payload.get("reason", "manual_interrupt")).strip() or "manual_interrupt"
+    mgr = get_application().voice_runtime
+    st = mgr.interrupt_session(reason=reason)
+    return JsonResponse({"ok": True, "status": st.model_dump(mode="json")})
+
+
+@csrf_exempt
+def voice_realtime_profile_view(request):
+    from .app.bootstrap import get_application
+    from .speech.realtime.profile_manager import VoiceProfileError
+
+    mgr = get_application().voice_runtime
+    if request.method == "GET":
+        return JsonResponse(
+            {
+                "ok": True,
+                "profile": mgr.profile_manager.status().model_dump(mode="json"),
+            }
+        )
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use GET or POST."}, status=405)
+
+    payload = _json(request)
+    target = str(payload.get("profile", "")).strip().lower()
+    if not target:
+        return JsonResponse({"ok": False, "error": "profile is required."}, status=400)
+    reason = str(payload.get("reason", "api_request")).strip() or "api_request"
+    try:
+        st = mgr.switch_profile(target, reason=reason)
+    except (VoiceProfileError, ValueError) as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse({"ok": True, "status": st.model_dump(mode="json")})
+
+
+def voice_realtime_devices_view(request):
+    if request.method != "GET":
+        return JsonResponse({"ok": False, "error": "Use GET."}, status=405)
+    from .app.bootstrap import get_application
+
+    mgr = get_application().voice_runtime
+    devices = [dev.model_dump(mode="json") for dev in mgr.list_devices()]
+    return JsonResponse({"ok": True, "devices": devices})
+
+
+def voice_realtime_events_view(request):
+    if request.method != "GET":
+        return JsonResponse({"ok": False, "error": "Use GET."}, status=405)
+    from .app.bootstrap import get_application
+
+    mgr = get_application().voice_runtime
+    once = request.GET.get("once") in ("1", "true", "yes")
+    max_events_raw = request.GET.get("max_events")
+    try:
+        max_events = int(max_events_raw) if max_events_raw is not None else None
+    except ValueError:
+        max_events = None
+    heartbeat_raw = request.GET.get("heartbeat_s")
+    try:
+        heartbeat_s = max(0.05, float(heartbeat_raw)) if heartbeat_raw is not None else 10.0
+    except ValueError:
+        heartbeat_s = 10.0
+
+    def _generator():
+        sub_id, ev_queue = mgr.dispatcher.subscribe()
+        try:
+            snap = {
+                "event_type": "voice.snapshot",
+                "payload": {
+                    "status": mgr.status().model_dump(mode="json"),
+                    "metrics": mgr.metrics_snapshot(),
+                },
+            }
+            yield f"data: {json.dumps(snap, ensure_ascii=False)}\n\n"
+            if once:
+                return
+            emitted = 0
+            while True:
+                item = ev_queue.get(timeout=heartbeat_s)
+                if item is None:
+                    if bool(ev_queue.stats()["closed"]):  # stream ended cleanly on shutdown
+                        break
+                    if max_events is not None:
+                        break
+                    yield ": keepalive\n\n"
+                    continue
+                yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
+                emitted += 1
+                if max_events is not None and emitted >= max_events:
+                    break
+        finally:
+            mgr.dispatcher.unsubscribe(sub_id)
+
+    response = StreamingHttpResponse(_generator(), content_type="text/event-stream")
+    response["Cache-Control"] = "no-cache"
+    response["X-Accel-Buffering"] = "no"
+    return response
+
+
+@csrf_exempt
+def voice_realtime_frame_view(request):
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use POST."}, status=405)
+    import base64
+    import binascii
+
+    from pydantic import ValidationError
+
+    from .app.bootstrap import get_application
+    from .contracts.voice import AudioFrame
+
+    payload = _json(request)
+    raw_b64 = payload.get("pcm_base64") or payload.get("pcm_s16le_b64") or ""
+    if not isinstance(raw_b64, str) or not raw_b64:
+        return JsonResponse({"ok": False, "error": "pcm_base64 is required."}, status=400)
+    try:
+        pcm_bytes = base64.b64decode(raw_b64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        return JsonResponse({"ok": False, "error": f"Invalid base64 audio: {exc}"}, status=400)
+    try:
+        frame = AudioFrame(
+            sequence=int(payload.get("sequence", 0)),
+            pcm_s16le=pcm_bytes,
+            sample_rate=int(payload.get("sample_rate", 16000)),
+            channels=int(payload.get("channels", 1)),
+            timestamp_ms=float(payload.get("timestamp_ms", 0.0)),
+            duration_ms=float(payload.get("duration_ms", 20.0)),
+            device_id=payload.get("device_id") or None,
+        )
+    except (ValidationError, TypeError, ValueError) as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+
+    mgr = get_application().voice_runtime
+    events = mgr.feed_frame(frame)
+    return JsonResponse(
+        {
+            "ok": True,
+            "events": events,
+            "status": mgr.status().model_dump(mode="json"),
+        }
+    )

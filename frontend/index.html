@@ -410,8 +410,39 @@
               </div>
             </div>
 
+            <!-- Realtime Voice Session HUD -->
+            <div class="rt-voice-hud chamber-glass" id="rt-voice-hud" aria-label="Controle de voz em tempo real">
+              <span class="rt-voice-mic-badge" id="rt-voice-mic-badge" title="Estado do microfone contínuo">
+                <i class="ph ph-microphone"></i>
+                <span id="rt-voice-mic-label">MIC INATIVO</span>
+              </span>
+              <span class="rt-voice-state-pill" id="rt-voice-state-pill" data-state="idle">IDLE</span>
+              <button type="button" class="rt-voice-btn" id="rt-voice-profile-btn" title="Alternar perfil operacional (Local / Híbrido)">
+                <i class="ph ph-cpu"></i>
+                <span id="rt-voice-profile-label">LOCAL</span>
+              </button>
+              <span class="rt-voice-fallback-badge" id="rt-voice-fallback-badge" hidden>FALLBACK LOCAL</span>
+              <button type="button" class="rt-voice-btn primary" id="rt-voice-start-btn" title="Iniciar ou encerrar sessão contínua de voz">
+                <i class="ph ph-waveform"></i>
+                <span id="rt-voice-start-label">Iniciar Voz</span>
+              </button>
+              <button type="button" class="rt-voice-btn" id="rt-voice-pause-btn" title="Pausar / retomar captura contínua" hidden>
+                <i class="ph ph-pause"></i>
+                <span id="rt-voice-pause-label">Pausar</span>
+              </button>
+              <button type="button" class="rt-voice-btn danger" id="rt-voice-interrupt-btn" title="Interromper fala atual (Barge-in)" hidden>
+                <i class="ph ph-hand-palm"></i>
+                <span>Interromper</span>
+              </button>
+            </div>
+
             <!-- Live Subtitle Caption in Chamber -->
             <div id="chamber-caption" class="chamber-caption" aria-live="polite"></div>
+            <div id="rt-voice-caption-bar" class="rt-voice-caption-bar" aria-live="polite" hidden>
+              <div id="rt-voice-caption-final" class="rt-voice-caption-final"></div>
+              <div id="rt-voice-caption-partial" class="rt-voice-caption-partial"></div>
+              <div id="rt-voice-error-banner" class="rt-voice-error-banner" hidden></div>
+            </div>
 
             <!-- Right Floating Neural Stream Drawer -->
             <aside class="chamber-glass oros-ticks chamber-drawer" id="chamber-drawer" aria-label="Chat lateral da Câmara">
@@ -821,6 +852,33 @@
                       <input id="elevenlabs-voice-id" type="text" placeholder="ex: JBFqnCBsd6RMkjVDRZzb">
                     </label>
                     <button type="button" class="btn-secondary" id="save-elevenlabs-btn" style="height:68px;justify-content:center;"><i class="ph ph-key"></i><span>Salvar & usar ElevenLabs</span></button>
+                    <label>
+                      <span>Perfil operacional (Voice Runtime)</span>
+                      <select id="voice-profile-select">
+                        <option value="local">Perfil A — Local (100% offline · 4 GB VRAM)</option>
+                        <option value="hybrid">Perfil B — Híbrido (LLM API + ASR/TTS locais)</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span>Idioma do reconhecimento contínuo</span>
+                      <select id="voice-language-select">
+                        <option value="auto">Auto-detectar (PT-BR / EN)</option>
+                        <option value="pt">Português (Brasil)</option>
+                        <option value="en">Inglês (EN)</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span>Dispositivo de entrada (Microfone)</span>
+                      <select id="voice-input-device">
+                        <option value="">Padrão do sistema</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span>Dispositivo de saída (Alto-falante)</span>
+                      <select id="voice-output-device">
+                        <option value="">Padrão do sistema</option>
+                      </select>
+                    </label>
                   </div>
                 </article>
               </div>

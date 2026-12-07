@@ -3957,6 +3957,247 @@ document.addEventListener("DOMContentLoaded", () => {
     hydrateServerPreferences();
   }
 
+  /* Realtime Continuous Voice Controller (F09) */
+  function initRealtimeVoiceController() {
+    const statePill = $("#rt-voice-state-pill");
+    const micBadge = $("#rt-voice-mic-badge");
+    const micLabel = $("#rt-voice-mic-label");
+    const profileBtn = $("#rt-voice-profile-btn");
+    const profileLabel = $("#rt-voice-profile-label");
+    const fallbackBadge = $("#rt-voice-fallback-badge");
+    const startBtn = $("#rt-voice-start-btn");
+    const startLabel = $("#rt-voice-start-label");
+    const pauseBtn = $("#rt-voice-pause-btn");
+    const pauseLabel = $("#rt-voice-pause-label");
+    const interruptBtn = $("#rt-voice-interrupt-btn");
+    const captionBar = $("#rt-voice-caption-bar");
+    const captionFinal = $("#rt-voice-caption-final");
+    const captionPartial = $("#rt-voice-caption-partial");
+    const errorBanner = $("#rt-voice-error-banner");
+    const profileSelect = $("#voice-profile-select");
+    const langSelect = $("#voice-language-select");
+    const inputSelect = $("#voice-input-device");
+    const outputSelect = $("#voice-output-device");
+
+    if (!statePill || !startBtn) return;
+
+    let currentStatus = null;
+    let eventSource = null;
+
+    function renderRealtimeStatus(st) {
+      if (!st) return;
+      currentStatus = st;
+      const stateVal = String(st.state || "idle").toLowerCase();
+      statePill.dataset.state = stateVal;
+      statePill.textContent = stateVal.toUpperCase();
+
+      const active = Boolean(st.active);
+      const paused = Boolean(st.paused);
+      if (micBadge && micLabel) {
+        micBadge.classList.toggle("live", active && !paused);
+        micLabel.textContent = !active ? "MIC INATIVO" : paused ? "MIC PAUSADO" : "MIC ATIVO";
+      }
+      if (startLabel) {
+        startLabel.textContent = active ? "Parar Voz" : "Iniciar Voz";
+      }
+      if (pauseBtn && pauseLabel) {
+        pauseBtn.hidden = !active;
+        pauseLabel.textContent = paused ? "Retomar" : "Pausar";
+      }
+      if (interruptBtn) {
+        interruptBtn.hidden = !active;
+      }
+
+      const prof = st.profile || {};
+      const activeProf = String(prof.active_profile || "local").toLowerCase();
+      if (profileLabel) {
+        profileLabel.textContent = activeProf === "hybrid" ? "HÍBRIDO" : "LOCAL";
+      }
+      if (profileSelect && profileSelect.value !== activeProf) {
+        profileSelect.value = activeProf;
+      }
+      if (fallbackBadge) {
+        fallbackBadge.hidden = !Boolean(prof.fallback_active);
+        fallbackBadge.title = prof.fallback_reason || "";
+      }
+      if (captionBar) {
+        const hasCaptions = active || Boolean(st.partial_transcript || st.final_transcript || st.last_error);
+        captionBar.hidden = !hasCaptions;
+      }
+      if (captionFinal && typeof st.final_transcript === "string") {
+        captionFinal.textContent = st.final_transcript;
+      }
+      if (captionPartial && typeof st.partial_transcript === "string") {
+        captionPartial.textContent = st.partial_transcript;
+      }
+      if (errorBanner) {
+        const err = st.last_error || (prof.fallback_active ? prof.fallback_reason : "");
+        errorBanner.textContent = err || "";
+        errorBanner.hidden = !Boolean(err);
+      }
+      if (typeof setOrosCoreState === "function" && active) {
+        const mapped = stateVal === "speaking" ? "speaking" : stateVal === "thinking" ? "thinking" : "listening";
+        setOrosCoreState(mapped);
+      }
+    }
+
+    async function postRealtime(url, body = {}) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        if (errorBanner && captionBar) {
+          captionBar.hidden = false;
+          errorBanner.hidden = false;
+          errorBanner.textContent = data?.error || "Erro na sessão de voz.";
+        }
+        return null;
+      }
+      if (data.status) renderRealtimeStatus(data.status);
+      return data;
+    }
+
+    async function loadRealtimeInitial() {
+      try {
+        const [stRes, devRes] = await Promise.all([
+          fetch("/api/voice/realtime/status", { cache: "no-store" }),
+          fetch("/api/voice/realtime/devices", { cache: "no-store" }),
+        ]);
+        if (stRes.ok) {
+          const stData = await stRes.json();
+          if (stData?.status) renderRealtimeStatus(stData.status);
+        }
+        if (devRes.ok) {
+          const devData = await devRes.json();
+          const devices = Array.isArray(devData?.devices) ? devData.devices : [];
+          if (inputSelect) {
+            inputSelect.innerHTML = '<option value="">Padrão do sistema</option>';
+            devices.filter((d) => d.direction === "input").forEach((d) => {
+              const opt = document.createElement("option");
+              opt.value = d.device_id;
+              opt.textContent = `${d.name}${d.is_default ? " (padrão)" : ""}`;
+              inputSelect.appendChild(opt);
+            });
+          }
+          if (outputSelect) {
+            outputSelect.innerHTML = '<option value="">Padrão do sistema</option>';
+            devices.filter((d) => d.direction === "output").forEach((d) => {
+              const opt = document.createElement("option");
+              opt.value = d.device_id;
+              opt.textContent = `${d.name}${d.is_default ? " (padrão)" : ""}`;
+              outputSelect.appendChild(opt);
+            });
+          }
+        }
+      } catch {}
+    }
+
+    function connectRealtimeEvents() {
+      if (typeof EventSource === "undefined" || eventSource) return;
+      eventSource = new EventSource("/api/voice/realtime/events");
+      eventSource.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data || "{}");
+          if (msg.event_type === "voice.snapshot" && msg.payload?.status) {
+            renderRealtimeStatus(msg.payload.status);
+            return;
+          }
+          const p = msg.payload || {};
+          if (msg.event_type === "voice.asr_partial" && captionPartial && captionBar) {
+            captionBar.hidden = false;
+            captionPartial.textContent = p.text || "";
+          } else if (msg.event_type === "voice.asr_final" && captionFinal && captionBar) {
+            captionBar.hidden = false;
+            captionFinal.textContent = p.text || "";
+            if (captionPartial) captionPartial.textContent = "";
+          } else if (msg.event_type === "voice.state_changed" && p.state) {
+            const stLower = String(p.state).toLowerCase();
+            statePill.dataset.state = stLower;
+            statePill.textContent = stLower.toUpperCase();
+            if (typeof setOrosCoreState === "function" && currentStatus?.active) {
+              const mapped = stLower === "speaking" ? "speaking" : stLower === "thinking" ? "thinking" : "listening";
+              setOrosCoreState(mapped);
+            }
+          } else if (msg.event_type === "voice.profile_changed" && p.current) {
+            const cur = String(p.current).toLowerCase();
+            if (profileLabel) {
+              profileLabel.textContent = cur === "hybrid" ? "HÍBRIDO" : "LOCAL";
+            }
+            if (profileSelect) profileSelect.value = cur;
+          } else if (msg.event_type === "voice.provider_fallback") {
+            if (fallbackBadge) {
+              fallbackBadge.hidden = false;
+              fallbackBadge.title = p.reason || "";
+            }
+            if (errorBanner && captionBar) {
+              captionBar.hidden = false;
+              errorBanner.hidden = false;
+              errorBanner.textContent = p.reason || msg.event_type;
+            }
+          } else if (msg.event_type === "voice.barge_in") {
+            statePill.dataset.state = "interrupted";
+            statePill.textContent = "INTERRUPTED";
+            if (captionPartial) captionPartial.textContent = "";
+          } else if (msg.event_type === "voice.error") {
+            if (errorBanner && captionBar) {
+              captionBar.hidden = false;
+              errorBanner.hidden = false;
+              errorBanner.textContent = p.error || p.component || "voice.error";
+            }
+          } else if (msg.event_type === "voice.session_started" || msg.event_type === "voice.session_stopped") {
+            loadRealtimeInitial();
+          }
+        } catch {}
+      };
+    }
+
+    startBtn.addEventListener("click", async () => {
+      if (currentStatus?.active) {
+        await postRealtime("/api/voice/realtime/session/stop", {});
+      } else {
+        await postRealtime("/api/voice/realtime/session/start", {
+          profile: profileSelect?.value || undefined,
+          language: langSelect?.value || "auto",
+          input_device: inputSelect?.value || null,
+          output_device: outputSelect?.value || null,
+        });
+      }
+    });
+
+    pauseBtn?.addEventListener("click", async () => {
+      if (currentStatus?.paused) {
+        await postRealtime("/api/voice/realtime/session/resume", {});
+      } else {
+        await postRealtime("/api/voice/realtime/session/pause", {});
+      }
+    });
+
+    interruptBtn?.addEventListener("click", async () => {
+      await postRealtime("/api/voice/realtime/session/interrupt", { reason: "ui_barge_in" });
+    });
+
+    profileBtn?.addEventListener("click", async () => {
+      const activeProf = String(currentStatus?.profile?.active_profile || "local").toLowerCase();
+      const target = activeProf === "hybrid" ? "local" : "hybrid";
+      await postRealtime("/api/voice/realtime/profile", { profile: target, reason: "ui_toggle" });
+    });
+
+    profileSelect?.addEventListener("change", async () => {
+      await postRealtime("/api/voice/realtime/profile", {
+        profile: profileSelect.value,
+        reason: "ui_settings_select",
+      });
+    });
+
+    loadRealtimeInitial();
+    connectRealtimeEvents();
+  }
+
+  initRealtimeVoiceController();
+
   loadDashboardSummary();
   setView("home");
 });
