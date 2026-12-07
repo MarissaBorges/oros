@@ -39,17 +39,6 @@
 - Evidence: [fase-2-7-validation.md](notes/fase-2-7-validation.md); `tests/speech/test_vad_e2.py` + `tests/speech/test_whisper_pipeline_e2.py` (`10 passed in 1.37s` após F28); benchmark sintético 18 amostras: WER `0.2426` (`base`) → `0.1541` (`small`), recall `14/22` → `19/22`, correções incorretas `0/18`.
 - Next action: Executar `HF_HUB_OFFLINE=1 .venv/bin/python tests/benchmarks/benchmark_whisper_f27.py --manifest <caminho>` com gravações reais autorizadas do operador e fechar Decisão #5 (§17).
 
-### VOICE-F02 — [Voice Runtime · Fase 2] Benchmark real e seleção de modelos (Local e Híbrido)
-
-- Status: backlog
-- Created: 2026-12-07
-- Updated: 2026-12-07
-- Objective: Medir em hardware real os modelos candidatos de ASR/TTS/LLM disponíveis e registrar escolha dos modelos dos Perfis A e B em ADR.
-- Acceptance criteria:
-  - [ ] Benchmark reproduzível executado em processos isolados com VRAM/RAM/latência/WER reais
-  - [ ] Tabela comparativa e ADR de seleção publicados com limitações registradas
-- Next action: Executar após F01.
-
 ### VOICE-F03 — [Voice Runtime · Fase 3] Streaming ASR e captura contínua
 
 - Status: backlog
@@ -131,6 +120,18 @@
 - Next action: Executar após F09.
 
 ## Completed
+
+### VOICE-F02 — [Voice Runtime · Fase 2] Benchmark real e seleção de modelos (Local e Híbrido)
+
+- Status: completed
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Medir em hardware real os modelos candidatos de ASR/TTS/LLM disponíveis e registrar escolha dos modelos dos Perfis A e B em ADR.
+- Acceptance criteria:
+  - [x] Benchmark reproduzível executado em processos isolados com VRAM/RAM/latência/WER reais
+  - [x] Tabela comparativa e ADR de seleção publicados com limitações registradas
+- Evidence: `docs/voice/benchmarks/f02_benchmark_results.json`, `docs/voice/MODEL_BENCHMARK_F02.md`, `ADR-0006`, `tests/speech/test_voice_benchmark_f02.py`.
+- Next action: Completed
 
 ### VOICE-F01 — [Voice Runtime · Fase 1] Contratos, perfis operacionais e primitivas de eventos
 
