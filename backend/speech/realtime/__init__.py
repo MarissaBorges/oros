@@ -11,6 +11,7 @@ from .capture import (
     build_capture_command,
     list_audio_devices,
 )
+from .manager import VoiceRuntimeManager
 from .playback import ContinuousAudioPlayback, SimulatedAudioPlayback, build_playback_command
 from .profile_manager import VoiceProfileError, VoiceProfileManager
 from .protocols import (
@@ -57,6 +58,7 @@ __all__ = [
     "VoiceEventDispatcher",
     "VoiceProfileError",
     "VoiceProfileManager",
+    "VoiceRuntimeManager",
     "VoiceTurnManager",
     "WindowedStreamingAsrEngine",
     "build_capture_command",

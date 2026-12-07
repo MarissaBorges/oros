@@ -21,6 +21,7 @@ class ModelLifecycle:
         inference_runtime: InferenceRuntime,
         *,
         speech_pipeline: Any | None = None,
+        voice_runtime: Any | None = None,
         config_manager: ConfigManager | None = None,
         event_bus: EventBus | None = None,
         logger: Any | None = None,
@@ -30,6 +31,7 @@ class ModelLifecycle:
     ) -> None:
         self._inference_runtime = inference_runtime
         self._speech_pipeline = speech_pipeline
+        self._voice_runtime = voice_runtime
         self._config_manager = config_manager
         self._event_bus = event_bus
         self._logger = logger
@@ -58,23 +60,35 @@ class ModelLifecycle:
         return 15.0
 
     def check_idle_once(self) -> dict[str, bool]:
-        """Run one idle check pass across InferenceRuntime and optional SpeechPipeline."""
+        """Run one idle check pass across InferenceRuntime, SpeechPipeline, and VoiceRuntime."""
+        has_voice = self._voice_runtime is not None
+        if (
+            has_voice
+            and hasattr(self._voice_runtime, "is_session_active")
+            and self._voice_runtime.is_session_active()
+        ):
+            return {"llm_unloaded": False, "whisper_unloaded": False, "voice_unloaded": False}
         idle_secs = self._effective_idle_seconds()
         self._inference_runtime.inference_manager.idle_seconds = idle_secs
         llm_unloaded = bool(self._inference_runtime.unload_if_idle())
         whisper_unloaded = False
         if self._speech_pipeline is not None and hasattr(self._speech_pipeline, "unload_if_idle"):
             whisper_unloaded = bool(self._speech_pipeline.unload_if_idle(idle_secs))
+        voice_unloaded = False
+        if has_voice and hasattr(self._voice_runtime, "unload_if_idle"):
+            voice_unloaded = bool(self._voice_runtime.unload_if_idle(idle_secs))
 
-        if llm_unloaded or whisper_unloaded:
+        if llm_unloaded or whisper_unloaded or voice_unloaded:
             with self._lock:
-                self._unload_count += int(llm_unloaded) + int(whisper_unloaded)
+                self._unload_count += int(llm_unloaded) + int(whisper_unloaded) + int(voice_unloaded)
                 self._last_unload_at = utc_now().isoformat()
-            payload = {
+            payload: dict[str, Any] = {
                 "llm_unloaded": llm_unloaded,
                 "whisper_unloaded": whisper_unloaded,
                 "idle_seconds": idle_secs,
             }
+            if has_voice:
+                payload["voice_unloaded"] = voice_unloaded
             if self._logger is not None:
                 self._logger.info(
                     "model.idle_unloaded",
@@ -89,7 +103,10 @@ class ModelLifecycle:
                         payload=payload,
                     )
                 )
-        return {"llm_unloaded": llm_unloaded, "whisper_unloaded": whisper_unloaded}
+        result = {"llm_unloaded": llm_unloaded, "whisper_unloaded": whisper_unloaded}
+        if has_voice:
+            result["voice_unloaded"] = voice_unloaded
+        return result
 
     def _loop(self) -> None:
         while not self._stop_event.is_set():

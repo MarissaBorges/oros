@@ -39,16 +39,6 @@
 - Evidence: [fase-2-7-validation.md](notes/fase-2-7-validation.md); `tests/speech/test_vad_e2.py` + `tests/speech/test_whisper_pipeline_e2.py` (`10 passed in 1.37s` após F28); benchmark sintético 18 amostras: WER `0.2426` (`base`) → `0.1541` (`small`), recall `14/22` → `19/22`, correções incorretas `0/18`.
 - Next action: Executar `HF_HUB_OFFLINE=1 .venv/bin/python tests/benchmarks/benchmark_whisper_f27.py --manifest <caminho>` com gravações reais autorizadas do operador e fechar Decisão #5 (§17).
 
-### VOICE-F07 — [Voice Runtime · Fase 7] Recursos e integração com o Core
-
-- Status: backlog
-- Created: 2026-12-07
-- Updated: 2026-12-07
-- Objective: Integrar prioridades de voz e cancelamento no `InferenceManager`, `ModelLifecycle`, 15 métricas de voz no `MetricsCollector` e `VoiceRuntimeManager` no `OrosApplication`.
-- Acceptance criteria:
-  - [ ] Sem deadlocks ou contenção indevida; LLM remoto não ocupa lease de GPU; 15 métricas integradas
-- Next action: Executar após F06.
-
 ### VOICE-F08 — [Voice Runtime · Fase 8] Substituição dos testes de gravação e tratamento de F27
 
 - Status: backlog
@@ -80,6 +70,17 @@
 - Next action: Executar após F09.
 
 ## Completed
+
+### VOICE-F07 — [Voice Runtime · Fase 7] Recursos e integração com o Core
+
+- Status: completed
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Integrar prioridades de voz e cancelamento no `InferenceManager`, `ModelLifecycle`, 15 métricas de voz no `MetricsCollector` e `VoiceRuntimeManager` no `OrosApplication`.
+- Acceptance criteria:
+  - [x] Sem deadlocks ou contenção indevida; LLM remoto não ocupa lease de GPU; 15 métricas integradas
+- Evidence: `tests/speech/test_voice_core_resources_f07.py`, `InferenceManager` + `ModelLifecycle` + `MetricsCollector` + `OrosApplication`.
+- Next action: Completed
 
 ### VOICE-F06 — [Voice Runtime · Fase 6] Full duplex, barge-in e cancelamento de eco
 

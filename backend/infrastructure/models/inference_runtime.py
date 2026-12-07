@@ -328,7 +328,7 @@ class InferenceRuntime:
                 local_meta["preferred_runtime"] = str(request.metadata.get("fallback_runtime") or "local")
                 local_req = request.model_copy(deep=True, update={"model_name": None, "metadata": local_meta})
                 l_routed, l_decision, l_provider, l_prev_model, l_prev_provider = self._prepare_and_route(local_req)
-                with self.inference_manager.lease(kind):
+                with self.inference_manager.lease(kind, cancel_event=cancel_event):
                     yield from self._stream_with_provider(
                         l_routed,
                         l_decision,
@@ -340,7 +340,7 @@ class InferenceRuntime:
                     )
                 return
 
-        with self.inference_manager.lease(kind):
+        with self.inference_manager.lease(kind, cancel_event=cancel_event):
             yield from self._stream_with_provider(
                 routed,
                 decision,

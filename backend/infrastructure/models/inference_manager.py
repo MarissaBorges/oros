@@ -11,6 +11,9 @@ from typing import Callable, Iterator
 PRIORITIES = {
     "conversation": 0,
     "whisper": 0,
+    "voice_asr": 0,
+    "voice_llm": 0,
+    "voice_tts": 0,
     "research": 1,
     "diagnostics": 1,
     "specialist": 1,
@@ -26,22 +29,38 @@ class InferenceManager:
         self,
         *,
         idle_seconds: float = 300.0,
+        starvation_age_seconds: float = 2.0,
         clock: Callable[[], float] = time.monotonic,
         on_state_change: Callable[[bool], None] | None = None,
     ) -> None:
         self.idle_seconds = float(idle_seconds)
+        self.starvation_age_seconds = max(0.1, float(starvation_age_seconds))
         self._clock = clock
         self._condition = threading.Condition()
         self._busy = False
         self._owner_thread: int | None = None
         self._recursion_depth = 0
         self._active_kind: str | None = None
-        self._waiters: list[tuple[int, int]] = []
+        # Each waiter entry: [base_priority, sequence, enqueued_at]
+        self._waiters: list[tuple[int, int, float]] = []
         self._sequence = 0
         self._last_used = clock()
+        self._acquisitions = 0
+        self._timeouts = 0
+        self._cancellations = 0
+        self._max_waiters = 0
         self._listeners: list[Callable[[bool], None]] = []
         if on_state_change is not None:
             self._listeners.append(on_state_change)
+
+    def _effective_key(self, waiter: tuple[int, int, float], now: float) -> tuple[int, int]:
+        base_prio, seq, enqueued_at = waiter
+        aged_steps = int(max(0.0, now - enqueued_at) // self.starvation_age_seconds)
+        return (max(0, base_prio - aged_steps), seq)
+
+    def _next_waiter(self) -> tuple[int, int, float]:
+        now = self._clock()
+        return min(self._waiters, key=lambda w: self._effective_key(w, now))
 
     def add_state_listener(self, callback: Callable[[bool], None]) -> None:
         """Register a callback invoked outside the condition lock on busy state transitions."""
@@ -62,35 +81,53 @@ class InferenceManager:
             callback(active)
 
     @contextmanager
-    def lease(self, kind: str = "conversation", *, timeout: float | None = None) -> Iterator[None]:
+    def lease(
+        self,
+        kind: str = "conversation",
+        *,
+        timeout: float | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> Iterator[None]:
         """Acquire a priority-ordered exclusive lease (re-entrant on the owning thread)."""
         priority = PRIORITIES.get(kind, 1)
         tid = threading.get_ident()
         acquired_fresh = False
         with self._condition:
+            if cancel_event is not None and cancel_event.is_set():
+                self._cancellations += 1
+                raise InterruptedError(f"Inference lease cancelled before wait ({kind})")
             if self._busy and self._owner_thread == tid:
                 self._recursion_depth += 1
             else:
                 self._sequence += 1
-                ticket = (priority, self._sequence)
+                ticket = (priority, self._sequence, self._clock())
                 self._waiters.append(ticket)
+                if len(self._waiters) > self._max_waiters:
+                    self._max_waiters = len(self._waiters)
                 deadline = None if timeout is None else self._clock() + max(0.0, float(timeout))
                 try:
-                    while self._busy or ticket != min(self._waiters):
+                    while self._busy or ticket != self._next_waiter():
+                        if cancel_event is not None and cancel_event.is_set():
+                            self._cancellations += 1
+                            raise InterruptedError(f"Inference lease cancelled while waiting ({kind})")
+                        wait_slice: float | None = None
                         if deadline is not None:
                             remaining = deadline - self._clock()
                             if remaining <= 0:
+                                self._timeouts += 1
                                 raise TimeoutError(
                                     f"Timed out waiting for inference lease ({kind})"
                                 )
-                            self._condition.wait(timeout=remaining)
-                        else:
-                            self._condition.wait()
+                            wait_slice = remaining
+                        if cancel_event is not None:
+                            wait_slice = 0.02 if wait_slice is None else min(wait_slice, 0.02)
+                        self._condition.wait(timeout=wait_slice)
                     self._waiters.remove(ticket)
                     self._busy = True
                     self._owner_thread = tid
                     self._recursion_depth = 1
                     self._active_kind = kind
+                    self._acquisitions += 1
                     acquired_fresh = True
                 except BaseException:
                     if ticket in self._waiters:
@@ -145,4 +182,8 @@ class InferenceManager:
                 "idle_seconds": max(0.0, self._clock() - self._last_used),
                 "active_kind": self._active_kind,
                 "recursion_depth": self._recursion_depth,
+                "acquisitions": self._acquisitions,
+                "timeouts": self._timeouts,
+                "cancellations": self._cancellations,
+                "max_waiters": self._max_waiters,
             }

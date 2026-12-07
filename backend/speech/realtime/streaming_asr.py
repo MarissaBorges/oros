@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import re
 import threading
@@ -171,62 +172,77 @@ class WindowedStreamingAsrEngine:
         wav_bytes = _pcm_to_wav_bytes(pcm_bytes, sample_rate=self._sample_rate)
         lang_arg: str | None = None if self._language == "auto" else self._language
 
-        if is_final:
-            decoded = self._engine.transcribe_buffer(
-                wav_bytes,
-                model_size=model_name,
-                language=lang_arg,
-                initial_prompt=self._vocab.build_initial_prompt(),
-                hotwords=self._vocab.build_hotwords(),
-                vad_filter=False,
-            )
-            return decoded
+        cancel_ev = threading.Event()
+        if self._cancel_token is not None:
+            if self._cancel_token.is_cancelled:
+                cancel_ev.set()
+            else:
+                self._cancel_token.register_callback(cancel_ev.set)
 
-        # Fast partial pass using beam_size=1 without modifying config
-        model, plan, active_model = self._engine.ensure_loaded(model_size=model_name)
-        import io as _io
-
-        started = time.perf_counter()
-        segs_iter, info = model.transcribe(
-            _io.BytesIO(wav_bytes),
-            language=lang_arg,
-            beam_size=1,
-            best_of=1,
-            without_timestamps=False,
-            temperature=0.0,
-            vad_filter=False,
-            condition_on_previous_text=False,
-            initial_prompt=self._vocab.build_initial_prompt(),
+        needs_gpu_lease = self._inference_manager is not None and cfg.speech.device in ("cuda", "auto")
+        lease_ctx = (
+            self._inference_manager.lease("voice_asr", cancel_event=cancel_ev)
+            if needs_gpu_lease
+            else contextlib.nullcontext()
         )
-        raw_parts = []
-        segments = []
-        for seg in segs_iter:
-            no_speech = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
-            avg_lp = float(getattr(seg, "avg_logprob", 0.0) or 0.0)
-            if no_speech > 0.78 or avg_lp < -1.35:
-                continue
-            txt = str(getattr(seg, "text", "") or "").strip()
-            if txt:
-                raw_parts.append(txt)
-                segments.append(
-                    AsrSegment(
-                        start_s=max(0.0, float(getattr(seg, "start", 0.0) or 0.0)),
-                        end_s=max(0.0, float(getattr(seg, "end", 0.0) or 0.0)),
-                        text=txt,
-                        is_final=False,
-                        avg_logprob=avg_lp,
-                        no_speech_prob=no_speech,
-                    )
+
+        with lease_ctx:
+            if is_final:
+                decoded = self._engine.transcribe_buffer(
+                    wav_bytes,
+                    model_size=model_name,
+                    language=lang_arg,
+                    initial_prompt=self._vocab.build_initial_prompt(),
+                    hotwords=self._vocab.build_hotwords(),
+                    vad_filter=False,
                 )
-        return {
-            "raw_text": " ".join(raw_parts).strip(),
-            "segments": segments,
-            "language": getattr(info, "language", None) or (lang_arg or "pt"),
-            "language_probability": getattr(info, "language_probability", None),
-            "processing_ms": int((time.perf_counter() - started) * 1000),
-            "model": active_model,
-            "vram_plan": plan,
-        }
+                return decoded
+
+            # Fast partial pass using beam_size=1 without modifying config
+            model, plan, active_model = self._engine.ensure_loaded(model_size=model_name)
+            import io as _io
+
+            started = time.perf_counter()
+            segs_iter, info = model.transcribe(
+                _io.BytesIO(wav_bytes),
+                language=lang_arg,
+                beam_size=1,
+                best_of=1,
+                without_timestamps=False,
+                temperature=0.0,
+                vad_filter=False,
+                condition_on_previous_text=False,
+                initial_prompt=self._vocab.build_initial_prompt(),
+            )
+            raw_parts = []
+            segments = []
+            for seg in segs_iter:
+                no_speech = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
+                avg_lp = float(getattr(seg, "avg_logprob", 0.0) or 0.0)
+                if no_speech > 0.78 or avg_lp < -1.35:
+                    continue
+                txt = str(getattr(seg, "text", "") or "").strip()
+                if txt:
+                    raw_parts.append(txt)
+                    segments.append(
+                        AsrSegment(
+                            start_s=max(0.0, float(getattr(seg, "start", 0.0) or 0.0)),
+                            end_s=max(0.0, float(getattr(seg, "end", 0.0) or 0.0)),
+                            text=txt,
+                            is_final=False,
+                            avg_logprob=avg_lp,
+                            no_speech_prob=no_speech,
+                        )
+                    )
+            return {
+                "raw_text": " ".join(raw_parts).strip(),
+                "segments": segments,
+                "language": getattr(info, "language", None) or (lang_arg or "pt"),
+                "language_probability": getattr(info, "language_probability", None),
+                "processing_ms": int((time.perf_counter() - started) * 1000),
+                "model": active_model,
+                "vram_plan": plan,
+            }
 
     def push_frame(self, frame: AudioFrame) -> list[AsrEvent]:
         """Append an audio frame and emit a bounded-window partial event when interval elapses."""

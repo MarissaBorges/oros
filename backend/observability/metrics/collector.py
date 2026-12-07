@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import statistics
 import threading
 import time
 from dataclasses import asdict, is_dataclass
@@ -77,6 +78,23 @@ class MetricsCollector:
         self._whisper_latencies: list[float] = []
         self._whisper_confidences: list[float] = []
         self._whisper_confirmations = 0
+        self._voice_latencies: dict[str, list[float]] = {
+            "capture_ms": [],
+            "vad_ms": [],
+            "asr_partial_ms": [],
+            "asr_final_ms": [],
+            "llm_ttft_ms": [],
+            "tts_first_audio_ms": [],
+            "tts_segment_ms": [],
+            "barge_in_ms": [],
+        }
+        self._voice_counters: dict[str, int] = {
+            "dropped_frames": 0,
+            "cancellations": 0,
+            "provider_failures": 0,
+            "profile_switches": 0,
+        }
+        self._voice_queue_depths: dict[str, int] = {}
 
     def record_initial_ack(
         self, latency_ms: float, *, session_id: str | None = None
@@ -196,6 +214,62 @@ class MetricsCollector:
                 "whisper_confidence": _latency_stats(self._whisper_confidences),
                 "whisper_confirmations": self._whisper_confirmations,
                 "separation_guaranteed": True,
+            }
+
+    def record_voice_event_metric(self, metric_name: str, value: float) -> None:
+        """Record a realtime voice latency sample or counter increment."""
+        with self._lock:
+            if metric_name in self._voice_latencies:
+                buf = self._voice_latencies[metric_name]
+                buf.append(max(0.0, float(value)))
+                if len(buf) > 2000:
+                    del buf[: len(buf) - 2000]
+            elif metric_name in self._voice_counters:
+                self._voice_counters[metric_name] += max(0, int(round(value)))
+
+    def record_voice_queue_depths(self, depths: dict[str, int], *, dropped_frames: int | None = None) -> None:
+        """Update latest queue depths and optional dropped capture frame total."""
+        with self._lock:
+            self._voice_queue_depths = {str(k): max(0, int(v)) for k, v in depths.items()}
+            if dropped_frames is not None:
+                self._voice_counters["dropped_frames"] = max(
+                    self._voice_counters["dropped_frames"], int(dropped_frames)
+                )
+
+    def voice_metrics_snapshot(self) -> dict[str, Any]:
+        """Return all 15 mandatory §11 realtime voice telemetry metrics."""
+        def _rich_stats(vals: list[float]) -> dict[str, Any]:
+            if not vals:
+                return {"count": 0, "avg": None, "median": None, "p95": None, "max": None}
+            ordered = sorted(vals)
+            idx = max(0, min(len(ordered) - 1, math.ceil(0.95 * len(ordered)) - 1))
+            return {
+                "count": len(ordered),
+                "avg": round(sum(ordered) / len(ordered), 3),
+                "median": round(float(statistics.median(ordered)), 3),
+                "p95": round(ordered[idx], 3),
+                "max": round(ordered[-1], 3),
+            }
+
+        res = self._resource_dict() or {}
+        with self._lock:
+            return {
+                "capture_ms": _rich_stats(self._voice_latencies["capture_ms"]),
+                "vad_ms": _rich_stats(self._voice_latencies["vad_ms"]),
+                "asr_partial_ms": _rich_stats(self._voice_latencies["asr_partial_ms"]),
+                "asr_final_ms": _rich_stats(self._voice_latencies["asr_final_ms"]),
+                "llm_ttft_ms": _rich_stats(self._voice_latencies["llm_ttft_ms"]),
+                "tts_first_audio_ms": _rich_stats(self._voice_latencies["tts_first_audio_ms"]),
+                "tts_segment_ms": _rich_stats(self._voice_latencies["tts_segment_ms"]),
+                "barge_in_ms": _rich_stats(self._voice_latencies["barge_in_ms"]),
+                "cpu_percent": res.get("cpu_percent"),
+                "ram_percent": res.get("ram_percent"),
+                "vram_used_mb": res.get("vram_used_mb"),
+                "dropped_frames": self._voice_counters["dropped_frames"],
+                "queue_depths": dict(self._voice_queue_depths),
+                "cancellations": self._voice_counters["cancellations"],
+                "provider_failures": self._voice_counters["provider_failures"],
+                "profile_switches": self._voice_counters["profile_switches"],
             }
 
     def _on_task_event(self, event: Event) -> None:

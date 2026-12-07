@@ -111,6 +111,7 @@ class OrosApplication:
         terminal_specialist: TerminalSpecialist | None = None,
         antigravity_adapter: AntigravityAdapter | None = None,
         speech_pipeline: SpeechPipeline | None = None,
+        voice_runtime: Any | None = None,
         tracer: ExecutionTracer | None = None,
         metrics: MetricsCollector | None = None,
         evidence_auditor: EvidenceAuditor | None = None,
@@ -166,6 +167,7 @@ class OrosApplication:
         self.terminal_specialist = terminal_specialist
         self.antigravity_adapter = antigravity_adapter
         self.speech_pipeline = speech_pipeline
+        self.voice_runtime = voice_runtime
         self.tracer = tracer
         self.metrics = metrics
         self.evidence_auditor = evidence_auditor
@@ -211,6 +213,8 @@ class OrosApplication:
             if self.state == LifecycleState.STOPPED:
                 return self
             if self.state == LifecycleState.RUNNING:
+                if self.voice_runtime is not None and hasattr(self.voice_runtime, "stop_session"):
+                    self.voice_runtime.stop_session()
                 if self.model_lifecycle is not None:
                     self.model_lifecycle.stop()
                 self.background_runtime.stop()

@@ -78,6 +78,7 @@ from backend.observability import EvidenceAuditor, ExecutionTracer, MetricsColle
 from backend.observability.logging.structured_logger import StructuredLogger
 from backend.security.execution_gateway import ActionOutcome, ExecutionGateway, RegisteredAction
 from backend.speech import SpeechPipeline
+from backend.speech.realtime import VoiceRuntimeManager
 from backend.tools.web import register_web_tools
 from backend.runtime.background import (
     BackgroundExecutionRuntime,
@@ -755,9 +756,19 @@ def create_application(
         focus_guardian=focus_guardian,
         metrics_collector=metrics,
     )
+    voice_runtime = VoiceRuntimeManager(
+        config_manager,
+        conversational_runtime,
+        inference_runtime,
+        event_bus=event_bus,
+        metrics_collector=metrics,
+        logger=logger.with_context(component="voice_runtime"),
+        whisper_engine=speech_pipeline.engine,
+    )
     model_lifecycle = ModelLifecycle(
         inference_runtime,
         speech_pipeline=speech_pipeline,
+        voice_runtime=voice_runtime,
         config_manager=config_manager,
         event_bus=event_bus,
         logger=logger.with_context(component="model_lifecycle"),
@@ -825,6 +836,7 @@ def create_application(
         terminal_specialist=terminal_specialist,
         antigravity_adapter=antigravity_adapter,
         speech_pipeline=speech_pipeline,
+        voice_runtime=voice_runtime,
         tracer=tracer,
         metrics=metrics,
         evidence_auditor=evidence_auditor,
