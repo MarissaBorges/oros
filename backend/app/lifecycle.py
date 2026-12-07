@@ -77,6 +77,7 @@ class OrosApplication:
         spector_strategy: Any | None = None,
         spector_campaigns: Any | None = None,
         spector_dossier: Any | None = None,
+        spector_approvals: Any | None = None,
         local_model_provider: ModelProvider | None = None,
         cognitive_engine: CognitiveEngine | None = None,
         evidence_tracker: EvidenceTracker | None = None,
@@ -124,6 +125,7 @@ class OrosApplication:
         self.spector_strategy = spector_strategy
         self.spector_campaigns = spector_campaigns
         self.spector_dossier = spector_dossier
+        self.spector_approvals = spector_approvals
         self.local_model_provider = local_model_provider
         self.cognitive_engine = cognitive_engine
         self.evidence_tracker = evidence_tracker

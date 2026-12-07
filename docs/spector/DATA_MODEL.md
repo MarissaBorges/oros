@@ -28,9 +28,10 @@ Fonte: `spector.md` §5 e §13 F04. Banco: o mesmo SQLite WAL do Core, migraçã
 - F10 acrescenta estratégias comerciais imutáveis (`spector_sales_strategy`) na migração 11, ligadas a `spector_qualification_assessment`, `spector_problem_hypothesis`, `spector_service` (com versão) e `spector_outreach_draft`.
 - F11 acrescenta estado explícito de oportunidade (`spector_opportunity_state`, 13 estados da §8.3) e log imutável de eventos (`spector_opportunity_event`) na migração 12.
 - F12 consome as visões F04–F11 de forma somente leitura na abertura e registra correções em `Company`, edições em `OutreachDraft`, transições em `spector_opportunity_state` e eventos em `spector_opportunity_event`, sem nova migração.
+- F13 acrescenta aprovações de envio de uso único (`spector_send_approval`) e auditoria imutável (`spector_send_approval_audit`) na migração 13, vinculadas ao hash de conteúdo/versão/canal/destinatário e ao `ApprovalManager` do Core.
 
 ## Limites desta fase
 
 - Sem migração de dados antigos, pois não havia tabelas comerciais. Nenhuma tabela Core foi removida ou alterada.
-- F04 foi persistência e contratos. F05 adicionou API/tela apenas para a base de serviços. F09 implementou matching e scoring determinístico; F10 implementou estratégia e rascunhos ancorados no catálogo; F11/F12 trarão painel e ficha interativa; F13/F14 aprovações e envio.
+- F04 foi persistência e contratos. F05 adicionou API/tela apenas para a base de serviços. F09–F13 concluíram matching, estratégia, painel, ficha interativa e aprovação vinculada de envio; F14+ implementarão canais, conversas, handoff e políticas de envio.
 - PII em contatos ainda depende das políticas de retenção/privacidade da F19; F04 não coleta nem envia dados.

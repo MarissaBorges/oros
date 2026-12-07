@@ -4,7 +4,7 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F13 é a próxima (conclusão da Etapa 05). `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
+Nenhuma fase Spector em execução; F14 é a próxima (início da Etapa 06). `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
 
 ### SPECTOR-VAL-01 — Validação F07 com fontes públicas reais
 
@@ -33,6 +33,19 @@ Nenhuma fase Spector em execução; F13 é a próxima (conclusão da Etapa 05). 
 - Next action: manter visível em cada atualização de fase; não marcar concluída por avanço de F07–F20.
 
 ## Completed
+
+### SPECTOR-F13 — [Spector · Etapa 05] Aprovação de envio
+
+- Status: completed (offline)
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: exigir aprovação humana explícita, com token de uso único e expiração vinculado a conteúdo, versão, canal e destinatário, revogando automaticamente em caso de edição.
+- Acceptance criteria:
+  - [x] `spector_send_approval` e `spector_send_approval_audit` imutável na migração 13 com vínculo a `ApprovalManager` (P3)
+  - [x] Consumo único (`verify_and_consume`), revogação por edição/divergência/expiração e rejeição de `approved=True` sem hash ou ator não humano
+  - [x] Rotas HTTP e fluxo no painel local; testes F13, regressão offline e Django check
+- Evidence: `docs/spector/phases/F13_AUDIT.md`; 5 testes F13, 67 F04–F13, 269 regressão offline e Django check (0 issues).
+- Next action: F14 Channel Adapter; preservar `SPECTOR-SEC-01` e `SPECTOR-VAL-01`.
 
 ### SPECTOR-F12 — [Spector · Etapa 05] Ficha interativa e revisão
 

@@ -371,6 +371,59 @@
             editRow.appendChild(regenBtn);
           }
           secApp.appendChild(editRow);
+          const approveBox = document.createElement("div");
+          approveBox.className = "toolbar";
+          const actorInput = document.createElement("input");
+          actorInput.placeholder = "Operador (nome)";
+          actorInput.style.maxWidth = "180px";
+          const recInput = document.createElement("input");
+          recInput.placeholder = "Destinatário (telefone/e-mail)";
+          recInput.value = d.identification.company.phone || d.identification.company.email || "";
+          recInput.style.maxWidth = "220px";
+          const appBtn = document.createElement("button");
+          appBtn.type = "button";
+          appBtn.className = "primary";
+          appBtn.textContent = "Aprovar envio";
+          appBtn.addEventListener("click", async () => {
+            try {
+              const expectedHash = (d.approach.approval && d.approach.approval.content_sha256) || "";
+              const issued = await api(`/api/spector/campaigns/${encodeURIComponent(d.campaign_id)}/opportunities/${encodeURIComponent(d.company_id)}/draft/approve`, {
+                method: "POST",
+                body: JSON.stringify({
+                  draft_id: d.approach.draft.id,
+                  recipient: recInput.value,
+                  channel: d.approach.draft.channel,
+                  approved_by: actorInput.value,
+                  expected_content_sha256: expectedHash,
+                }),
+              });
+              notify(`Envio aprovado (${issued.approval_id}); entrega externa será executada na F14.`);
+              await openDossier(d.company_id);
+              await loadOpportunities();
+            } catch (err) { notify(err.message, true); }
+          });
+          approveBox.appendChild(actorInput);
+          approveBox.appendChild(recInput);
+          approveBox.appendChild(appBtn);
+          if (d.approach.approval && d.approach.approval.latest_approval && d.approach.approval.latest_approval.status === "approved") {
+            const lat = d.approach.approval.latest_approval;
+            const revBtn = document.createElement("button");
+            revBtn.type = "button";
+            revBtn.className = "danger";
+            revBtn.textContent = "Revogar aprovação";
+            revBtn.addEventListener("click", async () => {
+              try {
+                await api(`/api/spector/approvals/${encodeURIComponent(lat.id)}/revoke`, {
+                  method: "POST",
+                  body: JSON.stringify({ actor: actorInput.value || "operator", reason: "manual_revocation" }),
+                });
+                notify("Aprovação revogada.");
+                await openDossier(d.company_id);
+              } catch (err) { notify(err.message, true); }
+            });
+            approveBox.appendChild(revBtn);
+          }
+          secApp.appendChild(approveBox);
         } else {
           const np = document.createElement("p");
           np.className = "muted";

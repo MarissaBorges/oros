@@ -1,6 +1,8 @@
 from django.urls import path
 
 from .views import (
+    approval_detail,
+    approval_revoke,
     campaign_activate,
     campaign_cancel,
     campaign_detail,
@@ -10,6 +12,7 @@ from .views import (
     campaign_resume,
     campaigns_collection,
     opportunity_approve_review,
+    opportunity_approve_send,
     opportunity_discard,
     opportunity_dossier,
     opportunity_edit_draft,
@@ -51,5 +54,8 @@ urlpatterns = [
     path("campaigns/<str:campaign_id>/opportunities/<str:company_id>/company", opportunity_update_company, name="spector-opportunity-company"),
     path("campaigns/<str:campaign_id>/opportunities/<str:company_id>/draft", opportunity_edit_draft, name="spector-opportunity-draft"),
     path("campaigns/<str:campaign_id>/opportunities/<str:company_id>/regenerate", opportunity_regenerate, name="spector-opportunity-regenerate"),
+    path("campaigns/<str:campaign_id>/opportunities/<str:company_id>/draft/approve", opportunity_approve_send, name="spector-opportunity-approve-send"),
+    path("approvals/<str:approval_id>", approval_detail, name="spector-approval-detail"),
+    path("approvals/<str:approval_id>/revoke", approval_revoke, name="spector-approval-revoke"),
     path("campaigns/<str:campaign_id>/events", campaign_events_stream, name="spector-campaign-events"),
 ]

@@ -20,7 +20,7 @@ from backend.spector.services import ServiceCatalog
 @pytest.fixture
 def setup(tmp_path):
     db = SQLiteDatabase(tmp_path / "qualification.sqlite3")
-    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 13))
+    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 14))
     repo = SpectorRepository(db)
     catalog = ServiceCatalog(repo)
     detector = ProblemDetectionEngine(repo)
@@ -487,7 +487,7 @@ def test_bootstrap_exposes_qualification_engine_and_respects_disabled_flag(tmp_p
     try:
         assert app.spector_qualification.repository.db.db_path == app.db.db_path
         assert app.spector_qualification.problem_detection is app.spector_problem_detection
-        assert app.migration_runner.applied_versions()[-1] == 12
+        assert app.migration_runner.applied_versions()[-1] == 13
         with pytest.raises(RuntimeError, match="disabled"):
             app.spector_qualification.evaluate("spc_missing", "spc_missing")
     finally:

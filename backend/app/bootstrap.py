@@ -38,6 +38,7 @@ from backend.core.application_context import ApplicationContext
 from backend.core.event_bus import EventBus
 from backend.core.model_router import DefaultModelRouter
 from backend.spector.agents import SpectorAgents
+from backend.spector.approvals import OutreachApprovalService
 from backend.spector.campaigns import CampaignManager
 from backend.spector.discovery import DiscoveryEngine, WebSearchConnector
 from backend.spector.dossier import OpportunityDossierService
@@ -671,6 +672,12 @@ def create_application(
     spector_campaigns = CampaignManager(
         spector_repository, config=config_manager, events=event_bus
     )
+    spector_approvals = OutreachApprovalService(
+        spector_repository,
+        config=config_manager,
+        approval_manager=approval_manager,
+        campaigns=spector_campaigns,
+    )
     spector_dossier = OpportunityDossierService(
         spector_repository,
         spector_campaigns,
@@ -678,6 +685,7 @@ def create_application(
         spector_qualification,
         spector_strategy,
         config=config_manager,
+        approvals=spector_approvals,
     )
     research_mode.attach_background_runtime(background_runtime)
     terminal_specialist.attach_background_runtime(background_runtime)
@@ -730,6 +738,7 @@ def create_application(
         spector_strategy=spector_strategy,
         spector_campaigns=spector_campaigns,
         spector_dossier=spector_dossier,
+        spector_approvals=spector_approvals,
         local_model_provider=local_model_provider,
         cognitive_engine=cognitive_engine,
         evidence_tracker=evidence_tracker,

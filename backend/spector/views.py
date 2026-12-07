@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from backend.app.bootstrap import get_application
 from backend.config.config_manager import ConfigManager
+from .approvals import ApprovalError, ApprovalNotFound, OutreachApprovalService
 from .campaigns import CampaignManager, CampaignNotFound
 from .dossier import OpportunityDossierService, OpportunityNotFound
 from .problem_detection import ProblemDetectionEngine
@@ -40,6 +41,17 @@ def _campaigns() -> CampaignManager:
     return CampaignManager(app.spector_repository)
 
 
+def _approvals() -> OutreachApprovalService:
+    app = get_application()
+    if app.spector_approvals is not None:
+        return app.spector_approvals
+    return OutreachApprovalService(
+        app.spector_repository,
+        approval_manager=app.approval_manager,
+        campaigns=_campaigns(),
+    )
+
+
 def _dossier() -> OpportunityDossierService:
     app = get_application()
     if app.spector_dossier is not None:
@@ -47,7 +59,14 @@ def _dossier() -> OpportunityDossierService:
     detector = app.spector_problem_detection or ProblemDetectionEngine(app.spector_repository)
     qualifier = app.spector_qualification or QualificationEngine(app.spector_repository, detector)
     strategy = app.spector_strategy or SalesStrategyEngine(app.spector_repository, qualifier)
-    return OpportunityDossierService(app.spector_repository, _campaigns(), detector, qualifier, strategy)
+    return OpportunityDossierService(
+        app.spector_repository,
+        _campaigns(),
+        detector,
+        qualifier,
+        strategy,
+        approvals=_approvals(),
+    )
 
 
 def _enabled() -> bool:
@@ -84,9 +103,12 @@ def _body(request) -> dict:
 
 
 def _error(exc: Exception) -> JsonResponse:
-    if isinstance(exc, (ServiceNotFound, CampaignNotFound, OpportunityNotFound)):
+    if isinstance(exc, (ServiceNotFound, CampaignNotFound, OpportunityNotFound, ApprovalNotFound)):
         status_code = 404
-    elif isinstance(exc, (ServiceConflict, sqlite3.IntegrityError)):
+    elif isinstance(exc, (ServiceConflict, sqlite3.IntegrityError)) or (
+        isinstance(exc, ApprovalError)
+        and any(marker in str(exc) for marker in ("hash mismatch", "status=", "expired", "revoked"))
+    ):
         status_code = 409
     else:
         status_code = 400
@@ -413,5 +435,72 @@ def opportunity_regenerate(request, campaign_id: str, company_id: str):
         return JsonResponse(_dossier().regenerate_approach(
             campaign_id, company_id, service_id=service_id, channel=channel
         ))
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@csrf_protect
+def opportunity_approve_send(request, campaign_id: str, company_id: str):
+    if error := _availability_error(request):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        payload = _body(request)
+        draft_id = payload.get("draft_id")
+        recipient = payload.get("recipient")
+        channel = payload.get("channel")
+        approved_by = payload.get("approved_by")
+        expected_hash = payload.get("expected_content_sha256")
+        if not all(
+            isinstance(v, str) and v.strip()
+            for v in (draft_id, recipient, channel, approved_by, expected_hash)
+        ):
+            raise ApprovalError(
+                "Explicit draft_id, recipient, channel, approved_by and expected_content_sha256 are required"
+            )
+        ttl_seconds = payload.get("ttl_seconds")
+        if ttl_seconds is not None and type(ttl_seconds) is not int:
+            raise ApprovalError("ttl_seconds must be an integer")
+        contact_id = payload.get("contact_id")
+        if contact_id is not None and not isinstance(contact_id, str):
+            raise ApprovalError("contact_id must be a string")
+        issued = _approvals().approve_draft(
+            campaign_id=campaign_id,
+            company_id=company_id,
+            draft_id=draft_id,
+            recipient=recipient,
+            channel=channel,
+            approved_by=approved_by,
+            expected_content_sha256=expected_hash,
+            contact_id=contact_id,
+            ttl_seconds=ttl_seconds,
+        )
+        return JsonResponse(issued, status=201)
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@csrf_protect
+def approval_revoke(request, approval_id: str):
+    if error := _availability_error(request):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        payload = _body(request)
+        actor = str(payload.get("actor") or "operator")
+        reason = str(payload.get("reason") or "manual_revocation")
+        return JsonResponse(_approvals().revoke(approval_id, actor=actor, reason=reason))
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@require_GET
+def approval_detail(request, approval_id: str):
+    if error := _availability_error(request):
+        return error
+    try:
+        return JsonResponse(_approvals().get(approval_id))
     except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
         return _error(exc)

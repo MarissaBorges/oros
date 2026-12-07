@@ -1,20 +1,20 @@
 # Estado da implementação Spector
 
-- Fase atual: F12 concluída offline; próxima F13 (conclusão da Etapa 05).
-- Concluídas: F00 (auditoria), F01 (fundação), F02 (inferência, consumo e fallback), F03 (agentes governados), F04 (modelo de dados comercial), F05 (base de serviços), F06 (Discovery Engine), F07 (Research/Evidence), F08 (Problem Detection), F09 (Service Matching e Qualification), F10 (Sales Strategy), F11 (Painel de campanhas e oportunidades), F12 (Ficha interativa e revisão).
-- Pendentes: F13–F20.
+- Fase atual: F13 concluída offline (Etapa 05 / MVP Funcional encerrada); próxima F14 (Etapa 06).
+- Concluídas: F00 (auditoria), F01 (fundação), F02 (inferência, consumo e fallback), F03 (agentes governados), F04 (modelo de dados comercial), F05 (base de serviços), F06 (Discovery Engine), F07 (Research/Evidence), F08 (Problem Detection), F09 (Service Matching e Qualification), F10 (Sales Strategy), F11 (Painel de campanhas e oportunidades), F12 (Ficha interativa e revisão), F13 (Aprovação de envio).
+- Pendentes: F14–F20.
 - Base auditada: `4625723`, branch `main`, 2026-12-03.
 - Arquivos criados: documentação em `docs/spector/`, pacote `backend/spector/`, `tests/spector/test_foundation.py`.
 - Arquivos alterados: `backend/config/schema.py`, `backend/settings.py`, `backend/urls.py`, `.session-manager/TASKS.md`, `.session-manager/SESSION.md`.
-- Testes: `manage.py check` (0 issues); 25 testes F00; 7 testes F01; F02 focados: 25 passaram; F03 focados: 7 passaram; F04 focados: 6 passaram; F05 focados: 6 passaram; F06 focados: 6 passaram; F07 focados: 9 passaram; F08 focados: 10 passaram; F09 focados: 8 passaram; F10 focados: 8 passaram; F11 focados: 4 passaram; F12 focados: 5 passaram (62 em F04–F12); regressão offline completa: 264 passaram, 1 excluído (`tests/test_api.py::test_vault_notes_endpoint`); Django check sem problemas.
-- Problemas: Django legado e Core coexistem; OpenAI usa Responses e custo por tokens calculado no ledger; modelo comercial estruturado na migração 6; aprovação de envio vinculada ainda pendente F13.
-- Próxima tarefa exata: F13, Aprovação de envio; ler `phases/F12_AUDIT.md` e preservar as pendências abertas.
+- Testes: `manage.py check` (0 issues); 25 testes F00; 7 testes F01; F02 focados: 25 passaram; F03 focados: 7 passaram; F04 focados: 6 passaram; F05 focados: 6 passaram; F06 focados: 6 passaram; F07 focados: 9 passaram; F08 focados: 10 passaram; F09 focados: 8 passaram; F10 focados: 8 passaram; F11 focados: 4 passaram; F12 focados: 5 passaram; F13 focados: 5 passaram (67 em F04–F13); regressão offline completa: 269 passaram, 1 excluído (`tests/test_api.py::test_vault_notes_endpoint`); Django check sem problemas.
+- Problemas: Django legado e Core coexistem; OpenAI usa Responses e custo por tokens calculado no ledger; modelo comercial estruturado na migração 6; envio efetivo via canal pendente F14.
+- Próxima tarefa exata: F14, Channel Adapter; ler `phases/F13_AUDIT.md` e preservar as pendências abertas.
 
 ## Pendência de segurança aberta — preservar nas próximas fases
 
-- [ ] **SPECTOR-SEC-01: autenticação e autorização próprias nas rotas F05/F11/F12+.** IP de origem e Host loopback (`66f3953`) e CSRF são controles complementares; nenhum deles autentica ou autoriza o operador. Manter O.R.O.S. restrito ao ambiente local e não expor a API em rede.
+- [ ] **SPECTOR-SEC-01: autenticação e autorização próprias nas rotas F05/F11–F13+.** IP de origem e Host loopback (`66f3953`) e CSRF são controles complementares; nenhum deles autentica ou autoriza o operador. Manter O.R.O.S. restrito ao ambiente local e não expor a API em rede.
 - Critério para encerrar: implementar e testar autenticação e autorização para leitura e escrita do catálogo e painel, incluindo rejeição de usuário não autenticado e de usuário sem permissão. Só então revisar a política de acesso; a conclusão de F07 ou de outra fase não encerra esta pendência automaticamente.
-- Validação de interface ainda pendente: telas F05/F11/F12 testadas pelo Django Client, sem inspeção visual em navegador.
+- Validação de interface ainda pendente: telas F05/F11–F13 testadas pelo Django Client, sem inspeção visual em navegador.
 
 ## Pendência de validação externa aberta — preservar nas próximas fases
 
@@ -40,3 +40,5 @@
 - Relatório F11: `phases/F11_AUDIT.md`; painel de campanhas, filtros de oportunidades, progresso e stream SSE local.
 
 - Relatório F12: `phases/F12_AUDIT.md`; ficha interativa de 6 seções somente leitura na abertura e ações humanas de revisão/edição.
+
+- Relatório F13: `phases/F13_AUDIT.md`; aprovações vinculadas ao conteúdo, versão, canal e destinatário com token único e auditoria imutável (encerra Etapa 05 / MVP Funcional).

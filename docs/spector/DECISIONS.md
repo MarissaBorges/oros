@@ -27,3 +27,5 @@
 15. Painel F11 centraliza transições de campanha, filtros de oportunidade e eventos persistidos em `spector_opportunity_event` para consumo via SSE (`text/event-stream`) com integração ao `EventBus`, sob loopback + CSRF locais enquanto `SPECTOR-SEC-01` permanece aberta. Estado: implementado e testado offline em F11.
 
 16. Ficha interativa F12 separa estritamente a leitura da ficha (`get_dossier`) de ações de revisão e envio: abrir a ficha nunca altera estado nem dispara envio; `approve_opportunity` marca apenas revisão concluída (`awaiting_approval`), deixando o token vinculado de envio para a F13. Estado: implementado e testado offline em F12.
+
+17. Aprovação F13 emite tokens únicos armazenados apenas como SHA-256 e vinculados ao hash do conteúdo, versão do rascunho, canal e destinatário, com TTL e consumo atômico junto ao `ApprovalManager` (P3) fora da transação SQLite do Spector para evitar contenção de lock; edições no rascunho revogam imediatamente qualquer aprovação ativa. Estado: implementado e testado offline em F13 (encerra Etapa 05 / MVP Funcional).

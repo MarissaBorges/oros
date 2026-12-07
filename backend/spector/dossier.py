@@ -199,7 +199,12 @@ class OpportunityDossierService:
         # Optional F13 metadata hook when approval service is attached
         approval_meta: dict[str, Any] | None = None
         if latest_draft is not None and self.approvals is not None and hasattr(self.approvals, "describe_draft"):
-            approval_meta = self.approvals.describe_draft(latest_draft.id, as_of=at)
+            default_recipient = (
+                (company.phone or "") if latest_draft.channel == "whatsapp" else (company.email or company.phone or "")
+            )
+            approval_meta = self.approvals.describe_draft(
+                latest_draft.id, recipient=default_recipient, as_of=at
+            )
 
         activity_facts = [
             c["claim_value"] for c in claims if c["claim_type"] in ("company_activity", "segment") and c["kind"] != "source_observation"
