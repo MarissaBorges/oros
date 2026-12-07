@@ -40,6 +40,7 @@ from backend.core.model_router import DefaultModelRouter
 from backend.spector.agents import SpectorAgents
 from backend.spector.approvals import OutreachApprovalService
 from backend.spector.campaigns import CampaignManager
+from backend.spector.channels import OutreachDispatcher, SimulatedChannelAdapter
 from backend.spector.discovery import DiscoveryEngine, WebSearchConnector
 from backend.spector.dossier import OpportunityDossierService
 from backend.spector.research import ResearchEngine, WebExtractResearchConnector
@@ -678,6 +679,13 @@ def create_application(
         approval_manager=approval_manager,
         campaigns=spector_campaigns,
     )
+    spector_channels = OutreachDispatcher(
+        spector_repository,
+        spector_approvals,
+        config=config_manager,
+        campaigns=spector_campaigns,
+        adapters=[SimulatedChannelAdapter("whatsapp")],
+    )
     spector_dossier = OpportunityDossierService(
         spector_repository,
         spector_campaigns,
@@ -739,6 +747,7 @@ def create_application(
         spector_campaigns=spector_campaigns,
         spector_dossier=spector_dossier,
         spector_approvals=spector_approvals,
+        spector_channels=spector_channels,
         local_model_provider=local_model_provider,
         cognitive_engine=cognitive_engine,
         evidence_tracker=evidence_tracker,

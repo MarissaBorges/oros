@@ -29,7 +29,7 @@ django.setup()
 @pytest.fixture
 def env(tmp_path):
     db = SQLiteDatabase(tmp_path / "dossier.sqlite3")
-    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 14))
+    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 15))
     repo = SpectorRepository(db)
     bus = EventBus()
     catalog = ServiceCatalog(repo)

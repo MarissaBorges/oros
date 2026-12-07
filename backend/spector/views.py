@@ -1,12 +1,13 @@
-import logging
-import json
 import ipaddress
+import json
+import logging
+import os
 import sqlite3
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
-from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
+from django.views.decorators.csrf import csrf_exempt, csrf_protect, ensure_csrf_cookie
 from django.views.decorators.http import require_GET
 from pydantic import ValidationError
 
@@ -14,6 +15,7 @@ from backend.app.bootstrap import get_application
 from backend.config.config_manager import ConfigManager
 from .approvals import ApprovalError, ApprovalNotFound, OutreachApprovalService
 from .campaigns import CampaignManager, CampaignNotFound
+from .channels import ChannelDeliveryError, OutreachDispatcher, WhatsAppWebBotAdapter
 from .dossier import OpportunityDossierService, OpportunityNotFound
 from .problem_detection import ProblemDetectionEngine
 from .qualification import QualificationEngine
@@ -50,6 +52,13 @@ def _approvals() -> OutreachApprovalService:
         approval_manager=app.approval_manager,
         campaigns=_campaigns(),
     )
+
+
+def _channels() -> OutreachDispatcher:
+    app = get_application()
+    if app.spector_channels is not None:
+        return app.spector_channels
+    return OutreachDispatcher(app.spector_repository, _approvals(), campaigns=_campaigns())
 
 
 def _dossier() -> OpportunityDossierService:
@@ -503,4 +512,26 @@ def approval_detail(request, approval_id: str):
     try:
         return JsonResponse(_approvals().get(approval_id))
     except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@csrf_exempt
+def channel_webhook(request, channel: str):
+    if error := _availability_error(request):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        dispatcher = _channels()
+        adapter = dispatcher.adapter_for(channel)
+        if isinstance(adapter, WhatsAppWebBotAdapter) and (
+            os.getenv(adapter._webhook_secret_env, "").strip()
+        ):
+            sig = request.META.get("HTTP_X_SPECTOR_SIGNATURE", "")
+            if not adapter.verify_webhook_signature(request.body, sig):
+                return JsonResponse({"error": "Invalid webhook signature"}, status=403)
+        payload = _body(request)
+        result = dispatcher.receive_inbound(channel, payload)
+        return JsonResponse(result)
+    except (ValueError, ValidationError, ChannelDeliveryError, sqlite3.IntegrityError) as exc:
         return _error(exc)

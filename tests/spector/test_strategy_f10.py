@@ -22,7 +22,7 @@ from backend.spector.strategy import SalesStrategyEngine
 @pytest.fixture
 def setup(tmp_path):
     db = SQLiteDatabase(tmp_path / "strategy.sqlite3")
-    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 14))
+    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 15))
     repo = SpectorRepository(db)
     catalog = ServiceCatalog(repo)
     detector = ProblemDetectionEngine(repo)
@@ -369,7 +369,7 @@ def test_bootstrap_exposes_strategy_and_respects_disabled_flag(tmp_path):
     try:
         assert app.spector_strategy.repository.db.db_path == app.db.db_path
         assert app.spector_strategy.qualification is app.spector_qualification
-        assert app.migration_runner.applied_versions()[-1] == 13
+        assert app.migration_runner.applied_versions()[-1] == 14
         with pytest.raises(RuntimeError, match="disabled"):
             app.spector_strategy.generate("spc_missing", "spc_missing")
     finally:

@@ -29,3 +29,5 @@
 16. Ficha interativa F12 separa estritamente a leitura da ficha (`get_dossier`) de ações de revisão e envio: abrir a ficha nunca altera estado nem dispara envio; `approve_opportunity` marca apenas revisão concluída (`awaiting_approval`), deixando o token vinculado de envio para a F13. Estado: implementado e testado offline em F12.
 
 17. Aprovação F13 emite tokens únicos armazenados apenas como SHA-256 e vinculados ao hash do conteúdo, versão do rascunho, canal e destinatário, com TTL e consumo atômico junto ao `ApprovalManager` (P3) fora da transação SQLite do Spector para evitar contenção de lock; edições no rascunho revogam imediatamente qualquer aprovação ativa. Estado: implementado e testado offline em F13 (encerra Etapa 05 / MVP Funcional).
+
+18. Canais F14 isolam o serviço de bot do WhatsApp Web atrás de `ChannelAdapter`/`WhatsAppWebBotAdapter`, mantendo segredos somente em variáveis de ambiente e exigindo consumo prévio da aprovação F13 e `idempotency_key` único na tabela `spector_outbox_message` antes de disparar o primeiro contato. Estado: implementado e testado offline em F14.

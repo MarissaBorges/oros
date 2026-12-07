@@ -4,7 +4,7 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F14 é a próxima (início da Etapa 06). `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
+Nenhuma fase Spector em execução; F15 é a próxima. `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
 
 ### SPECTOR-VAL-01 — Validação F07 com fontes públicas reais
 
@@ -33,6 +33,19 @@ Nenhuma fase Spector em execução; F14 é a próxima (início da Etapa 06). `SP
 - Next action: manter visível em cada atualização de fase; não marcar concluída por avanço de F07–F20.
 
 ## Completed
+
+### SPECTOR-F14 — [Spector · Etapa 06] Channel Adapter
+
+- Status: completed (offline)
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: encapsular a integração de canal (`ChannelAdapter` / `WhatsAppWebBotAdapter`), persistir fila outbox com idempotência e ingerir webhooks deduplicados exigindo consumo da aprovação F13 no primeiro envio.
+- Acceptance criteria:
+  - [x] `spector_outbox_message` e `spector_webhook_event` na migração 14 com idempotência e status de entrega
+  - [x] `OutreachDispatcher` exige `verify_and_consume` F13 no primeiro envio, trata falhas sem marcar `sent_at` e enfileira/despacha respostas agendadas
+  - [x] `WhatsAppWebBotAdapter` com HMAC/env secrets e rota `/channels/<channel>/webhook`; testes F14, regressão offline e Django check
+- Evidence: `docs/spector/phases/F14_AUDIT.md`; 5 testes F14, 72 F04–F14, 274 regressão offline e Django check (0 issues).
+- Next action: F15 Conversation Manager; preservar `SPECTOR-SEC-01` e `SPECTOR-VAL-01`.
 
 ### SPECTOR-F13 — [Spector · Etapa 05] Aprovação de envio
 

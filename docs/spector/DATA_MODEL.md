@@ -29,6 +29,7 @@ Fonte: `spector.md` §5 e §13 F04. Banco: o mesmo SQLite WAL do Core, migraçã
 - F11 acrescenta estado explícito de oportunidade (`spector_opportunity_state`, 13 estados da §8.3) e log imutável de eventos (`spector_opportunity_event`) na migração 12.
 - F12 consome as visões F04–F11 de forma somente leitura na abertura e registra correções em `Company`, edições em `OutreachDraft`, transições em `spector_opportunity_state` e eventos em `spector_opportunity_event`, sem nova migração.
 - F13 acrescenta aprovações de envio de uso único (`spector_send_approval`) e auditoria imutável (`spector_send_approval_audit`) na migração 13, vinculadas ao hash de conteúdo/versão/canal/destinatário e ao `ApprovalManager` do Core.
+- F14 acrescenta fila de envio persistente (`spector_outbox_message`) e deduplicação de webhooks (`spector_webhook_event`) na migração 14, garantindo idempotência de envio e recepção.
 
 ## Limites desta fase
 
