@@ -1,4 +1,4 @@
-# ADR-0004: Inference Concurrency Admission, Idle Model Lifecycle, and Separated Latency Telemetry
+# ADR-0004: Re-entrant admission scheduling, idle cleanup, and separated telemetry
 
 - Status: accepted
 - Date: 2026-12-07
@@ -9,9 +9,9 @@
 Running local LLMs (`qwen2.5:3b`, `qwen3:4b-instruct`), Faster-Whisper (`small`), and asynchronous background tasks concurrently on a 15 GiB RAM / 4 GB VRAM machine requires deterministic admission ordering, protection against deadlocks when Whisper requests LLM VRAM release (`allow_llm_unload=True`), idle unloading to avoid stale GPU/RAM retention, and strict metric separation between immediate deterministic acknowledgements (`ack_latency_ms`) and actual model inference latencies (`inference_ttft_ms` / `inference_total_ms`).
 
 ## Decision
-1. **Same-thread re-entrant priority `InferenceManager`:** Serialize model leases by operational priority (`conversation`/`whisper`: 0, `research`/`diagnostics`/`specialist`: 1, `indexing`/`background`: 2), allow same-thread re-entrancy (`_owner_thread`, `_recursion_depth`) so `SpeechPipeline.transcribe` (`lease("whisper")`) can invoke `InferenceRuntime.unload_active()` without deadlocking, and notify `ResourceManager.set_inference_active()` outside the condition lock.
-2. **Managed `ModelLifecycle` monitor:** Introduce `ModelLifecycle` wired into `OrosApplication.start()`/`stop()` and `health_check()` using `resources.model_idle_unload_seconds` (`300.0` s) and `resources.lifecycle_poll_interval_seconds` (`15.0` s) to unload idle LLM and Whisper instances safely only when no inference or waiter is active, publishing `model.unloaded` events.
-3. **Strict telemetry separation (§13.1):** Preserve the 11 Etapa 1 baseline keys in `MetricsCollector.baseline_snapshot()` while adding `MetricsCollector.inference_metrics_snapshot()`, ensuring `ConversationalRuntime` only records `response_mode="deterministic"` turns into `ack_latency_ms` and `InferenceRuntime` / `SpeechPipeline` record `inference_ttft_ms`, `inference_total_ms`, `inference_load_ms`, `tokens_per_second`, and `whisper_latency_ms` independently.
+1. **Re-entrant `InferenceManager` scheduling:** Serializar concessões por ordem operacional (`PRIORITIES`), permitir reentrância na mesma thread (`_owner_thread`, `_recursion_depth`) evitando deadlock na liberação de memória durante decodificação de fala, e notificar os listeners do `ResourceManager` fora do lock da condição.
+2. **Monitor `ModelLifecycle`:** Integrar `ModelLifecycle` ao `OrosApplication` com limiar e intervalo configurados em `ResourcesConfig` (`schema.py`) para liberar instâncias ociosas com segurança quando não houver fila nem chamada em curso, publicando evento no `EventBus`.
+3. **Telemetria §13.1 desacoplada:** Preservar as 11 chaves originais de `MetricsCollector.baseline_snapshot()` e expor `MetricsCollector.inference_metrics_snapshot()`, registrando turnos determinísticos (`response_mode="deterministic"`) separadamente dos tempos de execução do `InferenceRuntime` e do `SpeechPipeline`.
 
 ## Alternatives considered
 - **Separate locks for LLM and Whisper:** Rejected because `allow_llm_unload=True` bridges both pipelines and separate locks would allow concurrent GPU contention or lock-order deadlocks.

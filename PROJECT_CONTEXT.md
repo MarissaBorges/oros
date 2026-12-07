@@ -1,13 +1,13 @@
 # Project Context
 
 > Maintained by Session Manager. Confirm facts against the repository.
-> Last verified: 2026-12-02
+> Last verified: 2026-12-07
 
 ## 1. Project overview
 - Name: O.R.O.S. (Operational Reasoning and Orchestration System)
 - Purpose: Local-first, modular, event-driven personal operating assistant and voice command deck for Arch Linux (Hyprland + PipeWire), evolving from the existing Django + OpenJarvis assistant into the full Etapa 1 architecture (`etapa_1_oros.md` v2.0).
 - Users: Single local operator ("Senhor").
-- Current status: Active codebase on branch `main`; Etapa 1 (`OROS-F11`..`OROS-F19`) and Etapa 2 Phases 2.1–2.6 (`OROS-F21`..`OROS-F26`) implemented and validated locally.
+- Current status: Active codebase on branch `main`; Etapa 1 (`OROS-F11`..`OROS-F19`) and Etapa 2 (`OROS-F21`..`OROS-F26`, `OROS-F28`..`OROS-F29`) implemented and validated locally/offline (`OROS-F27` modular speech pipeline implemented with real-microphone corpus validation pending); Spector (`F00`..`F20`) implemented offline with external validation pendencies.
 
 ## 2. Technology stack
 - Languages: Python 3.12 (`>=3.12,<3.14`), JavaScript/HTML/CSS (vanilla frontend).
@@ -69,8 +69,8 @@
 - Local services: `ollama.service` (CUDA inference), `oros-server.service` (Django UI/API), `oros-wake.service` (PipeWire wake daemon).
 
 ## 8. Current capabilities
-- Implemented: Existing Django/OpenJarvis orchestrator, STT/TTS/wake voice pipeline, Obsidian vault CRUD/graph, Arch Sentinel, Guardian approval table, Antigravity `agy` delegation, RAG/learned memory FTS5, Frontend Studio; full Etapa 1 foundation (`OROS-F11`..`OROS-F19`); Etapa 2 `OROS-F21` (`ModelProvider` evolution, `LlamaCppModelProvider`, `OpenAIModelProvider` stub + US$ 10 budget cap, local `llama.cpp` CUDA `sm_75` build), `OROS-F22` (10-dimension PT-BR benchmark across 4 candidates, offload/KV calibration, Whisper coexistence evaluation, catalog/resource-aware `DefaultModelRouter` + `SPECIALIST` profile), `OROS-F23` (`backend/contracts/tools.py` strict schemas, JSON Schema validation in providers, unified `ToolRegistry`/`CognitiveEngine` -> `ExecutionGateway` integration), `OROS-F24` (`backend/tools/web/` via `ExecutionGateway`, atomic SHA-256 `research_session/*.md` checkpoints + tamper detection/recovery, `VaultManager` index/staleness, and non-blocking `knowledge_research` background worker), `OROS-F25` (`backend/tools/terminal/`: `CommandExecutor` `shell=False`/allowlist/symlink-safe/bounded-output/killpg/cancellable + `TerminalSpecialist` + P0–P3 Gateway tools + `terminal_command` background handler), and `OROS-F26` (`backend/tools/antigravity/`: real `agy 1.5.17` capability probing, replaceable `ExternalAgentAdapter`/`AntigravityAdapter`, persistent `--conversation` sessions, `ExecutionGateway` tools + `antigravity_task` background worker).
-- Pending: Etapa 2 remaining backlog (`OROS-F27`..`OROS-F29`) and legacy Django/OpenJarvis path unification.
+- Implemented: Existing Django/OpenJarvis orchestrator, STT/TTS/wake voice pipeline, Obsidian vault CRUD/graph, Arch Sentinel, Guardian approval table, Antigravity `agy` delegation, RAG/learned memory FTS5, Frontend Studio; full Etapa 1 foundation (`OROS-F11`..`OROS-F19`); Etapa 2 `OROS-F21` (`ModelProvider` evolution, `LlamaCppModelProvider`, `OpenAIModelProvider` stub + US$ 10 budget cap, local `llama.cpp` CUDA `sm_75` build), `OROS-F22` (10-dimension PT-BR benchmark across 4 candidates, offload/KV calibration, Whisper coexistence evaluation, catalog/resource-aware `DefaultModelRouter` + `SPECIALIST` profile), `OROS-F23` (`backend/contracts/tools.py` strict schemas, JSON Schema validation in providers, unified `ToolRegistry`/`CognitiveEngine` -> `ExecutionGateway` integration), `OROS-F24` (`backend/tools/web/` via `ExecutionGateway`, atomic SHA-256 `research_session/*.md` checkpoints + tamper detection/recovery, `VaultManager` index/staleness, and non-blocking `knowledge_research` background worker), `OROS-F25` (`backend/tools/terminal/`: `CommandExecutor` `shell=False`/allowlist/symlink-safe/bounded-output/killpg/cancellable + `TerminalSpecialist` + P0–P3 Gateway tools + `terminal_command` background handler), `OROS-F26` (`backend/tools/antigravity/`: real `agy 1.5.17` capability probing, replaceable `ExternalAgentAdapter`/`AntigravityAdapter`, persistent `--conversation` sessions, `ExecutionGateway` tools + `antigravity_task` background worker), `OROS-F27` (modular `backend/speech/` with Silero/PCM VAD, YAML vocabulary, conservative post-correction, confidence gate, and synthetic Piper WER harness), `OROS-F28` (same-thread re-entrant priority `InferenceManager`, `ModelLifecycle` idle unload, deadlock-free LLM/Whisper coordination, separated `ack_latency_ms` vs `inference_ttft_ms`/`inference_total_ms` telemetry, and restart task recovery), and `OROS-F29` (offline Etapa 2 E2E validation `E2-01`..`E2-17` and §13.1/§17 closure); plus Spector (`F00`..`F20` offline).
+- Pending: `OROS-F27` real-microphone operator voice corpus benchmark (`E2-09`/`E2-10` real mic & §17 Decision #5 final confirmation), Spector external validations (`SPECTOR-VAL-01`, real WhatsApp Web bot pairing, live browser inspection), and legacy Django/OpenJarvis path unification.
 - Planned: Cloud enhancement, advanced semantic memory, broad MCP ecosystem (out of Etapa 1 core scope per §19).
 
 ## 9. Constraints and non-goals
@@ -81,6 +81,7 @@
 - [ADR-0001](.session-manager/decisions/0001-in-place-backend-evolution.md): In-place modular evolution inside `backend/` package.
 - [ADR-0002](.session-manager/decisions/0002-pydantic-v2-contracts-and-yaml-config.md): Strict Pydantic v2 schemas and layered YAML settings.
 - [ADR-0003](.session-manager/decisions/0003-local-model-selection-and-resource-aware-routing.md): Local model selection (`qwen2.5:3b` resident + `qwen3:4b-instruct` on-demand), Q8_0 KV calibration, and resource-aware routing.
+- [ADR-0004](.session-manager/decisions/0004-inference-concurrency-lifecycle-and-etapa2-closure.md): Re-entrant priority `InferenceManager`, `ModelLifecycle` idle unload, and separated latency telemetry.
 
 ## 11. Known issues and risks
 - `tests/test_api.py::test_vault_notes_endpoint` fails inside isolated filesystem sandboxes when `/home/borges/minha-mente` is unreachable (returns HTTP 400).

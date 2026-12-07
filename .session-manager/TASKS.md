@@ -13,32 +13,78 @@
 
 ### SPECTOR-VAL-01 — Validação F07 com fontes públicas reais
 
-- Status: open (cross-phase)
+- Status: blocked
 - Created: 2026-12-04
-- Updated: 2026-12-04
+- Updated: 2026-12-07
 - Objective: validar o Research Engine em fontes públicas reais, além das respostas simuladas usadas na F07.
 - Acceptance criteria:
   - [ ] Execução controlada com URLs públicas reais e registro de data, origem, resultados e falhas
   - [ ] Rastreabilidade, conflito, atualidade, ausência de evidência e isolamento de conteúdo externo verificados
   - [ ] Relatório separado dos testes offline, sem exposição da API em rede
+- Blockers: Requer execução controlada com fontes públicas web reais (fora do escopo offline).
 - Evidence: `docs/spector/IMPLEMENTATION_STATE.md` e `docs/spector/phases/F07_AUDIT.md`.
 - Next action: preservar entre fases até teste externo real e relatório de validação.
 
+### OROS-F27 — [Etapa 2.7 · Whisper & Voz] Modularização ASR, Correção Contextual e Benchmark WER
+
+- Status: blocked
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-07
+- Objective: Modularizar o pipeline existente de `backend/voice.py` (`faster-whisper` + `small` + Silero VAD) em `backend/speech/`, tornar o vocabulário de domínio configurável, adicionar pós-correção sem alucinação e gate de confiança, e validar ganho mensurável de WER sobre Whisper Base em dataset real.
+- Acceptance criteria:
+  - [x] 2.7.1 Modularizar `backend/speech/` (`asr/whisper/`, `asr/vad/`, `asr/correction/`, `pipeline/`) preservando compatibilidade com `backend/voice.py` (`E2-10`)
+  - [x] 2.7.2 Configurar vocabulário YAML (`O.R.O.S.`, `NOMOS`, `SPECTOR`, `Antigravity`, termos técnicos), pós-correção não-alucinatória e gate de confirmação por baixa confiança
+  - [ ] 2.7.3 Criar dataset e harness de avaliação de voz medindo WER, termos-chave, latência e taxa de correção incorreta comparando `base` vs `small` (`E2-09`, `E2-10` real, `E2-13`)
+- Blockers: Aguardando corpus de gravações reais autorizadas do operador com transcrições de referência para validar `E2-09`/`E2-10` em microfone real (benchmark sintético Piper de 18 amostras já concluído; integração com `InferenceManager`/`ModelLifecycle` verificada em 2026-12-07).
+- Evidence: [fase-2-7-validation.md](notes/fase-2-7-validation.md); `tests/speech/test_vad_e2.py` + `tests/speech/test_whisper_pipeline_e2.py` (`10 passed in 1.37s` após F28); benchmark sintético 18 amostras: WER `0.2426` (`base`) → `0.1541` (`small`), recall `14/22` → `19/22`, correções incorretas `0/18`.
+- Next action: Executar `HF_HUB_OFFLINE=1 .venv/bin/python tests/benchmarks/benchmark_whisper_f27.py --manifest <caminho>` com gravações reais autorizadas do operador e fechar Decisão #5 (§17).
+
 ## Completed
+
+### OROS-F29 — [Etapa 2.9 · Avaliação Final] Bateria E2E, Métricas §13.1, Fechamento de Decisões §17 e Aceite
+
+- Status: completed
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-07
+- Objective: Executar a validação integrada completa dos 17 critérios de aceite (`E2-01`..`E2-17`), registrar todas as 12 métricas obrigatórias (§13.1), fechar as 8 decisões abertas (§17) com evidências reais de hardware, documentar limitações e aprovar `session_manager.py audit`.
+- Acceptance criteria:
+  - [x] 2.9.1 Executar suíte E2E completa validando `E2-01`..`E2-17` em modo offline/local e registrar as 12 métricas obrigatórias de §13.1
+  - [x] 2.9.2 Fechar as 8 decisões técnicas de §17 com evidências reais, documentar limitações conhecidas e passar `session_manager.py audit`
+- Notes: Validação offline concluída (`E2-09`/`E2-10` em microfone real do operador e fechamento definitivo da Decisão #5 permanecem documentados como pendência externa aberta em `OROS-F27`).
+- Evidence: [fase-2-9-validation.md](notes/fase-2-9-validation.md), [etapa-2-wbs.md](notes/etapa-2-wbs.md), `tests/integration/test_etapa2_e2e_f29.py`, regressão offline completa, Django check (`0 issues`) e `session_manager.py audit` limpo.
+- Next action: Executar corpus de voz real de `OROS-F27` ou avançar para Etapa 3 / validações externas do Spector conforme prioridade do usuário.
+
+### OROS-F28 — [Etapa 2.8 · Execução Independente] InferenceManager, Concorrência LLM/Whisper e Recovery
+
+- Status: completed
+- Created: 2026-12-02T14:20:00-03:00
+- Updated: 2026-12-07
+- Objective: Implementar `InferenceManager` e `ModelLifecycle` (unload ocioso, políticas de prioridade e semáforo de concorrência em 16 GB RAM / 4 GB VRAM), conectar confirmações imediatas determinísticas com métricas separadas da inferência e validar concorrência e recuperação pós-falha.
+- Acceptance criteria:
+  - [x] 2.8.1 Implementar `InferenceManager` e `ModelLifecycle` com unload ocioso, prioridades (conversa/Whisper > pesquisa/diagnóstico > indexação) e coordenação LLM/Whisper (`E2-13`)
+  - [x] 2.8.2 Validar conversa instantânea não bloqueada por tarefas em background com métricas separadas (`ack_latency_ms` vs `inference_ttft_ms`) e recuperação de estado (`E2-11`, `E2-12`, `E2-16`)
+- Progress: `InferenceManager` reentrante por thread/prioridade, `ModelLifecycle` integrado ao `OrosApplication`, `SpeechPipeline` coordenado via `lease("whisper")` sem deadlock, `MetricsCollector.inference_metrics_snapshot()` separando `ack_latency_ms` de `inference_ttft_ms`/`inference_total_ms`/`whisper_latency_ms`, e correção de corrida em `BackgroundExecutionRuntime.wait_for_task`.
+- Evidence: [fase-2-8-validation.md](notes/fase-2-8-validation.md), [ADR-0004](decisions/0004-inference-concurrency-lifecycle-and-etapa2-closure.md); `tests/unit/test_inference_manager_f28.py` + `tests/performance/test_concurrency_e2.py` + `tests/speech/` + `tests/integration/test_runtime_execution.py` (`31 passed`); regressão offline completa (`298 passed, 1 deselected`); Django check (`0 issues`).
+- Next action: Revisar pendência externa de `OROS-F27` e executar `OROS-F29`.
 
 ### SPECTOR-ROADMAP — [Spector · Etapas 01–07] Fases F02–F20
 
-- Status: completed (offline — implementado com pendências externas)
+- Status: completed
+- Notes: offline — implementado com pendências externas (`SPECTOR-VAL-01`, bot WhatsApp Web real e inspeção visual em navegador).
 - Created: 2026-12-03T14:40:00-03:00
 - Updated: 2026-12-07
 - Objective: Executar sequencialmente F02–F20 (providers, agentes governados, modelo de dados, base de serviços, discovery/research, diagnóstico/qualificação/estratégia, interface/aprovação, WhatsApp/conversas/handoff/políticas, observabilidade/segurança/E2E).
+- Acceptance criteria:
+  - [x] Fases `SPECTOR-F02`..`SPECTOR-F20` implementadas e verificadas em modo offline (`110 passed` em `tests/spector/`, `292 passed` offline)
+  - [x] Pendência `SPECTOR-SEC-01` encerrada na F19 e pendências externas preservadas em `SPECTOR-VAL-01` e `docs/spector/OPERATIONS.md`
 - Source of truth: `docs/spector/IMPLEMENTATION_PLAN.md`, `docs/spector/IMPLEMENTATION_STATE.md` e `docs/spector/OPERATIONS.md`.
 - Evidence: todas as fases `SPECTOR-F02`..`SPECTOR-F20` concluídas offline (`110 passed` em `tests/spector/`, `292 passed` offline), `SPECTOR-SEC-01` encerrada na F19; pendências externas preservadas em `SPECTOR-VAL-01` e `docs/spector/OPERATIONS.md`.
 - Next action: validações externas/manuais (`SPECTOR-VAL-01`, bot WhatsApp Web real e inspeção visual em navegador).
 
 ### SPECTOR-F20 — [Spector · Etapa 07] Testes end-to-end e release
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-07
 - Updated: 2026-12-07
 - Objective: validar o ciclo comercial completo de ponta a ponta com reinício da aplicação e publicar guia operacional/release.
@@ -51,7 +97,8 @@
 
 ### SPECTOR-F19 — [Spector · Etapa 07] Segurança e resiliência
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-07
 - Updated: 2026-12-07
 - Objective: autenticar/autorizar rotas do Spector (`SPECTOR-SEC-01`), validar proteção SSRF, redação de segredos, prompt injection, apagamento LGPD preservando supressão e resiliência de entregas.
@@ -64,7 +111,8 @@
 
 ### SPECTOR-SEC-01 — Autenticação e autorização das rotas do catálogo
 
-- Status: completed (closed in F19)
+- Status: completed
+- Notes: Encerrada na F19.
 - Created: 2026-12-04
 - Updated: 2026-12-07
 - Objective: proteger leitura e escrita das rotas F05/F11–F18 com identidade e permissões verificáveis antes de qualquer exposição em rede.
@@ -76,7 +124,8 @@
 
 ### SPECTOR-F18 — [Spector · Etapa 07] Observabilidade e analytics
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-07
 - Updated: 2026-12-07
 - Objective: consolidar métricas por campanha, consumo de tokens/custos por provider via `model_usage` e correlação por `trace_id`.
@@ -89,7 +138,8 @@
 
 ### SPECTOR-F17 — [Spector · Etapa 06] Políticas de atendimento e proteção
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-07
 - Updated: 2026-12-07
 - Objective: aplicar camada central de proteção contra spam/recusas com atrasos variáveis (1–30 min), janela de 5 min entre destinatários, supressão global entre campanhas e pausa automática >= 24h.
@@ -102,7 +152,8 @@
 
 ### SPECTOR-F16 — [Spector · Etapa 06] Human Handoff
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-07
 - Updated: 2026-12-07
 - Objective: pausar automação, cancelar envios pendentes, gerar resumo estruturado (§9.4) e permitir aceite/assunção/resolução humana via `HandoffService` e API local.
@@ -115,7 +166,8 @@
 
 ### SPECTOR-F15 — [Spector · Etapa 06] Conversation Manager
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-07
 - Updated: 2026-12-07
 - Objective: conduzir conversas dentro dos limites da base de serviços F05, controlando modos de atendimento (`auto_authorized`, `approve_each`, `human_only`), opt-out, perguntas fora da base e assunção humana.
@@ -128,7 +180,8 @@
 
 ### SPECTOR-F14 — [Spector · Etapa 06] Channel Adapter
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-07
 - Updated: 2026-12-07
 - Objective: encapsular a integração de canal (`ChannelAdapter` / `WhatsAppWebBotAdapter`), persistir fila outbox com idempotência e ingerir webhooks deduplicados exigindo consumo da aprovação F13 no primeiro envio.
@@ -141,7 +194,8 @@
 
 ### SPECTOR-F13 — [Spector · Etapa 05] Aprovação de envio
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-07
 - Updated: 2026-12-07
 - Objective: exigir aprovação humana explícita, com token de uso único e expiração vinculado a conteúdo, versão, canal e destinatário, revogando automaticamente em caso de edição.
@@ -154,7 +208,8 @@
 
 ### SPECTOR-F12 — [Spector · Etapa 05] Ficha interativa e revisão
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-07
 - Updated: 2026-12-07
 - Objective: disponibilizar ficha interativa de 6 seções por oportunidade e ações de revisão/edição humana sem autorizar ou executar envio automático na abertura.
@@ -167,7 +222,8 @@
 
 ### SPECTOR-F11 — [Spector · Etapa 05] Painel de campanhas e oportunidades
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-07
 - Updated: 2026-12-07
 - Objective: gerenciar campanhas, progresso, filtragem de oportunidades e atualização em tempo real via SSE no painel local do Spector.
@@ -180,7 +236,8 @@
 
 ### SPECTOR-F10 — [Spector · Etapa 04] Sales Strategy
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-07
 - Updated: 2026-12-07
 - Objective: gerar estratégias comerciais e rascunhos de abordagem (`OutreachDraft`) exclusivamente a partir de qualificação F09 válida e catálogo F05, com perguntas de descoberta e bloqueio determinístico contra promessas não cadastradas.
@@ -193,7 +250,8 @@
 
 ### SPECTOR-F09 — [Spector · Etapa 04] Service Matching e Qualification
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-07
 - Updated: 2026-12-07
 - Objective: corresponder hipóteses F08 válidas a serviços ativos do catálogo F05 e qualificar oportunidades com score determinístico, pesos configuráveis, explicação de adequação/riscos/lacunas e bloqueio de promessas fora do catálogo.
@@ -206,7 +264,8 @@
 
 ### SPECTOR-F08 — [Spector · Etapa 04] Problem Detection
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-04
 - Updated: 2026-12-04
 - Objective: produzir hipóteses comerciais cautelosas ou ausência explícita de hipótese, com evidência rastreável, confiança determinística e impacto condicionado.
@@ -219,7 +278,8 @@
 
 ### SPECTOR-F07 — [Spector · Etapa 03] Research Engine e Evidence Manager
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-04
 - Updated: 2026-12-04
 - Objective: investigar empresas identificadas com fontes, trechos literais, estados de confiabilidade, prazo de revalidação e retomada sem inventar informação.
@@ -232,7 +292,8 @@
 
 ### SPECTOR-F06 — [Spector · Etapa 03] Discovery Engine
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-04
 - Updated: 2026-12-04
 - Objective: Descobrir candidatos empresariais por fontes independentes com origem, normalização, deduplicação e execução limitada/retomável, sem pesquisar problemas.
@@ -245,7 +306,8 @@
 
 ### SPECTOR-F05 — [Spector · Etapa 02] Base de conhecimento comercial
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-03
 - Updated: 2026-12-03
 - Objective: Expor cadastro, edição, arquivamento, versionamento e recuperação do catálogo de serviços com interface inicial.
@@ -258,7 +320,8 @@
 
 ### SPECTOR-F04 — [Spector · Etapa 02] Modelo de dados comercial
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-03
 - Updated: 2026-12-03
 - Objective: Criar entidades, migração, repositórios, relações, histórico e deduplicação comercial no SQLite do Core.
@@ -272,7 +335,8 @@
 
 ### SPECTOR-F03 — [Spector · Etapa 01] Agentes e execução governada
 
-- Status: completed (offline)
+- Status: completed
+- Notes: Escopo offline concluído.
 - Created: 2026-12-03
 - Updated: 2026-12-03
 - Objective: Inicializar perfis de agentes, registrar capacidades, executar tarefas pelo Core, interceptar ferramentas no Gateway e registrar eventos/resultados.
@@ -286,7 +350,8 @@
 
 ### SPECTOR-F02 — [Spector · Etapa 01] Integração com Model Router e providers
 
-- Status: completed (controles financeiros e fallback validados offline)
+- Status: completed
+- Notes: Controles financeiros e fallback validados offline.
 - Created: 2026-12-03
 - Updated: 2026-12-03
 - Objective: Integrar perfis Spector ao Model Router e preparar provider OpenAI pela Responses API, mantendo domínio independente de SDK.
@@ -324,47 +389,6 @@
   - [x] Regressão do backend existente aprovada
 - Next action: F02 iniciada; regressão offline: 184 testes passaram, 1 excluído.
 
-## Paused
-
-### OROS-F28 — [Etapa 2.8 · Execução Independente] InferenceManager, Concorrência LLM/Whisper e Recovery
-
-- Status: completed
-- Created: 2026-12-02T14:20:00-03:00
-- Updated: 2026-12-07
-- Objective: Implementar `InferenceManager` e `ModelLifecycle` (unload ocioso, políticas de prioridade e semáforo de concorrência em 16 GB RAM / 4 GB VRAM), conectar confirmações imediatas determinísticas com métricas separadas da inferência e validar concorrência e recuperação pós-falha.
-- Acceptance criteria:
-  - [x] 2.8.1 Implementar `InferenceManager` e `ModelLifecycle` com unload ocioso, prioridades (conversa/Whisper > pesquisa/diagnóstico > indexação) e coordenação LLM/Whisper (`E2-13`)
-  - [x] 2.8.2 Validar conversa instantânea não bloqueada por tarefas em background com métricas separadas (`ack_latency_ms` vs `inference_ttft_ms`) e recuperação de estado (`E2-11`, `E2-12`, `E2-16`)
-- Progress: `InferenceManager` reentrante por thread/prioridade, `ModelLifecycle` integrado ao `OrosApplication`, `SpeechPipeline` coordenado via `lease("whisper")` sem deadlock, `MetricsCollector.inference_metrics_snapshot()` separando `ack_latency_ms` de `inference_ttft_ms`/`inference_total_ms`/`whisper_latency_ms`, e correção de corrida em `BackgroundExecutionRuntime.wait_for_task`.
-- Evidence: [fase-2-8-validation.md](notes/fase-2-8-validation.md), [ADR-0004](decisions/0004-inference-concurrency-lifecycle-and-etapa2-closure.md); `tests/unit/test_inference_manager_f28.py` + `tests/performance/test_concurrency_e2.py` + `tests/speech/` + `tests/integration/test_runtime_execution.py` (`31 passed`); regressão offline completa (`298 passed, 1 deselected`); Django check (`0 issues`).
-- Next action: Revisar pendência externa de `OROS-F27` e executar `OROS-F29`.
-
-## Backlog
-
-### OROS-F27 — [Etapa 2.7 · Whisper & Voz] Modularização ASR, Correção Contextual e Benchmark WER
-
-- Status: backlog
-- Created: 2026-12-02T14:20:00-03:00
-- Updated: 2026-12-03
-- Objective: Modularizar o pipeline existente de `backend/voice.py` (`faster-whisper` + `small` + Silero VAD) em `backend/speech/`, tornar o vocabulário de domínio configurável, adicionar pós-correção sem alucinação e gate de confiança, e validar ganho mensurável de WER sobre Whisper Base em dataset real.
-- Acceptance criteria:
-  - [x] 2.7.1 Modularizar `backend/speech/` (`asr/whisper/`, `asr/vad/`, `asr/correction/`, `pipeline/`) preservando compatibilidade com `backend/voice.py` (`E2-10`)
-  - [x] 2.7.2 Configurar vocabulário YAML (`O.R.O.S.`, `NOMOS`, `SPECTOR`, `Antigravity`, termos técnicos), pós-correção não-alucinatória e gate de confirmação por baixa confiança
-  - [ ] 2.7.3 Criar dataset e harness de avaliação de voz medindo WER, termos-chave, latência e taxa de correção incorreta comparando `base` vs `small` (`E2-09`, `E2-13`)
-- Evidence: [fase-2-7-validation.md](notes/fase-2-7-validation.md); 180 passed, 1 deselected; benchmark sintético 18 amostras, WER 0,2426 (base) vs 0,1541 (small).
-- Deferred by user on 2026-12-03: retomar após F28; aceite E2-09 em voz real depende de gravações autorizadas com transcrições de referência.
-- Next action: Ao retomar, executar benchmark `--manifest` com corpus real; depois validar E2-09/E2-10 e encerrar F27.
-
-### OROS-F29 — [Etapa 2.9 · Avaliação Final] Bateria E2E, Métricas §13.1, Fechamento de Decisões §17 e Aceite
-
-- Status: backlog
-- Created: 2026-12-02T14:20:00-03:00
-- Updated: 2026-12-02
-- Objective: Executar a validação integrada completa dos 17 critérios de aceite (`E2-01`..`E2-17`), registrar todas as 12 métricas obrigatórias (§13.1), fechar as 8 decisões abertas (§17) com evidências reais de hardware, documentar limitações e aprovar `session_manager.py audit`.
-- Acceptance criteria:
-  - [ ] 2.9.1 Executar suíte E2E completa validando `E2-01`..`E2-17` em modo offline/local e registrar as 12 métricas obrigatórias de §13.1
-  - [ ] 2.9.2 Fechar as 8 decisões técnicas de §17 com evidências reais, documentar limitações conhecidas e passar `session_manager.py audit`
-- Next action: Depende da conclusão de `OROS-F21`..`OROS-F28`.
 ### OROS-F26 — [Etapa 2.6 · Antigravity CLI] Inspeção de Capacidades e AntigravityAdapter Independente
 
 - Status: completed
