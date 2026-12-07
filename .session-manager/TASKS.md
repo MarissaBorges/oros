@@ -4,7 +4,7 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F16 é a próxima. `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
+Nenhuma fase Spector em execução; F17 é a próxima (conclusão da Etapa 06). `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
 
 ### SPECTOR-VAL-01 — Validação F07 com fontes públicas reais
 
@@ -33,6 +33,19 @@ Nenhuma fase Spector em execução; F16 é a próxima. `SPECTOR-SEC-01` e `SPECT
 - Next action: manter visível em cada atualização de fase; não marcar concluída por avanço de F07–F20.
 
 ## Completed
+
+### SPECTOR-F16 — [Spector · Etapa 06] Human Handoff
+
+- Status: completed (offline)
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: pausar automação, cancelar envios pendentes, gerar resumo estruturado (§9.4) e permitir aceite/assunção/resolução humana via `HandoffService` e API local.
+- Acceptance criteria:
+  - [x] Pausa automática, cancelamento de fila outbox e `Handoff` com prioridade por motivo (`urgent`/`high`/`normal`)
+  - [x] Notificação única via `CampaignManager`/`EventBus` e resumo §9.4 com sugestão de resposta
+  - [x] Rotas `/handoffs`, `/accept` e `/resolve` sob loopback + CSRF; testes F16, regressão offline e Django check
+- Evidence: `docs/spector/phases/F16_AUDIT.md`; 3 testes F16, 78 F04–F16, 280 regressão offline e Django check (0 issues).
+- Next action: F17 Políticas de atendimento; preservar `SPECTOR-SEC-01` e `SPECTOR-VAL-01`.
 
 ### SPECTOR-F15 — [Spector · Etapa 06] Conversation Manager
 

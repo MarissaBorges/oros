@@ -31,6 +31,7 @@ Fonte: `spector.md` §5 e §13 F04. Banco: o mesmo SQLite WAL do Core, migraçã
 - F13 acrescenta aprovações de envio de uso único (`spector_send_approval`) e auditoria imutável (`spector_send_approval_audit`) na migração 13, vinculadas ao hash de conteúdo/versão/canal/destinatário e ao `ApprovalManager` do Core.
 - F14 acrescenta fila de envio persistente (`spector_outbox_message`) e deduplicação de webhooks (`spector_webhook_event`) na migração 14, garantindo idempotência de envio e recepção.
 - F15 acrescenta controle persistente do modo de atendimento por conversa (`spector_conversation_control`) na migração 15 (`auto_authorized`, `approve_each`, `human_only`, pausa e contagem de respostas).
+- F16 reutiliza `spector_handoff` (migração 6) e atualiza `spector_conversation_control`/`spector_opportunity_state` ao transferir e resolver atendimentos humanos, sem nova migração.
 
 ## Limites desta fase
 

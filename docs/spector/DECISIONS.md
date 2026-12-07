@@ -33,3 +33,5 @@
 18. Canais F14 isolam o serviço de bot do WhatsApp Web atrás de `ChannelAdapter`/`WhatsAppWebBotAdapter`, mantendo segredos somente em variáveis de ambiente e exigindo consumo prévio da aprovação F13 e `idempotency_key` único na tabela `spector_outbox_message` antes de disparar o primeiro contato. Estado: implementado e testado offline em F14.
 
 19. Conversas F15 iniciam por padrão em `approve_each`, validam toda resposta automática via `validate_message_grounding` contra o serviço F05 e suspendem automação imediatamente em recusa, interesse comercial, negociação ou dúvida fora da base. Estado: implementado e testado offline em F15.
+
+20. Human Handoff F16 reutiliza `spector_handoff` sem migração extra, pausa automação/cancela fila outbox antes de emitir evento único `spector.human_handoff_required` e bloqueia automação durante `human_only` até resolução explícita por ator humano. Estado: implementado e testado offline em F16.

@@ -12,6 +12,9 @@ from .views import (
     campaign_resume,
     campaigns_collection,
     channel_webhook,
+    handoff_accept,
+    handoff_resolve,
+    handoffs_collection,
     opportunity_approve_review,
     opportunity_approve_send,
     opportunity_discard,
@@ -59,5 +62,8 @@ urlpatterns = [
     path("approvals/<str:approval_id>", approval_detail, name="spector-approval-detail"),
     path("approvals/<str:approval_id>/revoke", approval_revoke, name="spector-approval-revoke"),
     path("channels/<str:channel>/webhook", channel_webhook, name="spector-channel-webhook"),
+    path("handoffs", handoffs_collection, name="spector-handoffs"),
+    path("handoffs/<str:handoff_id>/accept", handoff_accept, name="spector-handoff-accept"),
+    path("handoffs/<str:handoff_id>/resolve", handoff_resolve, name="spector-handoff-resolve"),
     path("campaigns/<str:campaign_id>/events", campaign_events_stream, name="spector-campaign-events"),
 ]

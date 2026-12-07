@@ -16,7 +16,9 @@ from backend.config.config_manager import ConfigManager
 from .approvals import ApprovalError, ApprovalNotFound, OutreachApprovalService
 from .campaigns import CampaignManager, CampaignNotFound
 from .channels import ChannelDeliveryError, OutreachDispatcher, WhatsAppWebBotAdapter
+from .conversations import ConversationManager
 from .dossier import OpportunityDossierService, OpportunityNotFound
+from .handoff import HandoffNotFound, HandoffService
 from .problem_detection import ProblemDetectionEngine
 from .qualification import QualificationEngine
 from .services import ServiceCatalog, ServiceConflict, ServiceNotFound
@@ -59,6 +61,19 @@ def _channels() -> OutreachDispatcher:
     if app.spector_channels is not None:
         return app.spector_channels
     return OutreachDispatcher(app.spector_repository, _approvals(), campaigns=_campaigns())
+
+
+def _handoffs() -> HandoffService:
+    app = get_application()
+    if app.spector_handoff is not None:
+        return app.spector_handoff
+    channels = _channels()
+    conversations = app.spector_conversations or ConversationManager(
+        app.spector_repository, channels, campaigns=_campaigns()
+    )
+    return HandoffService(
+        app.spector_repository, conversations, channels, campaigns=_campaigns()
+    )
 
 
 def _dossier() -> OpportunityDossierService:
@@ -112,7 +127,7 @@ def _body(request) -> dict:
 
 
 def _error(exc: Exception) -> JsonResponse:
-    if isinstance(exc, (ServiceNotFound, CampaignNotFound, OpportunityNotFound, ApprovalNotFound)):
+    if isinstance(exc, (ServiceNotFound, CampaignNotFound, OpportunityNotFound, ApprovalNotFound, HandoffNotFound)):
         status_code = 404
     elif isinstance(exc, (ServiceConflict, sqlite3.IntegrityError)) or (
         isinstance(exc, ApprovalError)
@@ -534,4 +549,56 @@ def channel_webhook(request, channel: str):
         result = dispatcher.receive_inbound(channel, payload)
         return JsonResponse(result)
     except (ValueError, ValidationError, ChannelDeliveryError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@require_GET
+def handoffs_collection(request):
+    if error := _availability_error(request):
+        return error
+    try:
+        items = _handoffs().list_handoffs(
+            status=request.GET.get("status") or None,
+            campaign_id=request.GET.get("campaign_id") or None,
+            limit=int(request.GET.get("limit", "100")),
+        )
+        return JsonResponse({"handoffs": items})
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@csrf_protect
+def handoff_accept(request, handoff_id: str):
+    if error := _availability_error(request):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        payload = _body(request)
+        assigned_to = payload.get("assigned_to")
+        if not isinstance(assigned_to, str) or not assigned_to.strip():
+            raise ValueError("assigned_to string required")
+        return JsonResponse(_handoffs().accept_handoff(handoff_id, assigned_to=assigned_to))
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@csrf_protect
+def handoff_resolve(request, handoff_id: str):
+    if error := _availability_error(request):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        payload = _body(request)
+        resolved_by = payload.get("resolved_by")
+        if not isinstance(resolved_by, str) or not resolved_by.strip():
+            raise ValueError("resolved_by string required")
+        resume_mode = payload.get("resume_mode")
+        if resume_mode is not None and not isinstance(resume_mode, str):
+            raise ValueError("resume_mode must be a string")
+        return JsonResponse(
+            _handoffs().resolve_handoff(handoff_id, resolved_by=resolved_by, resume_mode=resume_mode)
+        )
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
         return _error(exc)
