@@ -26,6 +26,7 @@ Fonte: `spector.md` §5 e §13 F04. Banco: o mesmo SQLite WAL do Core, migraçã
 - F08 acrescenta avaliações imutáveis e vínculo à `ProblemHypothesis` na migração 9. A avaliação pode registrar `no_supported_hypothesis` ou `insufficient_evidence` sem criar hipótese. Hipóteses sempre permanecem hipóteses, com suporte, confiança determinística, lacunas e impacto qualitativo apenas quando sustentado.
 - F09 acrescenta avaliações imutáveis de qualificação (`spector_qualification_assessment`) e correspondências versionadas de serviço (`spector_service_match`) na migração 10, ligadas a `spector_lead_qualification` e `spector_problem_assessment` com histórico e triggers contra alteração/exclusão.
 - F10 acrescenta estratégias comerciais imutáveis (`spector_sales_strategy`) na migração 11, ligadas a `spector_qualification_assessment`, `spector_problem_hypothesis`, `spector_service` (com versão) e `spector_outreach_draft`.
+- F11 acrescenta estado explícito de oportunidade (`spector_opportunity_state`, 13 estados da §8.3) e log imutável de eventos (`spector_opportunity_event`) na migração 12.
 
 ## Limites desta fase
 

@@ -16,7 +16,7 @@ from backend.spector.repository import SpectorRepository
 @pytest.fixture
 def repo(tmp_path):
     db = SQLiteDatabase(tmp_path / "oros.sqlite3")
-    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     return SpectorRepository(db)
 
 
@@ -152,6 +152,6 @@ def test_bootstrap_shares_core_database(tmp_path):
     app.start()
     try:
         assert app.spector_repository.db.db_path == app.db.db_path
-        assert app.migration_runner.applied_versions()[-1] == 11
+        assert app.migration_runner.applied_versions()[-1] == 12
     finally:
         app.stop()

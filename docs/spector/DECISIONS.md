@@ -23,3 +23,5 @@
 13. Service Matching e Qualification F09 usa regras determinísticas sobre hipóteses F08 válidas e serviços `active` F05, com pesos configuráveis (padrão 40/40/20), explicação de pontos positivos/riscos/lacunas e `no_suitable_service` ou `needs_more_research` explícitos. Mudanças no catálogo F05 ou expiração/conflito F07 invalidam o snapshot em `agent_context`. Estado: implementado e testado offline em F09; `SPECTOR-SEC-01` e `SPECTOR-VAL-01` continuam pendentes.
 
 14. Sales Strategy F10 exige qualificação F09 `current_snapshot` com serviço ativo compatível e valida toda mensagem (`validate_message_grounding`) contra promessas não cadastradas, afirmação de hipótese como fato ou prompt injection, mantendo todo `OutreachDraft` em `draft` até F13. Estado: implementado e testado offline em F10 (encerra Etapa 04).
+
+15. Painel F11 centraliza transições de campanha, filtros de oportunidade e eventos persistidos em `spector_opportunity_event` para consumo via SSE (`text/event-stream`) com integração ao `EventBus`, sob loopback + CSRF locais enquanto `SPECTOR-SEC-01` permanece aberta. Estado: implementado e testado offline em F11.

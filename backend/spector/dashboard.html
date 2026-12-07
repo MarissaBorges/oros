@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spector · Campanhas e Oportunidades</title>
+  <style>
+    :root { color-scheme: dark; font: 15px/1.5 Inter, system-ui, sans-serif; background: oklch(17% .012 255); color: oklch(91% .006 255); --line: oklch(35% .015 255); --muted: oklch(68% .015 255); --accent: oklch(74% .12 175); --warn: oklch(78% .13 80); --danger: oklch(77% .11 25); }
+    * { box-sizing: border-box; } body { margin: 0; } button, input, textarea, select { font: inherit; } button { cursor: pointer; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 1.5rem; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+    nav { display: flex; gap: 1rem; align-items: center; }
+    h1 { font-size: 1.25rem; margin: 0; } h2 { font-size: 1.08rem; margin: 0 0 .8rem; } h3 { font-size: .95rem; margin: 1.1rem 0 .5rem; }
+    .eyebrow { color: var(--accent); text-transform: uppercase; letter-spacing: .14em; font-size: .72rem; font-weight: 700; margin: 0 0 .2rem; }
+    .layout { display: grid; grid-template-columns: minmax(270px, 340px) minmax(0, 1fr); min-height: calc(100vh - 77px); }
+    aside { padding: 1.25rem; border-right: 1px solid var(--line); background: oklch(20% .012 255); }
+    main { padding: clamp(1.25rem, 3vw, 2rem); max-width: 1180px; width: 100%; margin: 0 auto; }
+    input, textarea, select { width: 100%; min-height: 2.4rem; border: 1px solid var(--line); border-radius: .45rem; background: oklch(22% .012 255); color: inherit; padding: .48rem .7rem; outline: none; }
+    input:focus, textarea:focus, select:focus, button:focus-visible { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; }
+    label { display: block; font-size: .82rem; font-weight: 600; margin: 0 0 .8rem; } label span { display: block; margin-bottom: .3rem; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+    .toolbar { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin: .6rem 0; }
+    button { border: 1px solid var(--line); background: oklch(26% .012 255); color: inherit; border-radius: .45rem; padding: .48rem .85rem; }
+    button:hover { background: oklch(32% .018 255); } button:disabled { opacity: .5; cursor: not-allowed; }
+    .primary { background: var(--accent); border-color: var(--accent); color: oklch(17% .02 175); font-weight: 700; }
+    .danger { color: var(--danger); } .muted { color: var(--muted); }
+    .card { border: 1px solid var(--line); border-radius: .6rem; padding: 1rem; background: oklch(20% .012 255); margin-bottom: 1rem; }
+    .badge { display: inline-block; padding: .15rem .5rem; border-radius: .35rem; font-size: .75rem; font-weight: 600; border: 1px solid var(--line); background: oklch(24% .012 255); }
+    .badge.ok { border-color: var(--accent); color: var(--accent); }
+    .badge.warn { border-color: var(--warn); color: var(--warn); }
+    .badge.danger { border-color: var(--danger); color: var(--danger); }
+    #campaign-list, #opportunity-list { list-style: none; padding: 0; margin: .8rem 0; }
+    #campaign-list li, #opportunity-list li { margin-bottom: .5rem; }
+    #campaign-list button { display: block; width: 100%; text-align: left; padding: .75rem; }
+    #campaign-list button[aria-current="true"] { border-color: var(--accent); }
+    .opp-row { border: 1px solid var(--line); border-radius: .5rem; padding: .85rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    #feedback { min-height: 1.5rem; margin: .5rem 0; color: var(--accent); } #feedback.error { color: var(--danger); }
+    @media (max-width: 820px) { .layout { grid-template-columns: 1fr; } aside { border-right: 0; border-bottom: 1px solid var(--line); } .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div><p class="eyebrow">OROS / Spector</p><h1>Campanhas e Oportunidades</h1></div>
+    <nav>
+      <span id="stream-status" class="badge">Tempo real: aguardando</span>
+      <a href="/api/spector/catalog" style="color:var(--muted)">Base de serviços</a>
+      <a href="/" style="color:var(--muted)">Voltar ao OROS</a>
+    </nav>
+  </header>
+  <div class="layout">
+    <aside aria-label="Campanhas">
+      <h2>Campanhas</h2>
+      <div class="toolbar">
+        <input id="camp-search" type="search" placeholder="Buscar campanha">
+        <select id="camp-status-filter" aria-label="Status da campanha">
+          <option value="">Todos os status</option>
+          <option value="draft">Rascunho</option>
+          <option value="active">Ativa</option>
+          <option value="paused">Pausada</option>
+          <option value="completed">Concluída</option>
+          <option value="cancelled">Cancelada</option>
+        </select>
+      </div>
+      <ul id="campaign-list"></ul>
+      <details>
+        <summary>Nova campanha</summary>
+        <form id="campaign-form" style="margin-top:.8rem">
+          <label><span>Nome *</span><input name="name" required></label>
+          <label><span>Segmento-alvo</span><input name="target_market"></label>
+          <label><span>Região-alvo</span><input name="target_region"></label>
+          <label><span>Objetivo</span><textarea name="objective"></textarea></label>
+          <button type="submit" class="primary">Criar campanha</button>
+        </form>
+      </details>
+    </aside>
+    <main>
+      <div id="feedback" role="status" aria-live="polite"></div>
+      <section id="campaign-header" class="card" hidden>
+        <div class="toolbar" style="justify-content:space-between">
+          <div>
+            <h2 id="camp-title"></h2>
+            <p id="camp-meta" class="muted"></p>
+          </div>
+          <div class="toolbar">
+            <button id="btn-activate" type="button">Ativar</button>
+            <button id="btn-pause" type="button">Pausar</button>
+            <button id="btn-resume" type="button">Retomar</button>
+            <button id="btn-cancel" type="button" class="danger">Cancelar</button>
+          </div>
+        </div>
+        <div id="camp-progress" class="toolbar"></div>
+      </section>
+      <section id="opportunities-panel" hidden>
+        <div class="toolbar">
+          <input id="opp-search" type="search" placeholder="Filtrar empresa..." style="max-width:240px">
+          <select id="opp-state" aria-label="Estado da oportunidade" style="max-width:210px">
+            <option value="">Todos os estados</option>
+            <option value="researching">Pesquisando</option>
+            <option value="research_completed">Pesquisa concluída</option>
+            <option value="awaiting_review">Aguardando revisão</option>
+            <option value="awaiting_approval">Aguardando aprovação</option>
+            <option value="approved">Aprovada</option>
+            <option value="message_sent">Mensagem enviada</option>
+            <option value="awaiting_reply">Aguardando resposta</option>
+            <option value="in_conversation">Em conversa</option>
+            <option value="requires_human">Requer intervenção humana</option>
+            <option value="human_handling">Em atendimento humano</option>
+            <option value="converted">Convertida</option>
+            <option value="discarded">Descartada</option>
+            <option value="closed">Encerrada</option>
+          </select>
+          <select id="opp-priority" aria-label="Prioridade" style="max-width:190px">
+            <option value="">Todas as prioridades</option>
+            <option value="high">Prioridade alta</option>
+            <option value="medium">Prioridade média</option>
+            <option value="low">Prioridade baixa</option>
+            <option value="needs_more_research">Mais pesquisa</option>
+            <option value="unqualified">Não qualificado</option>
+          </select>
+          <input id="opp-min-score" type="number" min="0" max="100" placeholder="Score mín." style="max-width:130px">
+        </div>
+        <ul id="opportunity-list"></ul>
+      </section>
+      <section id="dossier-panel" class="card" hidden></section>
+    </main>
+  </div>
+  <script>
+    (() => {
+      let currentCampaignId = null;
+      let eventSource = null;
+      const STATE_LABELS = {
+        researching: "Pesquisando",
+        research_completed: "Pesquisa concluída",
+        awaiting_review: "Aguardando revisão",
+        awaiting_approval: "Aguardando aprovação",
+        approved: "Aprovada",
+        message_sent: "Mensagem enviada",
+        awaiting_reply: "Aguardando resposta",
+        in_conversation: "Em conversa",
+        requires_human: "Requer intervenção humana",
+        human_handling: "Em atendimento humano",
+        converted: "Convertida",
+        discarded: "Descartada",
+        closed: "Encerrada",
+      };
+      const el = (id) => document.getElementById(id);
+      const csrf = () => (document.cookie.match(/(?:^|; )csrftoken=([^;]+)/) || [])[1] || "";
+      const notify = (msg, isErr = false) => {
+        const node = el("feedback");
+        node.textContent = msg;
+        node.className = isErr ? "error" : "";
+      };
+      async function api(url, opts = {}) {
+        const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+        if (opts.method && opts.method !== "GET") headers["X-CSRFToken"] = csrf();
+        const res = await fetch(url, { ...opts, headers });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Erro HTTP ${res.status}`);
+        return data;
+      }
+      function connectStream(campaignId) {
+        if (eventSource) { eventSource.close(); eventSource = null; }
+        if (!campaignId) return;
+        const badge = el("stream-status");
+        badge.textContent = "Tempo real: conectado";
+        eventSource = new EventSource(`/api/spector/campaigns/${encodeURIComponent(campaignId)}/events`);
+        eventSource.addEventListener("spector", () => {
+          if (currentCampaignId === campaignId) {
+            selectCampaign(campaignId, false);
+          }
+        });
+        eventSource.onerror = () => { badge.textContent = "Tempo real: reconectando"; };
+      }
+      async function loadCampaigns() {
+        const q = encodeURIComponent(el("camp-search").value.trim());
+        const st = encodeURIComponent(el("camp-status-filter").value);
+        const data = await api(`/api/spector/campaigns?q=${q}&status=${st}`);
+        const list = el("campaign-list");
+        list.textContent = "";
+        for (const camp of data.campaigns) {
+          const li = document.createElement("li");
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.setAttribute("aria-current", camp.id === currentCampaignId ? "true" : "false");
+          const title = document.createElement("strong");
+          title.textContent = camp.name;
+          const small = document.createElement("small");
+          small.className = "muted";
+          small.textContent = ` [${camp.status}] · ${camp.progress.total_companies} empresas · ${camp.progress.qualified_count} qualificadas`;
+          btn.appendChild(title);
+          btn.appendChild(small);
+          btn.addEventListener("click", () => selectCampaign(camp.id, true));
+          li.appendChild(btn);
+          list.appendChild(li);
+        }
+      }
+      async function selectCampaign(campaignId, reconnect = true) {
+        currentCampaignId = campaignId;
+        const camp = await api(`/api/spector/campaigns/${encodeURIComponent(campaignId)}`);
+        el("campaign-header").hidden = false;
+        el("opportunities-panel").hidden = false;
+        el("camp-title").textContent = `${camp.name} (${camp.status})`;
+        el("camp-meta").textContent = [camp.target_market, camp.target_region, camp.objective].filter(Boolean).join(" · ") || "Sem critérios adicionais";
+        const prog = el("camp-progress");
+        prog.textContent = "";
+        const metrics = [
+          `Empresas: ${camp.progress.total_companies}`,
+          `Qualificadas: ${camp.progress.qualified_count}`,
+          `Rascunhos: ${camp.progress.drafts_count}`,
+          `Pausadas: ${camp.progress.paused_count}`,
+        ];
+        for (const text of metrics) {
+          const span = document.createElement("span");
+          span.className = "badge";
+          span.textContent = text;
+          prog.appendChild(span);
+        }
+        await loadOpportunities();
+        await loadCampaigns();
+        if (reconnect) connectStream(campaignId);
+      }
+      async function loadOpportunities() {
+        if (!currentCampaignId) return;
+        const params = new URLSearchParams();
+        if (el("opp-search").value.trim()) params.set("q", el("opp-search").value.trim());
+        if (el("opp-state").value) params.set("state", el("opp-state").value);
+        if (el("opp-priority").value) params.set("priority", el("opp-priority").value);
+        if (el("opp-min-score").value) params.set("min_score", el("opp-min-score").value);
+        const data = await api(`/api/spector/campaigns/${encodeURIComponent(currentCampaignId)}/opportunities?${params}`);
+        const list = el("opportunity-list");
+        list.textContent = "";
+        for (const opp of data.opportunities) {
+          const li = document.createElement("li");
+          li.className = "opp-row";
+          const info = document.createElement("div");
+          const name = document.createElement("strong");
+          name.textContent = opp.trade_name || opp.legal_name;
+          const meta = document.createElement("div");
+          meta.className = "muted";
+          meta.textContent = [opp.industry, opp.city, opp.overall_score !== null ? `Score ${opp.overall_score}` : "Sem score", opp.priority || ""].filter(Boolean).join(" · ");
+          info.appendChild(name);
+          info.appendChild(meta);
+          const right = document.createElement("div");
+          right.className = "toolbar";
+          const badge = document.createElement("span");
+          badge.className = "badge";
+          badge.textContent = (STATE_LABELS[opp.state] || opp.state) + (opp.paused ? " (pausada)" : "");
+          right.appendChild(badge);
+          li.appendChild(info);
+          li.appendChild(right);
+          list.appendChild(li);
+        }
+      }
+      el("campaign-form").addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.target);
+        try {
+          const created = await api("/api/spector/campaigns", {
+            method: "POST",
+            body: JSON.stringify({
+              name: fd.get("name"),
+              target_market: fd.get("target_market"),
+              target_region: fd.get("target_region"),
+              objective: fd.get("objective"),
+            }),
+          });
+          ev.target.reset();
+          notify("Campanha criada.");
+          await selectCampaign(created.id, true);
+        } catch (err) { notify(err.message, true); }
+      });
+      for (const [btnId, action] of [["btn-activate", "activate"], ["btn-pause", "pause"], ["btn-resume", "resume"], ["btn-cancel", "cancel"]]) {
+        el(btnId).addEventListener("click", async () => {
+          if (!currentCampaignId) return;
+          try {
+            await api(`/api/spector/campaigns/${encodeURIComponent(currentCampaignId)}/${action}`, { method: "POST", body: "{}" });
+            notify(`Campanha atualizada (${action}).`);
+            await selectCampaign(currentCampaignId, false);
+          } catch (err) { notify(err.message, true); }
+        });
+      }
+      for (const filterId of ["camp-search", "camp-status-filter"]) el(filterId).addEventListener("input", loadCampaigns);
+      for (const filterId of ["opp-search", "opp-state", "opp-priority", "opp-min-score"]) el(filterId).addEventListener("input", loadOpportunities);
+      loadCampaigns().catch((err) => notify(err.message, true));
+    })();
+  </script>
+</body>
+</html>

@@ -20,7 +20,7 @@ from backend.spector.research import ResearchEngine, ResearchSource, StructuredR
 @pytest.fixture
 def setup(tmp_path):
     db = SQLiteDatabase(tmp_path / "research.sqlite3")
-    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     repo = SpectorRepository(db)
     campaign = repo.save(Campaign(name="Clínicas", status="active", target_market="saúde"))
     company = repo.save(Company(legal_name="Clínica Alfa", website="https://alfa.example.org"))
@@ -232,6 +232,6 @@ def test_web_injection_stays_untrusted_source_data(tmp_path, monkeypatch):
         assert '"trust": "untrusted"' in context["records"][0]["data"]
         assert malicious in context["records"][0]["data"]
         assert app.spector_repository.list(ProblemHypothesis) == []
-        assert app.migration_runner.applied_versions()[-1] == 11
+        assert app.migration_runner.applied_versions()[-1] == 12
     finally:
         app.stop()

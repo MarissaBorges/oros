@@ -4,7 +4,7 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F11 é a próxima (início da Etapa 05). `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
+Nenhuma fase Spector em execução; F12 é a próxima. `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
 
 ### SPECTOR-VAL-01 — Validação F07 com fontes públicas reais
 
@@ -33,6 +33,19 @@ Nenhuma fase Spector em execução; F11 é a próxima (início da Etapa 05). `SP
 - Next action: manter visível em cada atualização de fase; não marcar concluída por avanço de F07–F20.
 
 ## Completed
+
+### SPECTOR-F11 — [Spector · Etapa 05] Painel de campanhas e oportunidades
+
+- Status: completed (offline)
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: gerenciar campanhas, progresso, filtragem de oportunidades e atualização em tempo real via SSE no painel local do Spector.
+- Acceptance criteria:
+  - [x] CRUD e transições válidas de campanhas (`activate`, `pause`, `resume`, `cancel`) com isolamento e progresso agregado
+  - [x] Listagem e filtros de oportunidades (`state`, `priority`, `min_score`, `q`) sobre estados da §8.3 na migração 12
+  - [x] Painel HTML local (`/api/spector/panel`) e SSE (`/events`) sob loopback + CSRF; testes F11, regressão offline e Django check
+- Evidence: `docs/spector/phases/F11_AUDIT.md`; 4 testes F11, 57 F04–F11, 259 regressão offline e Django check (0 issues).
+- Next action: F12 Ficha interativa e revisão; preservar `SPECTOR-SEC-01` e `SPECTOR-VAL-01`.
 
 ### SPECTOR-F10 — [Spector · Etapa 04] Sales Strategy
 
