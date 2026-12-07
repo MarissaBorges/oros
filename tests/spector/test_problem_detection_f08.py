@@ -18,7 +18,7 @@ from backend.spector.research import ResearchEngine, ResearchSource, StructuredR
 @pytest.fixture
 def setup(tmp_path):
     db = SQLiteDatabase(tmp_path / "problems.sqlite3")
-    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 16))
+    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 17))
     repo = SpectorRepository(db)
     campaign = repo.save(Campaign(name="Clínicas", status="active"))
     company = repo.save(Company(legal_name="Clínica Alfa"))
@@ -204,6 +204,6 @@ def test_bootstrap_exposes_detector_without_executing_external_actions(tmp_path)
     app.start()
     try:
         assert app.spector_problem_detection.repository.db.db_path == app.db.db_path
-        assert app.migration_runner.applied_versions()[-1] == 15
+        assert app.migration_runner.applied_versions()[-1] == 16
     finally:
         app.stop()

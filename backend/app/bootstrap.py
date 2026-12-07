@@ -43,6 +43,7 @@ from backend.spector.campaigns import CampaignManager
 from backend.spector.channels import OutreachDispatcher, SimulatedChannelAdapter
 from backend.spector.conversations import ConversationManager
 from backend.spector.handoff import HandoffService
+from backend.spector.policies import OutreachPolicyGuard
 from backend.spector.discovery import DiscoveryEngine, WebSearchConnector
 from backend.spector.dossier import OpportunityDossierService
 from backend.spector.research import ResearchEngine, WebExtractResearchConnector
@@ -681,11 +682,13 @@ def create_application(
         approval_manager=approval_manager,
         campaigns=spector_campaigns,
     )
+    spector_policies = OutreachPolicyGuard(spector_repository, config=config_manager)
     spector_channels = OutreachDispatcher(
         spector_repository,
         spector_approvals,
         config=config_manager,
         campaigns=spector_campaigns,
+        policy_guard=spector_policies,
         adapters=[SimulatedChannelAdapter("whatsapp")],
     )
     spector_conversations = ConversationManager(
@@ -693,6 +696,7 @@ def create_application(
         spector_channels,
         config=config_manager,
         campaigns=spector_campaigns,
+        policy_guard=spector_policies,
     )
     spector_handoff = HandoffService(
         spector_repository,
@@ -767,6 +771,7 @@ def create_application(
         spector_channels=spector_channels,
         spector_conversations=spector_conversations,
         spector_handoff=spector_handoff,
+        spector_policies=spector_policies,
         local_model_provider=local_model_provider,
         cognitive_engine=cognitive_engine,
         evidence_tracker=evidence_tracker,

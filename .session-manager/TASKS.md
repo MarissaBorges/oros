@@ -4,7 +4,7 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F17 é a próxima (conclusão da Etapa 06). `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
+Nenhuma fase Spector em execução; F18 é a próxima (início da Etapa 07). `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
 
 ### SPECTOR-VAL-01 — Validação F07 com fontes públicas reais
 
@@ -33,6 +33,19 @@ Nenhuma fase Spector em execução; F17 é a próxima (conclusão da Etapa 06). 
 - Next action: manter visível em cada atualização de fase; não marcar concluída por avanço de F07–F20.
 
 ## Completed
+
+### SPECTOR-F17 — [Spector · Etapa 06] Políticas de atendimento e proteção
+
+- Status: completed (offline)
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: aplicar camada central de proteção contra spam/recusas com atrasos variáveis (1–30 min), janela de 5 min entre destinatários, supressão global entre campanhas e pausa automática >= 24h.
+- Acceptance criteria:
+  - [x] `spector_suppression_list`, `spector_protection_state`, `spector_protection_audit` imutável e `spector_delivery_telemetry` na migração 16
+  - [x] `OutreachPolicyGuard` ligado a `OutreachDispatcher` e `ConversationManager` bloqueando envios suspensos/suprimidos/fora de cadência enquanto pesquisa/qualificação continuam permitidas
+  - [x] Retomada apenas por ator humano após avaliação/prazo; testes F17, regressão offline e Django check
+- Evidence: `docs/spector/phases/F17_AUDIT.md`; 3 testes F17, 81 F04–F17, 283 regressão offline e Django check (0 issues).
+- Next action: F18 Observabilidade e analytics; preservar `SPECTOR-SEC-01` (até F19) e `SPECTOR-VAL-01`.
 
 ### SPECTOR-F16 — [Spector · Etapa 06] Human Handoff
 

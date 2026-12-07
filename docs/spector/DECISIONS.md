@@ -35,3 +35,5 @@
 19. Conversas F15 iniciam por padrão em `approve_each`, validam toda resposta automática via `validate_message_grounding` contra o serviço F05 e suspendem automação imediatamente em recusa, interesse comercial, negociação ou dúvida fora da base. Estado: implementado e testado offline em F15.
 
 20. Human Handoff F16 reutiliza `spector_handoff` sem migração extra, pausa automação/cancela fila outbox antes de emitir evento único `spector.human_handoff_required` e bloqueia automação durante `human_only` até resolução explícita por ator humano. Estado: implementado e testado offline em F16.
+
+21. Proteção de envio F17 centraliza atrasos variáveis, cadência inter-destinatários, limites diários, supressão global entre campanhas e suspensão automática >= 24h em `OutreachPolicyGuard`, conectada obrigatoriamente antes de todo despacho em `OutreachDispatcher`. Estado: implementado e testado offline em F17 (encerra Etapa 06 / Marco 2).
