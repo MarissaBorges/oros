@@ -328,17 +328,16 @@
 
 ### OROS-F28 — [Etapa 2.8 · Execução Independente] InferenceManager, Concorrência LLM/Whisper e Recovery
 
-- Status: paused (2026-12-03: prioridade transferida ao Spector a pedido do usuário)
+- Status: completed
 - Created: 2026-12-02T14:20:00-03:00
-- Updated: 2026-12-03
+- Updated: 2026-12-07
 - Objective: Implementar `InferenceManager` e `ModelLifecycle` (unload ocioso, políticas de prioridade e semáforo de concorrência em 16 GB RAM / 4 GB VRAM), conectar confirmações imediatas determinísticas com métricas separadas da inferência e validar concorrência e recuperação pós-falha.
 - Acceptance criteria:
-  - [ ] 2.8.1 Implementar `InferenceManager` e `ModelLifecycle` com unload ocioso, prioridades (conversa/Whisper > pesquisa/diagnóstico > indexação) e coordenação LLM/Whisper (`E2-13`)
-  - [ ] 2.8.2 Validar conversa instantânea não bloqueada por tarefas em background com métricas separadas (`ack_latency_ms` vs `inference_ttft_ms`) e recuperação de estado (`E2-11`, `E2-12`, `E2-16`)
-- Progress: `InferenceManager` serializa chamadas de modelo por prioridade (conversa/Whisper > pesquisa/diagnóstico > indexação) e só permite `unload_if_idle` sem chamada ou espera concorrente; integrado a `InferenceRuntime`.
-- Evidence: `tests/unit/test_inference_manager_f28.py`: 2 passed; suíte offline: 182 passed, 1 deselected (14.33 s).
-- Remaining: integrar a mesma admissão ao Whisper sem deadlock, acionar unload ocioso no ciclo de vida, medir separadamente ack/TTFT/tempo total e validar recovery sob carga.
-- Next action: Conectar Whisper à coordenação compartilhada e testar concorrência real/recuperação; validação de voz real de F27 continua adiada pelo usuário.
+  - [x] 2.8.1 Implementar `InferenceManager` e `ModelLifecycle` com unload ocioso, prioridades (conversa/Whisper > pesquisa/diagnóstico > indexação) e coordenação LLM/Whisper (`E2-13`)
+  - [x] 2.8.2 Validar conversa instantânea não bloqueada por tarefas em background com métricas separadas (`ack_latency_ms` vs `inference_ttft_ms`) e recuperação de estado (`E2-11`, `E2-12`, `E2-16`)
+- Progress: `InferenceManager` reentrante por thread/prioridade, `ModelLifecycle` integrado ao `OrosApplication`, `SpeechPipeline` coordenado via `lease("whisper")` sem deadlock, `MetricsCollector.inference_metrics_snapshot()` separando `ack_latency_ms` de `inference_ttft_ms`/`inference_total_ms`/`whisper_latency_ms`, e correção de corrida em `BackgroundExecutionRuntime.wait_for_task`.
+- Evidence: [fase-2-8-validation.md](notes/fase-2-8-validation.md), [ADR-0004](decisions/0004-inference-concurrency-lifecycle-and-etapa2-closure.md); `tests/unit/test_inference_manager_f28.py` + `tests/performance/test_concurrency_e2.py` + `tests/speech/` + `tests/integration/test_runtime_execution.py` (`31 passed`); regressão offline completa (`298 passed, 1 deselected`); Django check (`0 issues`).
+- Next action: Revisar pendência externa de `OROS-F27` e executar `OROS-F29`.
 
 ## Backlog
 

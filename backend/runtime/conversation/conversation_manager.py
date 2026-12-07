@@ -59,6 +59,7 @@ class ConversationTurnResult:
     ack_latency_ms: float
     notifications: list[dict[str, Any]]
     active_tasks_count: int
+    response_mode: str = "deterministic"
 
 
 DirectResponder = Callable[[str, list[dict[str, Any]], list[Task]], str]
@@ -75,6 +76,7 @@ class ConversationManager:
         response_handler: ResponseHandler | None = None,
         direct_responder: DirectResponder | None = None,
         focus_guardian: FocusGuardian | None = None,
+        metrics_collector: Any | None = None,
     ) -> None:
         self.context = context
         self.background_runtime = background_runtime
@@ -82,6 +84,7 @@ class ConversationManager:
         self.response_handler = response_handler or ResponseHandler()
         self.direct_responder = direct_responder
         self.focus_guardian = focus_guardian
+        self.metrics_collector = metrics_collector
         self._triggers: list[_BackgroundTrigger] = []
         self.register_background_trigger(
             (
@@ -89,6 +92,9 @@ class ConversationManager:
                 "saude do sistema",
                 "saúde do meu sistema",
                 "saude do meu sistema",
+                "verifica meu computador",
+                "verifique meu computador",
+                "verificar meu computador",
                 "diagnóstico",
                 "diagnostico",
             ),
@@ -246,14 +252,23 @@ class ConversationManager:
                     if advice is not None:
                         reply += " " + advice.message
 
+        response_mode = (
+            "llm_direct" if intent == "direct" and self.direct_responder is not None else "deterministic"
+        )
         self.context.conversations.add_message(
             sid,
             "assistant",
             reply,
-            metadata={"intent": intent, "task_id": task_id},
+            metadata={"intent": intent, "task_id": task_id, "response_mode": response_mode},
         )
         notifications = self.consume_notifications(session_id=sid)
         ack_latency_ms = round((time.monotonic() - t_start) * 1000.0, 2)
+        if (
+            self.metrics_collector is not None
+            and response_mode == "deterministic"
+            and hasattr(self.metrics_collector, "record_initial_ack")
+        ):
+            self.metrics_collector.record_initial_ack(ack_latency_ms, session_id=sid)
         updated_active = [
             t for t in self.background_runtime.list_tasks() if t.state in _ACTIVE_STATES
         ]
@@ -265,6 +280,7 @@ class ConversationManager:
             ack_latency_ms=ack_latency_ms,
             notifications=notifications,
             active_tasks_count=len(updated_active),
+            response_mode=response_mode,
         )
 
     def _handle_task_control(

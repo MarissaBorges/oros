@@ -60,9 +60,11 @@ from backend.core.planning_engine import BasicPlanningEngine
 from backend.core.policy_manager import PolicyManager
 from backend.infrastructure.persistence.database import MigrationRunner, SQLiteDatabase
 from backend.infrastructure.models import (
+    InferenceManager,
     InferenceRuntime,
     LlamaCppModelProvider,
     LocalModelProvider,
+    ModelLifecycle,
     OpenAIModelProvider,
     create_model_provider,
 )
@@ -471,8 +473,12 @@ def create_application(
         if isinstance(local_model_provider, LlamaCppModelProvider)
         else LlamaCppModelProvider(config_manager),
     }
+    inference_manager = InferenceManager(
+        idle_seconds=config_manager.get().resources.model_idle_unload_seconds
+    )
     inference_runtime = InferenceRuntime(
         local_model_provider, model_router, providers=provider_pool,
+        inference_manager=inference_manager,
         consumption_manager=ConsumptionManager(config_manager, db),
     )
     prompt_registry = PromptRegistry(repos.prompts)
@@ -610,6 +616,7 @@ def create_application(
     orchestrator = CoreOrchestrator(context)
     notification_manager = NotificationManager()
     resource_manager = ResourceManager(config_manager, probe=resource_probe)
+    inference_manager.add_state_listener(resource_manager.set_inference_active)
     execution_gateway.register(RegisteredAction(
         name="read_system_diagnostics", domain="diagnostics", permission=PermissionLevel.P0,
         parameter_types={},
@@ -728,18 +735,6 @@ def create_application(
     terminal_specialist.attach_background_runtime(background_runtime)
     antigravity_adapter.attach_background_runtime(background_runtime)
 
-    conversational_runtime = ConversationalRuntime(
-        context,
-        background_runtime=background_runtime,
-        notification_manager=notification_manager,
-        response_handler=ResponseHandler(),
-        direct_responder=direct_responder,
-        focus_guardian=focus_guardian,
-    )
-    tracer = ExecutionTracer(
-        log_dir=resolved_logs,
-        logger=logger.with_context(component="tracer"),
-    )
     metrics = MetricsCollector(
         tasks=repos.tasks,
         evidences=repos.evidences,
@@ -749,6 +744,28 @@ def create_application(
         resource_probe=resource_probe,
     )
     metrics.attach_event_bus(event_bus)
+    inference_runtime.metrics_collector = metrics
+    speech_pipeline.metrics_collector = metrics
+    conversational_runtime = ConversationalRuntime(
+        context,
+        background_runtime=background_runtime,
+        notification_manager=notification_manager,
+        response_handler=ResponseHandler(),
+        direct_responder=direct_responder,
+        focus_guardian=focus_guardian,
+        metrics_collector=metrics,
+    )
+    model_lifecycle = ModelLifecycle(
+        inference_runtime,
+        speech_pipeline=speech_pipeline,
+        config_manager=config_manager,
+        event_bus=event_bus,
+        logger=logger.with_context(component="model_lifecycle"),
+    )
+    tracer = ExecutionTracer(
+        log_dir=resolved_logs,
+        logger=logger.with_context(component="tracer"),
+    )
     evidence_auditor = EvidenceAuditor(
         tasks=repos.tasks,
         evidences=repos.evidences,
@@ -766,6 +783,7 @@ def create_application(
         conversational_runtime=conversational_runtime,
         notification_manager=notification_manager,
         inference_runtime=inference_runtime,
+        model_lifecycle=model_lifecycle,
         spector_agents=spector_agents,
         spector_repository=spector_repository,
         spector_discovery=spector_discovery,

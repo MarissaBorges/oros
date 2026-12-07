@@ -149,6 +149,8 @@ resources:
   max_vram_mb: 3400
   whisper_vram_reserve_mb: 1400
   gpu_inference_exclusive: true
+  model_idle_unload_seconds: 300.0
+  lifecycle_poll_interval_seconds: 15.0
 
 knowledge:
   vault_path: /home/borges/minha-mente

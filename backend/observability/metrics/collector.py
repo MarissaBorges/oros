@@ -66,6 +66,17 @@ class MetricsCollector:
         self._research_citations: list[float] = []
         self._research_economies: list[float] = []
         self._session_costs: dict[str, float] = {}
+        self._inference_ttft_ms: list[float] = []
+        self._inference_total_ms: list[float] = []
+        self._inference_load_ms: list[float] = []
+        self._inference_tps: list[float] = []
+        self._inference_total = 0
+        self._inference_succeeded = 0
+        self._inference_failed = 0
+        self._inference_by_kind: dict[str, int] = {}
+        self._whisper_latencies: list[float] = []
+        self._whisper_confidences: list[float] = []
+        self._whisper_confirmations = 0
 
     def record_initial_ack(
         self, latency_ms: float, *, session_id: str | None = None
@@ -120,6 +131,72 @@ class MetricsCollector:
             self._session_costs[session_id] = self._session_costs.get(session_id, 0.0) + max(
                 0.0, float(cost_usd)
             )
+
+    def record_inference(
+        self,
+        latency_ms: float,
+        *,
+        ttft_ms: float | None = None,
+        tokens_per_second: float | None = None,
+        load_ms: float | None = None,
+        model_name: str | None = None,
+        task_kind: str = "conversation",
+        success: bool = True,
+    ) -> None:
+        """Record LLM inference metrics separately from deterministic ack latency."""
+        del model_name
+        with self._lock:
+            self._inference_total += 1
+            if success:
+                self._inference_succeeded += 1
+            else:
+                self._inference_failed += 1
+            self._inference_by_kind[task_kind] = self._inference_by_kind.get(task_kind, 0) + 1
+            self._inference_total_ms.append(max(0.0, float(latency_ms)))
+            if ttft_ms is not None:
+                self._inference_ttft_ms.append(max(0.0, float(ttft_ms)))
+            if load_ms is not None:
+                self._inference_load_ms.append(max(0.0, float(load_ms)))
+            if tokens_per_second is not None:
+                self._inference_tps.append(max(0.0, float(tokens_per_second)))
+
+    def record_whisper(
+        self,
+        latency_ms: float,
+        *,
+        model_name: str | None = None,
+        confidence: float | None = None,
+        requires_confirmation: bool = False,
+    ) -> None:
+        """Record Whisper transcription telemetry separately from LLM inference."""
+        del model_name
+        with self._lock:
+            self._whisper_latencies.append(max(0.0, float(latency_ms)))
+            if confidence is not None:
+                self._whisper_confidences.append(max(0.0, min(1.0, float(confidence))))
+            if requires_confirmation:
+                self._whisper_confirmations += 1
+
+    def inference_metrics_snapshot(self) -> dict[str, Any]:
+        """Return Etapa 2 §13.1 metrics separating deterministic ack from LLM/Whisper latencies."""
+        with self._lock:
+            return {
+                "ack_latency_ms": _latency_stats(self._ack_latencies),
+                "inference_ttft_ms": _latency_stats(self._inference_ttft_ms),
+                "inference_total_ms": _latency_stats(self._inference_total_ms),
+                "inference_load_ms": _latency_stats(self._inference_load_ms),
+                "tokens_per_second": _latency_stats(self._inference_tps),
+                "inference_calls": {
+                    "total": self._inference_total,
+                    "succeeded": self._inference_succeeded,
+                    "failed": self._inference_failed,
+                    "by_kind": dict(self._inference_by_kind),
+                },
+                "whisper_latency_ms": _latency_stats(self._whisper_latencies),
+                "whisper_confidence": _latency_stats(self._whisper_confidences),
+                "whisper_confirmations": self._whisper_confirmations,
+                "separation_guaranteed": True,
+            }
 
     def _on_task_event(self, event: Event) -> None:
         if event.event_type == StandardEventType.TASK_STARTED.value and event.task_id:

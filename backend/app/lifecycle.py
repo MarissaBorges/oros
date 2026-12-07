@@ -37,6 +37,7 @@ from backend.infrastructure.persistence.repositories.knowledge import (
     SQLiteKnowledgeRepository,
 )
 from backend.infrastructure.models.inference_runtime import InferenceRuntime
+from backend.infrastructure.models.model_lifecycle import ModelLifecycle
 from backend.infrastructure.models.provider import ModelProvider
 from backend.observability import EvidenceAuditor, ExecutionTracer, MetricsCollector
 from backend.runtime.background.task_scheduler import BackgroundExecutionRuntime
@@ -68,6 +69,7 @@ class OrosApplication:
         conversational_runtime: ConversationalRuntime,
         notification_manager: NotificationManager,
         inference_runtime: InferenceRuntime | None = None,
+        model_lifecycle: ModelLifecycle | None = None,
         spector_agents: Any | None = None,
         spector_repository: Any | None = None,
         spector_discovery: Any | None = None,
@@ -122,6 +124,7 @@ class OrosApplication:
         self.conversational_runtime = conversational_runtime
         self.notification_manager = notification_manager
         self.inference_runtime = inference_runtime
+        self.model_lifecycle = model_lifecycle
         self.spector_agents = spector_agents
         self.spector_repository = spector_repository
         self.spector_discovery = spector_discovery
@@ -186,6 +189,8 @@ class OrosApplication:
                 else self._recover_on_start
             )
             self.background_runtime.start(recover=should_recover)
+            if self.model_lifecycle is not None:
+                self.model_lifecycle.start()
             self.state = LifecycleState.RUNNING
             self.context.logger.info(
                 "system.started",
@@ -206,6 +211,8 @@ class OrosApplication:
             if self.state == LifecycleState.STOPPED:
                 return self
             if self.state == LifecycleState.RUNNING:
+                if self.model_lifecycle is not None:
+                    self.model_lifecycle.stop()
                 self.background_runtime.stop()
                 self.context.event_bus.publish(
                     Event(
@@ -231,6 +238,7 @@ class OrosApplication:
             "offline_mode": cfg.system.offline_mode,
             "default_profile": cfg.routing.default_profile.value,
             "runtime": self.background_runtime.status(),
+            "inference": self.model_lifecycle.status() if self.model_lifecycle is not None else None,
             "observability": {
                 "spans": self.tracer.summary()["total_spans"] if self.tracer is not None else 0,
                 "metrics_ready": self.metrics is not None,

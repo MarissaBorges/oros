@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -20,6 +21,7 @@ class InferenceRuntime:
     providers: dict[str, ModelProvider] = field(default_factory=dict)
     inference_manager: InferenceManager = field(default_factory=InferenceManager)
     consumption_manager: ConsumptionManager | None = None
+    metrics_collector: Any | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
     _active_model: str | None = field(default=None, init=False, repr=False)
     _active_provider_name: str | None = field(default=None, init=False, repr=False)
@@ -88,11 +90,19 @@ class InferenceRuntime:
                     self._active_model = None
                     self._active_provider_name = None
 
+        started = time.perf_counter()
         try:
             try:
                 response = call(target_provider, routed)
             except ModelProviderError as initial_error:
                 if decision.runtime_name == "openai" or request.model_name or not request.metadata.get("strict_capabilities"):
+                    if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
+                        self.metrics_collector.record_inference(
+                            (time.perf_counter() - started) * 1000.0,
+                            model_name=decision.model_name,
+                            task_kind=str(request.metadata.get("task_kind") or "conversation"),
+                            success=False,
+                        )
                     raise
                 retry_metadata = dict(request.metadata)
                 retry_metadata["exclude_models"] = [decision.model_name]
@@ -100,8 +110,22 @@ class InferenceRuntime:
                 try:
                     retry_routed, retry_decision, retry_provider, _, _ = self._prepare_and_route(retry)
                 except ValueError:
+                    if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
+                        self.metrics_collector.record_inference(
+                            (time.perf_counter() - started) * 1000.0,
+                            model_name=decision.model_name,
+                            task_kind=str(request.metadata.get("task_kind") or "conversation"),
+                            success=False,
+                        )
                     raise initial_error
                 if retry_decision.model_name == decision.model_name:
+                    if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
+                        self.metrics_collector.record_inference(
+                            (time.perf_counter() - started) * 1000.0,
+                            model_name=decision.model_name,
+                            task_kind=str(request.metadata.get("task_kind") or "conversation"),
+                            success=False,
+                        )
                     raise
                 response = call(retry_provider, retry_routed)
                 target_provider = retry_provider
@@ -112,6 +136,16 @@ class InferenceRuntime:
                     response = response.model_copy(update={"usage": response.usage.model_copy(update={
                         "estimated_cost_usd": costs[0], "actual_cost_usd": costs[1],
                     })})
+            if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
+                self.metrics_collector.record_inference(
+                    response.usage.latency_ms or ((time.perf_counter() - started) * 1000.0),
+                    ttft_ms=response.usage.ttft_ms,
+                    tokens_per_second=response.usage.tokens_per_second,
+                    load_ms=response.usage.load_ms,
+                    model_name=response.model_name,
+                    task_kind=str(request.metadata.get("task_kind") or "conversation"),
+                    success=True,
+                )
         finally:
             if manage_lifecycle and decision.unload_after_use:
                 target_provider.unload(decision.model_name)

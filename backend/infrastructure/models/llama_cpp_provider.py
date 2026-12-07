@@ -141,6 +141,12 @@ class LlamaCppModelProvider:
                 if isinstance(timings, dict) and isinstance(timings.get("predicted_per_second"), (int, float))
                 else None
             )
+            prompt_ms = (
+                timings.get("prompt_ms")
+                if isinstance(timings, dict) and isinstance(timings.get("prompt_ms"), (int, float))
+                else None
+            )
+            ttft_ms = round(float(prompt_ms), 3) if prompt_ms is not None and prompt_ms >= 0 else None
             tps = compute_tokens_per_second(
                 completion_tokens,
                 latency_ms,
@@ -160,6 +166,7 @@ class LlamaCppModelProvider:
                     completion_tokens=completion_tokens,
                     total_tokens=prompt_tokens + completion_tokens,
                     latency_ms=latency_ms,
+                    ttft_ms=ttft_ms,
                     tokens_per_second=tps,
                 ),
             )

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 import threading
 from typing import Any
 
 from backend.config.config_manager import ConfigManager
+from backend.infrastructure.models.inference_manager import InferenceManager
 from backend.infrastructure.models.inference_runtime import InferenceRuntime
 from backend.speech.asr.correction import (
     ConservativePostCorrector,
@@ -98,6 +100,8 @@ class SpeechPipeline:
         config_manager: ConfigManager,
         *,
         inference_runtime: InferenceRuntime | None = None,
+        inference_manager: InferenceManager | None = None,
+        metrics_collector: Any | None = None,
         vad: VoiceActivityDetector | None = None,
         engine: FasterWhisperEngine | None = None,
         vocabulary: SpeechVocabulary | None = None,
@@ -107,6 +111,12 @@ class SpeechPipeline:
     ) -> None:
         self._config = config_manager
         self._lock = threading.RLock()
+        self._inference_manager = (
+            inference_manager
+            if inference_manager is not None
+            else getattr(inference_runtime, "inference_manager", None)
+        )
+        self.metrics_collector = metrics_collector
         self.vocabulary = vocabulary or load_vocabulary(config_manager)
         self.vad = vad or VoiceActivityDetector(config_manager)
         self.vram_coordinator = vram_coordinator or SpeechVramCoordinator(
@@ -131,6 +141,13 @@ class SpeechPipeline:
 
     def unload(self) -> bool:
         return self.engine.unload()
+
+    def unload_if_idle(self, idle_seconds: float) -> bool:
+        if self._inference_manager is not None:
+            st = self._inference_manager.status()
+            if st.get("busy") or st.get("waiting"):
+                return False
+        return self.engine.unload_if_idle(idle_seconds)
 
     def status(self) -> dict[str, Any]:
         cfg = self._config.get().speech
@@ -187,33 +204,39 @@ class SpeechPipeline:
         try:
             prompt = self.vocabulary.build_initial_prompt()
             hotwords = self.vocabulary.build_hotwords()
-            try:
-                decoded = self.engine.transcribe_buffer(
-                    audio_bytes,
-                    model_size=model_size,
-                    language=language,
-                    initial_prompt=prompt,
-                    hotwords=hotwords,
-                    vad_parameters=vad_result.vad_parameters,
-                    vad_filter=cfg.speech.vad_enabled,
-                    requested_device=requested_device,
-                    allow_llm_unload=allow_llm_unload,
-                )
-            except Exception:
-                if convert_fallback is None:
-                    raise
-                converted = convert_fallback(audio_bytes)
-                decoded = self.engine.transcribe_buffer(
-                    converted,
-                    model_size=model_size,
-                    language=language,
-                    initial_prompt=prompt,
-                    hotwords=hotwords,
-                    vad_parameters=vad_result.vad_parameters,
-                    vad_filter=cfg.speech.vad_enabled,
-                    requested_device=requested_device,
-                    allow_llm_unload=allow_llm_unload,
-                )
+            lease_ctx = (
+                self._inference_manager.lease("whisper")
+                if self._inference_manager is not None
+                else contextlib.nullcontext()
+            )
+            with lease_ctx:
+                try:
+                    decoded = self.engine.transcribe_buffer(
+                        audio_bytes,
+                        model_size=model_size,
+                        language=language,
+                        initial_prompt=prompt,
+                        hotwords=hotwords,
+                        vad_parameters=vad_result.vad_parameters,
+                        vad_filter=cfg.speech.vad_enabled,
+                        requested_device=requested_device,
+                        allow_llm_unload=allow_llm_unload,
+                    )
+                except Exception:
+                    if convert_fallback is None:
+                        raise
+                    converted = convert_fallback(audio_bytes)
+                    decoded = self.engine.transcribe_buffer(
+                        converted,
+                        model_size=model_size,
+                        language=language,
+                        initial_prompt=prompt,
+                        hotwords=hotwords,
+                        vad_parameters=vad_result.vad_parameters,
+                        vad_filter=cfg.speech.vad_enabled,
+                        requested_device=requested_device,
+                        allow_llm_unload=allow_llm_unload,
+                    )
         except Exception as exc:
             return TranscriptionResult(
                 ok=False,
@@ -232,6 +255,13 @@ class SpeechPipeline:
         correction = self.post_corrector.process(raw_text)
         final_text = correction.corrected_text
         gate = self.confidence_gate.evaluate(final_text, segments)
+        if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_whisper"):
+            self.metrics_collector.record_whisper(
+                float(decoded["processing_ms"]),
+                model_name=str(decoded["model"]),
+                confidence=gate.confidence_score,
+                requires_confirmation=gate.requires_confirmation,
+            )
 
         return TranscriptionResult(
             ok=True,

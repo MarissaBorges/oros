@@ -265,7 +265,10 @@ class BackgroundExecutionRuntime:
             task = self.context.tasks.get(task_id)
             if task is None:
                 return None
-            if task.state in _TERMINAL_STATES:
+            if task.state in _TERMINAL_STATES and (
+                task.state == TaskState.CANCELLED
+                or not self.job_queue.is_known(task_id)
+            ):
                 return task
             time.sleep(0.01)
         return self.context.tasks.get(task_id)

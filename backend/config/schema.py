@@ -111,6 +111,8 @@ class ResourcesConfig(BaseContract):
     max_vram_mb: int = Field(default=3400, ge=256, le=262144)
     whisper_vram_reserve_mb: int = Field(default=1400, ge=0, le=16384)
     gpu_inference_exclusive: bool = True
+    model_idle_unload_seconds: float = Field(default=300.0, ge=0.0, le=86400.0)
+    lifecycle_poll_interval_seconds: float = Field(default=15.0, ge=0.05, le=3600.0)
 
 
 class KnowledgeConfig(BaseContract):

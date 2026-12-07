@@ -177,15 +177,18 @@ class FasterWhisperEngine:
         vram_coordinator: SpeechVramCoordinator | None = None,
         model_factory: ModelFactory | None = None,
         cpu_threads: int | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._config = config_manager
         self._vram_coordinator = vram_coordinator or SpeechVramCoordinator(config_manager)
         self._model_factory = model_factory
         self._cpu_threads = cpu_threads or min(4, max(2, (os.cpu_count() or 4) // 2))
+        self._clock = clock
         self._lock = threading.RLock()
         self._model: Any = None
         self._loaded_key: tuple[str, str, str] | None = None
         self._last_plan: SpeechVramPlan | None = None
+        self._last_used: float | None = None
 
     @property
     def active_model_info(self) -> dict[str, Any]:
@@ -204,6 +207,19 @@ class FasterWhisperEngine:
                 return False
             self._model = None
             self._loaded_key = None
+            self._last_used = None
+            return True
+
+    def unload_if_idle(self, idle_seconds: float) -> bool:
+        """Unload the Whisper model when loaded and idle for at least ``idle_seconds``."""
+        with self._lock:
+            if self._model is None or self._last_used is None:
+                return False
+            if self._clock() - self._last_used < idle_seconds:
+                return False
+            self._model = None
+            self._loaded_key = None
+            self._last_used = None
             return True
 
     def _build_default_model(
@@ -250,6 +266,7 @@ class FasterWhisperEngine:
         with self._lock:
             self._last_plan = plan
             if self._model is not None and self._loaded_key == target_key:
+                self._last_used = self._clock()
                 return self._model, plan, target_model
 
             builder = self._model_factory or self._build_default_model
@@ -261,6 +278,7 @@ class FasterWhisperEngine:
                 strict_offline,
             )
             self._loaded_key = target_key
+            self._last_used = self._clock()
             return self._model, plan, target_model
 
     def transcribe_buffer(
@@ -333,6 +351,8 @@ class FasterWhisperEngine:
             raw_parts.append(chunk)
 
         elapsed_ms = int((time.perf_counter() - started) * 1000)
+        with self._lock:
+            self._last_used = self._clock()
         return {
             "raw_text": " ".join(raw_parts).strip(),
             "segments": collected,

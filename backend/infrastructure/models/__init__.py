@@ -5,6 +5,7 @@ from __future__ import annotations
 from backend.config.config_manager import ConfigManager
 from .inference_runtime import InferenceRuntime
 from .inference_manager import InferenceManager
+from .model_lifecycle import ModelLifecycle
 from .llama_cpp_provider import LlamaCppModelProvider
 from .local_provider import LocalModelProvider
 from .openai_provider import OpenAIModelProvider
@@ -33,6 +34,7 @@ __all__ = [
     "CloudBudgetExceededError",
     "InferenceRuntime",
     "InferenceManager",
+    "ModelLifecycle",
     "LlamaCppModelProvider",
     "LocalModelProvider",
     "ModelProvider",

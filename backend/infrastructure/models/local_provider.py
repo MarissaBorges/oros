@@ -113,6 +113,23 @@ class LocalModelProvider:
             completion_tokens = int(data.get("eval_count") or 0)
             latency_ms = (time.perf_counter() - started) * 1000
             eval_duration_ns = data.get("eval_duration")
+            load_duration_ns = data.get("load_duration")
+            prompt_eval_duration_ns = data.get("prompt_eval_duration")
+            load_ms = (
+                round(float(load_duration_ns) / 1_000_000.0, 3)
+                if isinstance(load_duration_ns, (int, float)) and load_duration_ns >= 0
+                else None
+            )
+            ttft_ms = (
+                round(
+                    ((float(load_duration_ns) if isinstance(load_duration_ns, (int, float)) and load_duration_ns >= 0 else 0.0)
+                     + float(prompt_eval_duration_ns))
+                    / 1_000_000.0,
+                    3,
+                )
+                if isinstance(prompt_eval_duration_ns, (int, float)) and prompt_eval_duration_ns >= 0
+                else None
+            )
             tps = compute_tokens_per_second(
                 completion_tokens,
                 latency_ms,
@@ -132,6 +149,8 @@ class LocalModelProvider:
                     completion_tokens=completion_tokens,
                     total_tokens=prompt_tokens + completion_tokens,
                     latency_ms=latency_ms,
+                    ttft_ms=ttft_ms,
+                    load_ms=load_ms,
                     tokens_per_second=tps,
                 ),
             )

@@ -52,6 +52,8 @@ class ModelUsage(BaseContract):
     cached_input_tokens: int = Field(default=0, ge=0)
     total_tokens: int = Field(default=0, ge=0)
     latency_ms: float = Field(default=0.0, ge=0.0)
+    ttft_ms: float | None = Field(default=None, ge=0.0)
+    load_ms: float | None = Field(default=None, ge=0.0)
     estimated_cost_usd: float = Field(default=0.0, ge=0.0)
     actual_cost_usd: float | None = Field(default=None, ge=0.0)
     tokens_per_second: float | None = Field(default=None, ge=0.0)
