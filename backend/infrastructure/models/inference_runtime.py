@@ -4,13 +4,21 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
-from backend.contracts.models import ModelRequest, ModelResponse, ProviderHealth, RoutingDecision
+from backend.contracts.models import (
+    ModelRequest,
+    ModelResponse,
+    ModelUsage,
+    ProviderHealth,
+    RoutingDecision,
+)
+from backend.contracts.voice import LlmStreamChunk
 from backend.core.model_router import ModelRouter
 from .consumption import ConsumptionManager
-from .provider import ModelProvider, ModelProviderError
+from .provider import CloudBudgetExceededError, ModelProvider, ModelProviderError, stream_from_provider
 from .inference_manager import InferenceManager
 
 
@@ -170,6 +178,177 @@ class InferenceRuntime:
         self, request: ModelRequest, tools: list[dict[str, Any]]
     ) -> tuple[ModelResponse, RoutingDecision]:
         return self._execute(request, lambda p, r: p.generate_with_tools(r, tools))
+
+    def _stream_with_provider(
+        self,
+        routed: ModelRequest,
+        decision: RoutingDecision,
+        target_provider: ModelProvider,
+        prev_model: str | None,
+        prev_provider: ModelProvider | None,
+        *,
+        cancel_event: threading.Event | None,
+        force_fallback_flag: bool = False,
+    ) -> Iterator[LlmStreamChunk]:
+        is_remote = decision.runtime_name == "openai"
+        if is_remote and routed.max_tokens is None:
+            routed = routed.model_copy(update={"max_tokens": 512})
+        if is_remote and self.consumption_manager is None:
+            raise ModelProviderError("Cloud budget manager is required")
+
+        reserved = False
+        if self.consumption_manager is not None and is_remote:
+            self.consumption_manager.reserve(
+                routed, decision.runtime_name or decision.provider_name, decision.model_name
+            )
+            reserved = True
+
+        manage_lifecycle = (not is_remote) and (bool(self.providers) or bool(decision.preserve_vram_for))
+        if manage_lifecycle and decision.unload_before_load and prev_model and prev_provider is not None:
+            prev_provider.unload(prev_model)
+            with self._lock:
+                if self._active_model == prev_model:
+                    self._active_model = None
+                    self._active_provider_name = None
+
+        started = time.perf_counter()
+        last_chunk: LlmStreamChunk | None = None
+        acc_text: list[str] = []
+        succeeded = False
+        try:
+            for chunk in stream_from_provider(target_provider, routed, cancel_event=cancel_event):
+                if chunk.delta:
+                    acc_text.append(chunk.delta)
+                if force_fallback_flag and not chunk.fallback_used:
+                    chunk = chunk.model_copy(update={"fallback_used": True})
+                last_chunk = chunk
+                yield chunk
+            succeeded = True
+            if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
+                total_ms = (
+                    last_chunk.latency_ms
+                    if last_chunk is not None and last_chunk.latency_ms is not None
+                    else (time.perf_counter() - started) * 1000.0
+                )
+                self.metrics_collector.record_inference(
+                    total_ms,
+                    ttft_ms=last_chunk.ttft_ms if last_chunk is not None else None,
+                    tokens_per_second=last_chunk.tokens_per_second if last_chunk is not None else None,
+                    model_name=last_chunk.model_name if last_chunk is not None else decision.model_name,
+                    task_kind=str(routed.metadata.get("task_kind") or "conversation"),
+                    success=True,
+                )
+        except Exception:
+            if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
+                self.metrics_collector.record_inference(
+                    (time.perf_counter() - started) * 1000.0,
+                    model_name=decision.model_name,
+                    task_kind=str(routed.metadata.get("task_kind") or "conversation"),
+                    success=False,
+                )
+            raise
+        finally:
+            if reserved and self.consumption_manager is not None:
+                model_used = decision.model_name
+                if last_chunk is not None and last_chunk.model_name:
+                    model_used = last_chunk.model_name
+                usage = ModelUsage(
+                    prompt_tokens=last_chunk.prompt_tokens if last_chunk else 0,
+                    completion_tokens=last_chunk.completion_tokens if last_chunk else 0,
+                    cached_input_tokens=last_chunk.cached_input_tokens if last_chunk else 0,
+                    total_tokens=(
+                        (last_chunk.prompt_tokens + last_chunk.completion_tokens) if last_chunk else 0
+                    ),
+                    latency_ms=(
+                        last_chunk.latency_ms
+                        if last_chunk and last_chunk.latency_ms is not None
+                        else (time.perf_counter() - started) * 1000.0
+                    ),
+                    ttft_ms=last_chunk.ttft_ms if last_chunk else None,
+                    estimated_cost_usd=last_chunk.estimated_cost_usd if last_chunk else 0.0,
+                    actual_cost_usd=last_chunk.actual_cost_usd if last_chunk else None,
+                )
+                try:
+                    self.consumption_manager.settle(
+                        ModelResponse(
+                            request_id=routed.request_id,
+                            provider=decision.runtime_name or decision.provider_name,
+                            model_name=decision.model_name,
+                            profile=decision.selected_profile,
+                            content="".join(acc_text),
+                            usage=usage,
+                        )
+                    )
+                except Exception:
+                    pass
+
+            if not is_remote and succeeded:
+                if manage_lifecycle and decision.unload_after_use:
+                    target_provider.unload(decision.model_name)
+                    with self._lock:
+                        self._active_model = None
+                        self._active_provider_name = None
+                else:
+                    with self._lock:
+                        self._active_model = decision.model_name
+                        self._active_provider_name = decision.runtime_name or decision.provider_name
+
+    def stream_infer(
+        self,
+        request: ModelRequest,
+        *,
+        cancel_event: threading.Event | None = None,
+        allow_local_fallback: bool = False,
+        on_fallback: Callable[[str], None] | None = None,
+    ) -> Iterator[LlmStreamChunk]:
+        """Stream LLM tokens; remote API calls bypass local GPU InferenceManager leases."""
+        routed, decision, target_provider, prev_model, prev_provider = self._prepare_and_route(request)
+        kind = str(request.metadata.get("task_kind") or "conversation")
+
+        if decision.runtime_name == "openai":
+            emitted_any = False
+            try:
+                for chunk in self._stream_with_provider(
+                    routed,
+                    decision,
+                    target_provider,
+                    prev_model,
+                    prev_provider,
+                    cancel_event=cancel_event,
+                ):
+                    emitted_any = True
+                    yield chunk
+                return
+            except (ModelProviderError, CloudBudgetExceededError) as exc:
+                if not allow_local_fallback or emitted_any or (cancel_event is not None and cancel_event.is_set()):
+                    raise
+                if on_fallback is not None:
+                    on_fallback(str(exc))
+                local_meta = dict(request.metadata)
+                local_meta["preferred_runtime"] = str(request.metadata.get("fallback_runtime") or "local")
+                local_req = request.model_copy(deep=True, update={"model_name": None, "metadata": local_meta})
+                l_routed, l_decision, l_provider, l_prev_model, l_prev_provider = self._prepare_and_route(local_req)
+                with self.inference_manager.lease(kind):
+                    yield from self._stream_with_provider(
+                        l_routed,
+                        l_decision,
+                        l_provider,
+                        l_prev_model,
+                        l_prev_provider,
+                        cancel_event=cancel_event,
+                        force_fallback_flag=True,
+                    )
+                return
+
+        with self.inference_manager.lease(kind):
+            yield from self._stream_with_provider(
+                routed,
+                decision,
+                target_provider,
+                prev_model,
+                prev_provider,
+                cancel_event=cancel_event,
+            )
 
     def health_check(self) -> ProviderHealth:
         return self.provider.health_check()

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import httpx
@@ -18,6 +19,7 @@ from backend.contracts.models import (
     ProviderHealth,
     ProviderMetrics,
 )
+from backend.contracts.voice import LlmStreamChunk
 from .provider import (
     ModelProviderError,
     compute_tokens_per_second,
@@ -193,6 +195,124 @@ class LlamaCppModelProvider:
         self, request: ModelRequest, tools: list[dict[str, Any]]
     ) -> ModelResponse:
         return self.infer(request.model_copy(deep=True, update={"tools": tools}))
+
+    def stream_infer(
+        self,
+        request: ModelRequest,
+        *,
+        cancel_event: threading.Event | None = None,
+    ) -> Iterator[LlmStreamChunk]:
+        """Stream OpenAI-compatible SSE tokens from llama-server /v1/chat/completions."""
+        cfg = self._config.get()
+        model_name = request.model_name or cfg.models.profiles.get(
+            request.profile.value, cfg.models.default_model
+        )
+        if request.max_tokens is not None and request.max_tokens > cfg.models.num_ctx:
+            raise ModelProviderError("Requested output exceeds configured context limit")
+        payload: dict[str, Any] = {
+            "model": model_name,
+            "messages": [msg.model_dump(exclude_none=True) for msg in request.messages],
+            "temperature": request.temperature,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        if request.max_tokens is not None:
+            payload["max_tokens"] = request.max_tokens
+
+        started = time.perf_counter()
+        ttft_ms: float | None = None
+        acc: list[str] = []
+        prompt_tokens = 0
+        completion_tokens = 0
+        resolved_model = model_name
+        finish_reason = "stop"
+        done_emitted = False
+
+        try:
+            with self._client.stream("POST", "/v1/chat/completions", json=payload) as response:
+                response.raise_for_status()
+                for line in response.iter_lines():
+                    if cancel_event is not None and cancel_event.is_set():
+                        finish_reason = "cancelled"
+                        break
+                    clean = line.strip()
+                    if not clean or not clean.startswith("data:"):
+                        continue
+                    data_str = clean[5:].strip()
+                    if data_str == "[DONE]":
+                        latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
+                        tps = compute_tokens_per_second(completion_tokens, latency_ms)
+                        done_emitted = True
+                        yield LlmStreamChunk(
+                            request_id=request.request_id,
+                            provider="llama_cpp",
+                            model_name=resolved_model,
+                            delta="",
+                            accumulated_text="".join(acc),
+                            done=True,
+                            finish_reason=finish_reason,
+                            ttft_ms=ttft_ms if ttft_ms is not None else latency_ms,
+                            latency_ms=latency_ms,
+                            prompt_tokens=prompt_tokens,
+                            completion_tokens=completion_tokens,
+                            tokens_per_second=tps,
+                        )
+                        break
+                    data = json.loads(data_str)
+                    if data.get("model"):
+                        resolved_model = str(data["model"])
+                    usage = data.get("usage")
+                    if isinstance(usage, dict):
+                        prompt_tokens = int(usage.get("prompt_tokens") or prompt_tokens)
+                        completion_tokens = int(usage.get("completion_tokens") or completion_tokens)
+                    choices = data.get("choices") or []
+                    if choices and isinstance(choices[0], dict):
+                        if choices[0].get("finish_reason"):
+                            finish_reason = str(choices[0]["finish_reason"])
+                        delta_obj = choices[0].get("delta") or {}
+                        delta = str(delta_obj.get("content") or "") if isinstance(delta_obj, dict) else ""
+                        if delta:
+                            if ttft_ms is None:
+                                ttft_ms = round((time.perf_counter() - started) * 1000.0, 3)
+                            acc.append(delta)
+                            yield LlmStreamChunk(
+                                request_id=request.request_id,
+                                provider="llama_cpp",
+                                model_name=resolved_model,
+                                delta=delta,
+                                accumulated_text="".join(acc),
+                                done=False,
+                                ttft_ms=ttft_ms,
+                            )
+            if not done_emitted and (cancel_event is None or not cancel_event.is_set()):
+                latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
+                yield LlmStreamChunk(
+                    request_id=request.request_id,
+                    provider="llama_cpp",
+                    model_name=resolved_model,
+                    delta="",
+                    accumulated_text="".join(acc),
+                    done=True,
+                    finish_reason=finish_reason,
+                    ttft_ms=ttft_ms if ttft_ms is not None else latency_ms,
+                    latency_ms=latency_ms,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                )
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            with self._lock:
+                self._requests += 1
+                self._failures += 1
+                self._last_error = type(exc).__name__
+            raise ModelProviderError(f"llama.cpp streaming failed for {model_name}") from exc
+
+        latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
+        with self._lock:
+            self._requests += 1
+            self._successes += 1
+            self._prompt_tokens += prompt_tokens
+            self._completion_tokens += completion_tokens
+            self._latency_ms += latency_ms
 
     def health_check(self) -> ProviderHealth:
         started = time.perf_counter()

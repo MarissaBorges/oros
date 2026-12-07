@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
@@ -17,6 +19,7 @@ from backend.contracts.models import (
     ProviderHealth,
     ProviderMetrics,
 )
+from backend.contracts.voice import LlmStreamChunk
 from .provider import (
     ModelProviderError,
     compute_tokens_per_second,
@@ -177,6 +180,125 @@ class LocalModelProvider:
         self, request: ModelRequest, tools: list[dict[str, Any]]
     ) -> ModelResponse:
         return self.infer(request.model_copy(deep=True, update={"tools": tools}))
+
+    def stream_infer(
+        self,
+        request: ModelRequest,
+        *,
+        cancel_event: threading.Event | None = None,
+    ) -> Iterator[LlmStreamChunk]:
+        """Stream chat tokens via Ollama /api/chat NDJSON with cancellation support."""
+        cfg = self._config.get()
+        model_name = request.model_name or cfg.models.profiles.get(
+            request.profile.value, cfg.models.default_model
+        )
+        if request.max_tokens is not None and request.max_tokens > cfg.models.num_ctx:
+            raise ModelProviderError("Requested output exceeds configured context limit")
+        payload: dict[str, Any] = {
+            "model": model_name,
+            "messages": [msg.model_dump(exclude_none=True) for msg in request.messages],
+            "stream": True,
+            "options": {"temperature": request.temperature, "num_ctx": cfg.models.num_ctx},
+        }
+        if request.max_tokens is not None:
+            payload["options"]["num_predict"] = request.max_tokens
+        if "think" in request.metadata and request.metadata["think"] is not None:
+            payload["think"] = bool(request.metadata["think"])
+
+        started = time.perf_counter()
+        ttft_ms: float | None = None
+        acc: list[str] = []
+        prompt_tokens = 0
+        completion_tokens = 0
+        resolved_model = model_name
+        finish_reason = "stop"
+        done_emitted = False
+
+        try:
+            with self._client.stream("POST", "/api/chat", json=payload) as response:
+                response.raise_for_status()
+                for line in response.iter_lines():
+                    if cancel_event is not None and cancel_event.is_set():
+                        finish_reason = "cancelled"
+                        break
+                    clean = line.strip()
+                    if not clean:
+                        continue
+                    data = json.loads(clean)
+                    if data.get("model"):
+                        resolved_model = str(data["model"])
+                    msg = data.get("message") or {}
+                    delta = str(msg.get("content") or "") if isinstance(msg, dict) else ""
+                    if delta:
+                        if ttft_ms is None:
+                            ttft_ms = round((time.perf_counter() - started) * 1000.0, 3)
+                        acc.append(delta)
+                    is_done = bool(data.get("done"))
+                    if is_done:
+                        prompt_tokens = int(data.get("prompt_eval_count") or prompt_tokens)
+                        completion_tokens = int(data.get("eval_count") or completion_tokens)
+                        finish_reason = str(data.get("done_reason") or "stop")
+                        latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
+                        tps = compute_tokens_per_second(
+                            completion_tokens,
+                            latency_ms,
+                            eval_duration_ns=data.get("eval_duration"),
+                        )
+                        done_emitted = True
+                        yield LlmStreamChunk(
+                            request_id=request.request_id,
+                            provider="local",
+                            model_name=resolved_model,
+                            delta=delta,
+                            accumulated_text="".join(acc),
+                            done=True,
+                            finish_reason=finish_reason,
+                            ttft_ms=ttft_ms if ttft_ms is not None else latency_ms,
+                            latency_ms=latency_ms,
+                            prompt_tokens=prompt_tokens,
+                            completion_tokens=completion_tokens,
+                            tokens_per_second=tps,
+                        )
+                        break
+                    if delta:
+                        yield LlmStreamChunk(
+                            request_id=request.request_id,
+                            provider="local",
+                            model_name=resolved_model,
+                            delta=delta,
+                            accumulated_text="".join(acc),
+                            done=False,
+                            ttft_ms=ttft_ms,
+                        )
+            if not done_emitted and (cancel_event is None or not cancel_event.is_set()):
+                latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
+                yield LlmStreamChunk(
+                    request_id=request.request_id,
+                    provider="local",
+                    model_name=resolved_model,
+                    delta="",
+                    accumulated_text="".join(acc),
+                    done=True,
+                    finish_reason=finish_reason,
+                    ttft_ms=ttft_ms if ttft_ms is not None else latency_ms,
+                    latency_ms=latency_ms,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                )
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            with self._lock:
+                self._requests += 1
+                self._failures += 1
+                self._last_error = type(exc).__name__
+            raise ModelProviderError(f"Local streaming failed for {model_name}") from exc
+
+        latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
+        with self._lock:
+            self._requests += 1
+            self._successes += 1
+            self._prompt_tokens += prompt_tokens
+            self._completion_tokens += completion_tokens
+            self._latency_ms += latency_ms
 
     def health_check(self) -> ProviderHealth:
         started = time.perf_counter()

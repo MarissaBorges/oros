@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import os
 import threading
 import time
-import os
-import json
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
@@ -20,6 +21,7 @@ from backend.contracts.models import (
     ProviderHealth,
     ProviderMetrics,
 )
+from backend.contracts.voice import LlmStreamChunk
 from .provider import (
     CloudBudgetExceededError,
     ModelProviderError,
@@ -222,6 +224,155 @@ class OpenAIModelProvider:
         self, request: ModelRequest, tools: list[dict[str, Any]]
     ) -> ModelResponse:
         return self.infer(request.model_copy(deep=True, update={"tools": tools}))
+
+    def stream_infer(
+        self,
+        request: ModelRequest,
+        *,
+        cancel_event: threading.Event | None = None,
+    ) -> Iterator[LlmStreamChunk]:
+        """Stream text deltas from OpenAI Responses API (/v1/responses, stream=true)."""
+        status = self.budget_status()
+        if status.blocked:
+            with self._lock:
+                self._requests += 1
+                self._failures += 1
+                self._last_error = "CloudBudgetExceededError"
+            raise CloudBudgetExceededError(
+                f"Monthly cloud budget reached ({status.spent_usd:.4f} >= {status.monthly_limit_usd:.2f} USD)"
+            )
+        if self._client is None:
+            with self._lock:
+                self._requests += 1
+                self._failures += 1
+                self._last_error = "MissingOpenAIClient"
+            raise ModelProviderError("OpenAI provider requires an API key or injected client")
+
+        cfg = self._config.get()
+        model_name = request.model_name or cfg.models.default_model
+        payload: dict[str, Any] = {
+            "model": model_name,
+            "input": [msg.model_dump(exclude_none=True) for msg in request.messages],
+            "temperature": request.temperature,
+            "store": False,
+            "stream": True,
+        }
+        if request.max_tokens is not None:
+            payload["max_output_tokens"] = request.max_tokens
+
+        started = time.perf_counter()
+        ttft_ms: float | None = None
+        acc: list[str] = []
+        prompt_tokens = 0
+        completion_tokens = 0
+        cached_tokens = 0
+        est_cost = 0.0
+        act_cost: float | None = None
+        resolved_model = model_name
+        finish_reason = "stop"
+        done_emitted = False
+
+        try:
+            with self._client.stream("POST", "/v1/responses", json=payload) as response:
+                response.raise_for_status()
+                for line in response.iter_lines():
+                    if cancel_event is not None and cancel_event.is_set():
+                        finish_reason = "cancelled"
+                        break
+                    clean = line.strip()
+                    if not clean or not clean.startswith("data:"):
+                        continue
+                    data_str = clean[5:].strip()
+                    if data_str == "[DONE]":
+                        break
+                    data = json.loads(data_str)
+                    ev_type = str(data.get("type") or "")
+                    if ev_type == "response.output_text.delta":
+                        delta = str(data.get("delta") or "")
+                        if delta:
+                            if ttft_ms is None:
+                                ttft_ms = round((time.perf_counter() - started) * 1000.0, 3)
+                            acc.append(delta)
+                            yield LlmStreamChunk(
+                                request_id=request.request_id,
+                                provider="openai",
+                                model_name=resolved_model,
+                                delta=delta,
+                                accumulated_text="".join(acc),
+                                done=False,
+                                ttft_ms=ttft_ms,
+                            )
+                    elif ev_type == "response.completed":
+                        resp_obj = data.get("response") or data
+                        if isinstance(resp_obj, dict):
+                            if resp_obj.get("model"):
+                                resolved_model = str(resp_obj["model"])
+                            usage = resp_obj.get("usage") or {}
+                            if isinstance(usage, dict):
+                                prompt_tokens = int(usage.get("input_tokens") or 0)
+                                completion_tokens = int(usage.get("output_tokens") or 0)
+                                cached_tokens = int((usage.get("input_tokens_details") or {}).get("cached_tokens") or 0)
+                                est_cost = float(usage.get("estimated_cost_usd") or 0.0)
+                                if usage.get("actual_cost_usd") is not None:
+                                    act_cost = float(usage["actual_cost_usd"])
+                        latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
+                        tps = compute_tokens_per_second(completion_tokens, latency_ms)
+                        done_emitted = True
+                        yield LlmStreamChunk(
+                            request_id=request.request_id,
+                            provider="openai",
+                            model_name=resolved_model,
+                            delta="",
+                            accumulated_text="".join(acc),
+                            done=True,
+                            finish_reason="stop",
+                            ttft_ms=ttft_ms if ttft_ms is not None else latency_ms,
+                            latency_ms=latency_ms,
+                            prompt_tokens=prompt_tokens,
+                            completion_tokens=completion_tokens,
+                            cached_input_tokens=cached_tokens,
+                            tokens_per_second=tps,
+                            estimated_cost_usd=est_cost,
+                            actual_cost_usd=act_cost,
+                        )
+                        break
+                    elif ev_type in ("response.failed", "error"):
+                        raise ValueError(str(data.get("error") or ev_type))
+
+            if not done_emitted and (cancel_event is None or not cancel_event.is_set()):
+                latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
+                yield LlmStreamChunk(
+                    request_id=request.request_id,
+                    provider="openai",
+                    model_name=resolved_model,
+                    delta="",
+                    accumulated_text="".join(acc),
+                    done=True,
+                    finish_reason=finish_reason,
+                    ttft_ms=ttft_ms if ttft_ms is not None else latency_ms,
+                    latency_ms=latency_ms,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    cached_input_tokens=cached_tokens,
+                    estimated_cost_usd=est_cost,
+                    actual_cost_usd=act_cost,
+                )
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            with self._lock:
+                self._requests += 1
+                self._failures += 1
+                self._last_error = type(exc).__name__
+            # Never propagate raw exception text that might carry auth/transport details
+            raise ModelProviderError(f"OpenAI streaming failed for {model_name}: {type(exc).__name__}") from None
+
+        self.record_cost(est_cost, act_cost)
+        latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
+        with self._lock:
+            self._requests += 1
+            self._successes += 1
+            self._prompt_tokens += prompt_tokens
+            self._completion_tokens += completion_tokens
+            self._latency_ms += latency_ms
 
     def health_check(self) -> ProviderHealth:
         if self._client is None:

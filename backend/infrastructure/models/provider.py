@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Protocol
+import threading
+from collections.abc import Iterator
+from typing import Any, Protocol, runtime_checkable
 
 from backend.contracts.models import (
     ModelCapabilities,
@@ -13,6 +15,7 @@ from backend.contracts.models import (
     ProviderMetrics,
 )
 from backend.contracts.tools import validate_json_schema, validate_structured_output
+from backend.contracts.voice import LlmStreamChunk
 
 
 class ModelProviderError(RuntimeError):
@@ -100,3 +103,49 @@ class ModelProvider(Protocol):
     def health_check(self) -> ProviderHealth: ...
 
     def unload(self, model_name: str | None = None) -> bool: ...
+
+
+@runtime_checkable
+class StreamingModelProvider(Protocol):
+    """Optional streaming extension implemented by providers supporting token deltas."""
+
+    def stream_infer(
+        self,
+        request: ModelRequest,
+        *,
+        cancel_event: threading.Event | None = None,
+    ) -> Iterator[LlmStreamChunk]: ...
+
+
+def stream_from_provider(
+    provider: ModelProvider,
+    request: ModelRequest,
+    *,
+    cancel_event: threading.Event | None = None,
+) -> Iterator[LlmStreamChunk]:
+    """Stream tokens from a provider, falling back to single-chunk infer() for legacy stubs."""
+    if cancel_event is not None and cancel_event.is_set():
+        return
+    if hasattr(provider, "stream_infer"):
+        yield from provider.stream_infer(request, cancel_event=cancel_event)  # type: ignore[attr-defined]
+        return
+    response = provider.infer(request)
+    if cancel_event is not None and cancel_event.is_set():
+        return
+    yield LlmStreamChunk(
+        request_id=response.request_id,
+        provider=response.provider,
+        model_name=response.model_name,
+        delta=response.content,
+        accumulated_text=response.content,
+        done=True,
+        finish_reason=response.finish_reason,
+        ttft_ms=response.usage.ttft_ms if response.usage.ttft_ms is not None else response.usage.latency_ms,
+        latency_ms=response.usage.latency_ms,
+        prompt_tokens=response.usage.prompt_tokens,
+        completion_tokens=response.usage.completion_tokens,
+        cached_input_tokens=response.usage.cached_input_tokens,
+        tokens_per_second=response.usage.tokens_per_second,
+        estimated_cost_usd=response.usage.estimated_cost_usd,
+        actual_cost_usd=response.usage.actual_cost_usd,
+    )

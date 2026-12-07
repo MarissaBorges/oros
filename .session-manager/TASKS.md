@@ -39,16 +39,6 @@
 - Evidence: [fase-2-7-validation.md](notes/fase-2-7-validation.md); `tests/speech/test_vad_e2.py` + `tests/speech/test_whisper_pipeline_e2.py` (`10 passed in 1.37s` após F28); benchmark sintético 18 amostras: WER `0.2426` (`base`) → `0.1541` (`small`), recall `14/22` → `19/22`, correções incorretas `0/18`.
 - Next action: Executar `HF_HUB_OFFLINE=1 .venv/bin/python tests/benchmarks/benchmark_whisper_f27.py --manifest <caminho>` com gravações reais autorizadas do operador e fechar Decisão #5 (§17).
 
-### VOICE-F04 — [Voice Runtime · Fase 4] Conversation Runtime e LLM em streaming
-
-- Status: backlog
-- Created: 2026-12-07
-- Updated: 2026-12-07
-- Objective: Adicionar streaming nos providers Local, llama.cpp e OpenAI, conectar ao `VoiceTurnManager` e suportar fallback explícito `hybrid -> local` preservando contexto.
-- Acceptance criteria:
-  - [ ] Streaming local/remoto com cancelamento, reserva/liquidação de orçamento, e controle de turnos sem responder prematuramente a parciais
-- Next action: Executar após F03.
-
 ### VOICE-F05 — [Voice Runtime · Fase 5] TTS incremental e reprodução contínua
 
 - Status: backlog
@@ -110,6 +100,17 @@
 - Next action: Executar após F09.
 
 ## Completed
+
+### VOICE-F04 — [Voice Runtime · Fase 4] Conversation Runtime e LLM em streaming
+
+- Status: completed
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Adicionar streaming nos providers Local, llama.cpp e OpenAI, conectar ao `VoiceTurnManager` e suportar fallback explícito `hybrid -> local` preservando contexto.
+- Acceptance criteria:
+  - [x] Streaming local/remoto com cancelamento, reserva/liquidação de orçamento, e controle de turnos sem responder prematuramente a parciais
+- Evidence: `tests/speech/test_streaming_llm_and_turns_f04.py` (`3 passed in 0.58s`), `docs/voice/OFFLINE_EXECUTION_GUIDE.md`, `docs/voice/API_CONFIGURATION_GUIDE.md`.
+- Next action: Completed
 
 ### VOICE-F03 — [Voice Runtime · Fase 3] Streaming ASR e captura contínua
 

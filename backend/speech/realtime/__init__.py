@@ -20,6 +20,7 @@ from .protocols import (
 )
 from .streaming_asr import IncrementalTextMerger, WindowedStreamingAsrEngine
 from .streaming_vad import StreamingVad, StreamingVadOutcome
+from .turn_manager import PreparedVoiceContext, VoiceTurnManager
 
 __all__ = [
     "AudioCaptureProtocol",
@@ -28,6 +29,7 @@ __all__ = [
     "ContinuousAudioCapture",
     "IncrementalTextMerger",
     "IncrementalTtsProtocol",
+    "PreparedVoiceContext",
     "SimulatedAudioCapture",
     "StreamingAsrProtocol",
     "StreamingVad",
@@ -36,6 +38,7 @@ __all__ = [
     "VoiceEventDispatcher",
     "VoiceProfileError",
     "VoiceProfileManager",
+    "VoiceTurnManager",
     "WindowedStreamingAsrEngine",
     "build_capture_command",
     "list_audio_devices",
