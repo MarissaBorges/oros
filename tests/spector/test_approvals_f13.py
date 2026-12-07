@@ -34,7 +34,7 @@ django.setup()
 @pytest.fixture
 def env(tmp_path):
     db = SQLiteDatabase(tmp_path / "approvals.sqlite3")
-    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 15))
+    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 16))
     repo = SpectorRepository(db)
     bus = EventBus()
     gw_approvals = ApprovalManager(db)
@@ -319,7 +319,7 @@ def test_bootstrap_wires_approvals_and_respects_disabled_flag(tmp_path):
     try:
         assert app.spector_approvals.repository.db.db_path == app.db.db_path
         assert app.spector_dossier.approvals is app.spector_approvals
-        assert app.migration_runner.applied_versions()[-1] == 14
+        assert app.migration_runner.applied_versions()[-1] == 15
         with pytest.raises(RuntimeError, match="disabled"):
             app.spector_approvals.get("ssa_missing")
     finally:

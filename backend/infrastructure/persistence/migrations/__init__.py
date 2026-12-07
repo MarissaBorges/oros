@@ -16,6 +16,7 @@ from .v011_spector_sales_strategy import MIGRATION_V011
 from .v012_spector_opportunity_workflow import MIGRATION_V012
 from .v013_spector_send_approvals import MIGRATION_V013
 from .v014_spector_channels import MIGRATION_V014
+from .v015_spector_conversations import MIGRATION_V015
 
 ALL_MIGRATIONS = [
     MIGRATION_V001,
@@ -32,6 +33,7 @@ ALL_MIGRATIONS = [
     MIGRATION_V012,
     MIGRATION_V013,
     MIGRATION_V014,
+    MIGRATION_V015,
 ]
 
 __all__ = [
@@ -50,4 +52,5 @@ __all__ = [
     "MIGRATION_V012",
     "MIGRATION_V013",
     "MIGRATION_V014",
+    "MIGRATION_V015",
 ]

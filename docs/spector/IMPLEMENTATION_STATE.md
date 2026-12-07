@@ -1,14 +1,14 @@
 # Estado da implementação Spector
 
-- Fase atual: F14 concluída offline; próxima F15.
-- Concluídas: F00 (auditoria), F01 (fundação), F02 (inferência, consumo e fallback), F03 (agentes governados), F04 (modelo de dados comercial), F05 (base de serviços), F06 (Discovery Engine), F07 (Research/Evidence), F08 (Problem Detection), F09 (Service Matching e Qualification), F10 (Sales Strategy), F11 (Painel de campanhas e oportunidades), F12 (Ficha interativa e revisão), F13 (Aprovação de envio), F14 (Channel Adapter).
-- Pendentes: F15–F20.
+- Fase atual: F15 concluída offline; próxima F16.
+- Concluídas: F00 (auditoria), F01 (fundação), F02 (inferência, consumo e fallback), F03 (agentes governados), F04 (modelo de dados comercial), F05 (base de serviços), F06 (Discovery Engine), F07 (Research/Evidence), F08 (Problem Detection), F09 (Service Matching e Qualification), F10 (Sales Strategy), F11 (Painel de campanhas e oportunidades), F12 (Ficha interativa e revisão), F13 (Aprovação de envio), F14 (Channel Adapter), F15 (Conversation Manager).
+- Pendentes: F16–F20.
 - Base auditada: `4625723`, branch `main`, 2026-12-03.
 - Arquivos criados: documentação em `docs/spector/`, pacote `backend/spector/`, `tests/spector/test_foundation.py`.
 - Arquivos alterados: `backend/config/schema.py`, `backend/settings.py`, `backend/urls.py`, `.session-manager/TASKS.md`, `.session-manager/SESSION.md`.
-- Testes: `manage.py check` (0 issues); 25 testes F00; 7 testes F01; F02 focados: 25 passaram; F03 focados: 7 passaram; F04 focados: 6 passaram; F05 focados: 6 passaram; F06 focados: 6 passaram; F07 focados: 9 passaram; F08 focados: 10 passaram; F09 focados: 8 passaram; F10 focados: 8 passaram; F11 focados: 4 passaram; F12 focados: 5 passaram; F13 focados: 5 passaram; F14 focados: 5 passaram (72 em F04–F14); regressão offline completa: 274 passaram, 1 excluído (`tests/test_api.py::test_vault_notes_endpoint`); Django check sem problemas.
-- Problemas: Django legado e Core coexistem; OpenAI usa Responses e custo por tokens calculado no ledger; modelo comercial estruturado na migração 6; bot WhatsApp Web real validado apenas via mock HTTP nesta fase.
-- Próxima tarefa exata: F15, Conversation Manager; ler `phases/F14_AUDIT.md` e preservar as pendências abertas.
+- Testes: `manage.py check` (0 issues); 25 testes F00; 7 testes F01; F02 focados: 25 passaram; F03 focados: 7 passaram; F04 focados: 6 passaram; F05 focados: 6 passaram; F06 focados: 6 passaram; F07 focados: 9 passaram; F08 focados: 10 passaram; F09 focados: 8 passaram; F10 focados: 8 passaram; F11 focados: 4 passaram; F12 focados: 5 passaram; F13 focados: 5 passaram; F14 focados: 5 passaram; F15 focados: 3 passaram (75 em F04–F15); regressão offline completa: 277 passaram, 1 excluído (`tests/test_api.py::test_vault_notes_endpoint`); Django check sem problemas.
+- Problemas: Django legado e Core coexistem; OpenAI usa Responses e custo por tokens calculado no ledger; modelo comercial estruturado na migração 6; bot WhatsApp Web real validado apenas via mock HTTP.
+- Próxima tarefa exata: F16, Human Handoff; ler `phases/F15_AUDIT.md` e preservar as pendências abertas.
 
 ## Pendência de segurança aberta — preservar nas próximas fases
 
@@ -44,3 +44,5 @@
 - Relatório F13: `phases/F13_AUDIT.md`; aprovações vinculadas ao conteúdo, versão, canal e destinatário com token único e auditoria imutável (encerra Etapa 05 / MVP Funcional).
 
 - Relatório F14: `phases/F14_AUDIT.md`; adaptador `ChannelAdapter` / `WhatsAppWebBotAdapter`, outbox persistente com idempotência e ingestão deduplicada de webhooks.
+
+- Relatório F15: `phases/F15_AUDIT.md`; condução de conversas ancorada na base F05, modos de atendimento, bloqueio sob controle humano e tratamento de opt-out/perguntas fora da base.

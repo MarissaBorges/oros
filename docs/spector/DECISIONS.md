@@ -31,3 +31,5 @@
 17. Aprovação F13 emite tokens únicos armazenados apenas como SHA-256 e vinculados ao hash do conteúdo, versão do rascunho, canal e destinatário, com TTL e consumo atômico junto ao `ApprovalManager` (P3) fora da transação SQLite do Spector para evitar contenção de lock; edições no rascunho revogam imediatamente qualquer aprovação ativa. Estado: implementado e testado offline em F13 (encerra Etapa 05 / MVP Funcional).
 
 18. Canais F14 isolam o serviço de bot do WhatsApp Web atrás de `ChannelAdapter`/`WhatsAppWebBotAdapter`, mantendo segredos somente em variáveis de ambiente e exigindo consumo prévio da aprovação F13 e `idempotency_key` único na tabela `spector_outbox_message` antes de disparar o primeiro contato. Estado: implementado e testado offline em F14.
+
+19. Conversas F15 iniciam por padrão em `approve_each`, validam toda resposta automática via `validate_message_grounding` contra o serviço F05 e suspendem automação imediatamente em recusa, interesse comercial, negociação ou dúvida fora da base. Estado: implementado e testado offline em F15.

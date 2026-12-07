@@ -4,7 +4,7 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F15 é a próxima. `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
+Nenhuma fase Spector em execução; F16 é a próxima. `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
 
 ### SPECTOR-VAL-01 — Validação F07 com fontes públicas reais
 
@@ -33,6 +33,19 @@ Nenhuma fase Spector em execução; F15 é a próxima. `SPECTOR-SEC-01` e `SPECT
 - Next action: manter visível em cada atualização de fase; não marcar concluída por avanço de F07–F20.
 
 ## Completed
+
+### SPECTOR-F15 — [Spector · Etapa 06] Conversation Manager
+
+- Status: completed (offline)
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: conduzir conversas dentro dos limites da base de serviços F05, controlando modos de atendimento (`auto_authorized`, `approve_each`, `human_only`), opt-out, perguntas fora da base e assunção humana.
+- Acceptance criteria:
+  - [x] `spector_conversation_control` na migração 15 com pausa persistente e bloqueio durante atendimento humano
+  - [x] Classificação determinística de intenções e respostas ancoradas no catálogo (`validate_message_grounding`)
+  - [x] Retomada apenas por ator humano e tratamento de opt-out; testes F15, regressão offline e Django check
+- Evidence: `docs/spector/phases/F15_AUDIT.md`; 3 testes F15, 75 F04–F15, 277 regressão offline e Django check (0 issues).
+- Next action: F16 Human Handoff; preservar `SPECTOR-SEC-01` e `SPECTOR-VAL-01`.
 
 ### SPECTOR-F14 — [Spector · Etapa 06] Channel Adapter
 
