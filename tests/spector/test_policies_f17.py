@@ -28,7 +28,7 @@ from backend.spector.strategy import SalesStrategyEngine
 @pytest.fixture
 def env(tmp_path):
     db = SQLiteDatabase(tmp_path / "policies.sqlite3")
-    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 17))
+    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 18))
     repo = SpectorRepository(db)
     bus = EventBus()
     catalog = ServiceCatalog(repo)
@@ -266,7 +266,7 @@ def test_caution_mode_caps_and_bootstrap_wiring(env, tmp_path):
         assert app.spector_policies.repository.db.db_path == app.db.db_path
         assert app.spector_channels.policy_guard is app.spector_policies
         assert app.spector_conversations.policy_guard is app.spector_policies
-        assert app.migration_runner.applied_versions()[-1] == 16
+        assert app.migration_runner.applied_versions()[-1] == 17
         with pytest.raises(RuntimeError, match="disabled"):
             app.spector_policies.get_protection_state()
     finally:

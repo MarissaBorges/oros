@@ -16,7 +16,7 @@ from backend.spector.repository import SpectorRepository
 @pytest.fixture
 def setup(tmp_path):
     db = SQLiteDatabase(tmp_path / "discovery.sqlite3")
-    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
     repo = SpectorRepository(db)
     campaign = repo.save(Campaign(name="Clínicas SP", status="active", target_business_types=["clínicas"],
                                   target_market="saúde", target_region="São Paulo"))
@@ -166,6 +166,6 @@ def test_web_connector_is_governed_and_keeps_weak_hits_unlinked(tmp_path, monkey
         hits = app.spector_discovery.hits(run_id)
         assert len(hits) == 1 and hits[0]["decision"] == "candidate" and hits[0]["company_id"] is None
         assert app.spector_repository.list(Company) == []
-        assert app.migration_runner.applied_versions()[-1] == 16
+        assert app.migration_runner.applied_versions()[-1] == 17
     finally:
         app.stop()

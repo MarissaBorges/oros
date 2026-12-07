@@ -34,7 +34,7 @@ django.setup()
 @pytest.fixture
 def env(tmp_path):
     db = SQLiteDatabase(tmp_path / "handoff.sqlite3")
-    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 17))
+    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 18))
     repo = SpectorRepository(db)
     bus = EventBus()
     catalog = ServiceCatalog(repo)

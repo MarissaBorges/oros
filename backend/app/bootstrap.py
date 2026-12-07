@@ -38,6 +38,7 @@ from backend.core.application_context import ApplicationContext
 from backend.core.event_bus import EventBus
 from backend.core.model_router import DefaultModelRouter
 from backend.spector.agents import SpectorAgents
+from backend.spector.analytics import SpectorAnalytics
 from backend.spector.approvals import OutreachApprovalService
 from backend.spector.campaigns import CampaignManager
 from backend.spector.channels import OutreachDispatcher, SimulatedChannelAdapter
@@ -707,6 +708,7 @@ def create_application(
         events=event_bus,
     )
     spector_conversations.handoff_service = spector_handoff
+    spector_analytics = SpectorAnalytics(spector_repository, config=config_manager)
     spector_dossier = OpportunityDossierService(
         spector_repository,
         spector_campaigns,
@@ -772,6 +774,7 @@ def create_application(
         spector_conversations=spector_conversations,
         spector_handoff=spector_handoff,
         spector_policies=spector_policies,
+        spector_analytics=spector_analytics,
         local_model_provider=local_model_provider,
         cognitive_engine=cognitive_engine,
         evidence_tracker=evidence_tracker,

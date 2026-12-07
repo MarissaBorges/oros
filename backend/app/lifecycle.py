@@ -82,6 +82,7 @@ class OrosApplication:
         spector_conversations: Any | None = None,
         spector_handoff: Any | None = None,
         spector_policies: Any | None = None,
+        spector_analytics: Any | None = None,
         local_model_provider: ModelProvider | None = None,
         cognitive_engine: CognitiveEngine | None = None,
         evidence_tracker: EvidenceTracker | None = None,
@@ -134,6 +135,7 @@ class OrosApplication:
         self.spector_conversations = spector_conversations
         self.spector_handoff = spector_handoff
         self.spector_policies = spector_policies
+        self.spector_analytics = spector_analytics
         self.local_model_provider = local_model_provider
         self.cognitive_engine = cognitive_engine
         self.evidence_tracker = evidence_tracker

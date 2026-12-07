@@ -33,6 +33,7 @@ Fonte: `spector.md` §5 e §13 F04. Banco: o mesmo SQLite WAL do Core, migraçã
 - F15 acrescenta controle persistente do modo de atendimento por conversa (`spector_conversation_control`) na migração 15 (`auto_authorized`, `approve_each`, `human_only`, pausa e contagem de respostas).
 - F16 reutiliza `spector_handoff` (migração 6) e atualiza `spector_conversation_control`/`spector_opportunity_state` ao transferir e resolver atendimentos humanos, sem nova migração.
 - F17 acrescenta lista global de supressão (`spector_suppression_list`), máquina de estado de proteção (`spector_protection_state`), auditoria imutável (`spector_protection_audit`) e telemetria de entregas/recusas (`spector_delivery_telemetry`) na migração 16.
+- F18 acrescenta spans imutáveis (`spector_trace_span`) na migração 17 para correlacionar execuções e consultar métricas agregadas com `model_usage`.
 
 ## Limites desta fase
 

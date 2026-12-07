@@ -243,7 +243,7 @@ def test_etapa1_integrated_offline_e2e_pyramid(tmp_path: Path) -> None:
         health = app.health_check()
         assert health["state"] == LifecycleState.RUNNING.value
         assert health["db_ok"] is True
-        assert [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] == health["migrations"]
+        assert [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] == health["migrations"]
         assert health["observability"]["metrics_ready"] is True
 
         app.context.config_manager.update(

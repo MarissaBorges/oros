@@ -25,7 +25,7 @@ from backend.spector.strategy import SalesStrategyEngine
 @pytest.fixture
 def env(tmp_path):
     db = SQLiteDatabase(tmp_path / "conversations.sqlite3")
-    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 17))
+    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 18))
     repo = SpectorRepository(db)
     bus = EventBus()
     catalog = ServiceCatalog(repo)
@@ -194,7 +194,7 @@ def test_bootstrap_wires_conversations_and_respects_disabled_flag(tmp_path):
     try:
         assert app.spector_conversations.repository.db.db_path == app.db.db_path
         assert app.spector_conversations.channels is app.spector_channels
-        assert app.migration_runner.applied_versions()[-1] == 16
+        assert app.migration_runner.applied_versions()[-1] == 17
         with pytest.raises(RuntimeError, match="disabled"):
             app.spector_conversations.get_control("spc_missing")
     finally:

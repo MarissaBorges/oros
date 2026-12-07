@@ -7,6 +7,7 @@ from .views import (
     campaign_cancel,
     campaign_detail,
     campaign_events_stream,
+    campaign_metrics,
     campaign_opportunities,
     campaign_pause,
     campaign_resume,
@@ -32,6 +33,7 @@ from .views import (
     services_collection,
     services_page,
     status,
+    trace_detail,
 )
 
 urlpatterns = [
@@ -65,5 +67,7 @@ urlpatterns = [
     path("handoffs", handoffs_collection, name="spector-handoffs"),
     path("handoffs/<str:handoff_id>/accept", handoff_accept, name="spector-handoff-accept"),
     path("handoffs/<str:handoff_id>/resolve", handoff_resolve, name="spector-handoff-resolve"),
+    path("campaigns/<str:campaign_id>/metrics", campaign_metrics, name="spector-campaign-metrics"),
+    path("traces/<str:trace_id>", trace_detail, name="spector-trace-detail"),
     path("campaigns/<str:campaign_id>/events", campaign_events_stream, name="spector-campaign-events"),
 ]

@@ -4,7 +4,7 @@
 
 ## Active
 
-Nenhuma fase Spector em execução; F18 é a próxima (início da Etapa 07). `SPECTOR-SEC-01` e `SPECTOR-VAL-01` permanecem abertas entre fases.
+Nenhuma fase Spector em execução; F19 é a próxima. `SPECTOR-SEC-01` (prevista para fechar na F19) e `SPECTOR-VAL-01` permanecem abertas entre fases.
 
 ### SPECTOR-VAL-01 — Validação F07 com fontes públicas reais
 
@@ -33,6 +33,19 @@ Nenhuma fase Spector em execução; F18 é a próxima (início da Etapa 07). `SP
 - Next action: manter visível em cada atualização de fase; não marcar concluída por avanço de F07–F20.
 
 ## Completed
+
+### SPECTOR-F18 — [Spector · Etapa 07] Observabilidade e analytics
+
+- Status: completed (offline)
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: consolidar métricas por campanha, consumo de tokens/custos por provider via `model_usage` e correlação por `trace_id`.
+- Acceptance criteria:
+  - [x] `spector_trace_span` imutável na migração 17 com `record_span` e `trace_timeline`
+  - [x] `SpectorAnalytics.campaign_metrics` calculado diretamente do SQLite e `model_usage`
+  - [x] Rotas `/campaigns/<id>/metrics` e `/traces/<trace_id>`; testes F18, regressão offline e Django check
+- Evidence: `docs/spector/phases/F18_AUDIT.md`; 2 testes F18, 83 F04–F18, 285 regressão offline e Django check (0 issues).
+- Next action: F19 Segurança e resiliência (incluindo `SPECTOR-SEC-01`); preservar `SPECTOR-VAL-01`.
 
 ### SPECTOR-F17 — [Spector · Etapa 06] Políticas de atendimento e proteção
 

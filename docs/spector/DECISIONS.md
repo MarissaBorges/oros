@@ -37,3 +37,5 @@
 20. Human Handoff F16 reutiliza `spector_handoff` sem migração extra, pausa automação/cancela fila outbox antes de emitir evento único `spector.human_handoff_required` e bloqueia automação durante `human_only` até resolução explícita por ator humano. Estado: implementado e testado offline em F16.
 
 21. Proteção de envio F17 centraliza atrasos variáveis, cadência inter-destinatários, limites diários, supressão global entre campanhas e suspensão automática >= 24h em `OutreachPolicyGuard`, conectada obrigatoriamente antes de todo despacho em `OutreachDispatcher`. Estado: implementado e testado offline em F17 (encerra Etapa 06 / Marco 2).
+
+22. Analytics F18 calcula todas as métricas do funil diretamente do SQLite e lê tokens/custos do ledger compartilhado `model_usage`, registrando correlação ponta a ponta em `spector_trace_span` imutável. Estado: implementado e testado offline em F18.

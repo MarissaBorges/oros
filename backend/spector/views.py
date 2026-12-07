@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from backend.app.bootstrap import get_application
 from backend.config.config_manager import ConfigManager
+from .analytics import SpectorAnalytics
 from .approvals import ApprovalError, ApprovalNotFound, OutreachApprovalService
 from .campaigns import CampaignManager, CampaignNotFound
 from .channels import ChannelDeliveryError, OutreachDispatcher, WhatsAppWebBotAdapter
@@ -74,6 +75,13 @@ def _handoffs() -> HandoffService:
     return HandoffService(
         app.spector_repository, conversations, channels, campaigns=_campaigns()
     )
+
+
+def _analytics() -> SpectorAnalytics:
+    app = get_application()
+    if app.spector_analytics is not None:
+        return app.spector_analytics
+    return SpectorAnalytics(app.spector_repository)
 
 
 def _dossier() -> OpportunityDossierService:
@@ -600,5 +608,25 @@ def handoff_resolve(request, handoff_id: str):
         return JsonResponse(
             _handoffs().resolve_handoff(handoff_id, resolved_by=resolved_by, resume_mode=resume_mode)
         )
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@require_GET
+def campaign_metrics(request, campaign_id: str):
+    if error := _availability_error(request):
+        return error
+    try:
+        return JsonResponse(_analytics().campaign_metrics(campaign_id))
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@require_GET
+def trace_detail(request, trace_id: str):
+    if error := _availability_error(request):
+        return error
+    try:
+        return JsonResponse({"trace_id": trace_id, "spans": _analytics().trace_timeline(trace_id)})
     except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
         return _error(exc)
