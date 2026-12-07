@@ -39,16 +39,6 @@
 - Evidence: [fase-2-7-validation.md](notes/fase-2-7-validation.md); `tests/speech/test_vad_e2.py` + `tests/speech/test_whisper_pipeline_e2.py` (`10 passed in 1.37s` após F28); benchmark sintético 18 amostras: WER `0.2426` (`base`) → `0.1541` (`small`), recall `14/22` → `19/22`, correções incorretas `0/18`.
 - Next action: Executar `HF_HUB_OFFLINE=1 .venv/bin/python tests/benchmarks/benchmark_whisper_f27.py --manifest <caminho>` com gravações reais autorizadas do operador e fechar Decisão #5 (§17).
 
-### VOICE-F06 — [Voice Runtime · Fase 6] Full duplex, barge-in e cancelamento de eco
-
-- Status: backlog
-- Created: 2026-12-07
-- Updated: 2026-12-07
-- Objective: Implementar sessão full duplex com AEC adaptativo em software, guarda textual residual e `BargeInController` com cercamento por `generation_id`/`turn_id`.
-- Acceptance criteria:
-  - [ ] Captura ativa durante reprodução, barge-in interrompe playback/TTS/LLM sem emitir segmentos obsoletos e AEC suprime eco simulado
-- Next action: Executar após F05.
-
 ### VOICE-F07 — [Voice Runtime · Fase 7] Recursos e integração com o Core
 
 - Status: backlog
@@ -90,6 +80,17 @@
 - Next action: Executar após F09.
 
 ## Completed
+
+### VOICE-F06 — [Voice Runtime · Fase 6] Full duplex, barge-in e cancelamento de eco
+
+- Status: completed
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Implementar sessão full duplex com AEC adaptativo em software, guarda textual residual e `BargeInController` com cercamento por `generation_id`/`turn_id`.
+- Acceptance criteria:
+  - [x] Captura ativa durante reprodução, barge-in interrompe playback/TTS/LLM sem emitir segmentos obsoletos e AEC suprime eco simulado
+- Evidence: `tests/speech/test_full_duplex_barge_in_f06.py` (`2 passed in 0.98s`), `docs/voice/VOICE_RUNTIME_ARCHITECTURE.md`, `docs/voice/AUDIO_DIAGNOSTICS_GUIDE.md`.
+- Next action: Completed
 
 ### VOICE-F05 — [Voice Runtime · Fase 5] TTS incremental e reprodução contínua
 

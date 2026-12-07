@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .aec import AecTelemetry, ResidualTextEchoGuard, SoftwareEchoCanceller, probe_system_aec
+from .barge_in import BargeInController, BargeInDecision
 from .bus import VoiceEventDispatcher
 from .capture import (
     ContinuousAudioCapture,
@@ -19,6 +21,7 @@ from .protocols import (
     StreamingAsrProtocol,
     VoiceCancellationToken,
 )
+from .session import RealtimeVoiceSession
 from .streaming_asr import IncrementalTextMerger, WindowedStreamingAsrEngine
 from .streaming_vad import StreamingVad, StreamingVadOutcome
 from .text_chunker import IncrementalTextChunker
@@ -27,8 +30,11 @@ from .tts_pipeline import IncrementalTtsPipeline
 from .turn_manager import PreparedVoiceContext, VoiceTurnManager
 
 __all__ = [
+    "AecTelemetry",
     "AudioCaptureProtocol",
     "AudioPlaybackProtocol",
+    "BargeInController",
+    "BargeInDecision",
     "BoundedEventQueue",
     "ContinuousAudioCapture",
     "ContinuousAudioPlayback",
@@ -38,9 +44,12 @@ __all__ = [
     "IncrementalTtsProtocol",
     "PiperIncrementalTtsEngine",
     "PreparedVoiceContext",
+    "RealtimeVoiceSession",
+    "ResidualTextEchoGuard",
     "SimulatedAudioCapture",
     "SimulatedAudioPlayback",
     "SimulatedIncrementalTtsEngine",
+    "SoftwareEchoCanceller",
     "StreamingAsrProtocol",
     "StreamingVad",
     "StreamingVadOutcome",
@@ -53,4 +62,5 @@ __all__ = [
     "build_capture_command",
     "build_playback_command",
     "list_audio_devices",
+    "probe_system_aec",
 ]
