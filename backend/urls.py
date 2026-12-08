@@ -1,6 +1,6 @@
 from django.urls import include, path
 
-from . import views
+from . import vault_bridge, views
 
 
 urlpatterns = [
@@ -24,8 +24,24 @@ urlpatterns = [
     path("api/capabilities/open", views.desktop_open, name="desktop-open"),
     path("api/browser/sessions", views.browser_sessions, name="browser-sessions"),
     path("api/browser/navigate", views.browser_navigate, name="browser-navigate"),
+    path("api/vault/info", vault_bridge.vault_info, name="vault-info"),
+    path("api/vault/tree", vault_bridge.vault_tree, name="vault-tree"),
     path("api/vault/notes", views.vault_notes, name="vault-notes"),
-    path("api/vault/note", views.vault_note, name="vault-note"),
+    path("api/vault/note", vault_bridge.vault_note_v2, name="vault-note"),
+    path("api/vault/asset", vault_bridge.vault_asset, name="vault-asset"),
+    path("api/vault/templates", vault_bridge.vault_templates, name="vault-templates"),
+    path("api/vault/from-template", vault_bridge.vault_from_template, name="vault-from-template"),
+    path("api/vault/books", vault_bridge.vault_books, name="vault-books"),
+    path("api/vault/books/status", vault_bridge.vault_books_status, name="vault-books-status"),
+    path("api/vault/books/search", vault_bridge.vault_books_search, name="vault-books-search"),
+    path("api/vault/bases", vault_bridge.vault_bases, name="vault-bases"),
+    path("api/vault/canvas", vault_bridge.vault_canvas, name="vault-canvas"),
+    path("api/vault/git/status", vault_bridge.vault_git_status, name="vault-git-status"),
+    path("api/vault/git/log", vault_bridge.vault_git_log, name="vault-git-log"),
+    path("api/vault/git/diff", vault_bridge.vault_git_diff, name="vault-git-diff"),
+    path("api/vault/git/commit", vault_bridge.vault_git_commit, name="vault-git-commit"),
+    path("api/vault/git/sync", vault_bridge.vault_git_sync, name="vault-git-sync"),
+    path("api/vault/git/config", vault_bridge.vault_git_config, name="vault-git-config"),
     path("api/terminal/run", views.terminal_run, name="terminal-run"),
     path("api/context/active", views.context_active, name="context-active"),
     path("api/sentinel/status", views.sentinel_status, name="sentinel-status"),
