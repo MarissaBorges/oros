@@ -4,7 +4,7 @@ const STORAGE_KEY = "oros_v2_test_state_v1";
 export const WELCOME_SEEN_KEY = "oros_v2_test_welcome_seen_v1";
 
 export const MODULES = [
-  { id: "dashboard", label: "Dashboard", icon: "space_dashboard", subtitle: "VISÃO GERAL OPERACIONAL · SANDBOX LOCAL" },
+  { id: "dashboard", label: "Dashboard", icon: "space_dashboard", subtitle: "VISÃO GERAL OPERACIONAL · O.R.O.S. RUNTIME" },
   { id: "immersion", label: "Immersion", icon: "orbit", subtitle: "CÂMARA DO NÚCLEO · VOZ FULL-DUPLEX" },
   { id: "projects", label: "Projects", icon: "folder_code", subtitle: "WORKSPACES /DEV · ANTIGRAVITY & GIT" },
   { id: "knowledge", label: "Knowledge", icon: "menu_book", subtitle: "VAULT OBSIDIAN · /home/borges/minha-mente" },
@@ -14,25 +14,27 @@ export const MODULES = [
   { id: "pulse", label: "Pulse", icon: "timeline", subtitle: "EVENT BUS 14.8 Hz · TELEMETRIA EM TEMPO REAL" },
   { id: "memory", label: "Memory", icon: "neurology", subtitle: "SQLITE FTS5 · MEMÓRIA DE TRABALHO E APRENDIZAGEM" },
   { id: "command", label: "Command", icon: "terminal", subtitle: "TERMINAL SANDBOX · ALLOWLIST EXECUTION GATEWAY" },
-  { id: "automations", label: "Automations", icon: "account_tree", subtitle: "FLUXOS LOCAIS & CONTROLE VIA O.R.O.S." },
+  { id: "automations", label: "Automations", icon: "account_tree", subtitle: "SPECTOR, MÓDULOS O.R.O.S. & FLUXOS LOCAIS" },
   { id: "chat", label: "Chat", icon: "forum", subtitle: "CONVERSAS · PERSONA O.R.O.S. (SENHOR)" },
   { id: "system", label: "System", icon: "monitoring", subtitle: "ARCH LINUX · HYPRLAND · GTX 1650 (4 GB VRAM)" },
   { id: "config", label: "Config", icon: "tune", subtitle: "OROS STUDIO · TEMAS, VOZ, IA & GUARDIAN" },
 ];
 
-/**
- * Contrato de acoplamento futuro ao backend Django/SSE (mantido desacoplado nesta pasta de teste).
- * Quando promovido para `frontend/`, cada método substitui a mutação local por `fetch()` / `EventSource`.
- */
 export const OrosBackendAdapterContract = {
-  mode: "decoupled-sandbox",
+  mode: "live-django",
   endpoints: {
     health: "/api/foundation/health",
+    dashboard: "/api/dashboard/summary",
     chatStream: "/api/chat/stream",
+    chatHistory: "/api/chat/history",
     voiceRealtime: "/api/voice/realtime/status",
-    approvals: "/api/approvals",
-    vault: "/api/vault/notes",
+    voiceEvents: "/api/voice/realtime/events",
+    guardian: "/api/guardian",
+    tasks: "/api/runtime/tasks",
+    vault: "/api/vault/info",
     antigravity: "/api/code/agy",
+    spector: "/api/spector/overview",
+    preferences: "/api/user/preferences",
   },
 };
 
@@ -653,6 +655,70 @@ class OrosStore {
   updatePrefs(patch) {
     this.state.prefs = { ...this.state.prefs, ...patch };
     this.notify("prefs");
+    this._schedulePrefsSync();
+  }
+
+  _buildBackendPrefsPayload() {
+    const p = this.state.prefs || {};
+    return {
+      theme: p.theme,
+      uiScale: Number(p.uiScale) || 100,
+      cornerTicks: Boolean(p.cornerTicks),
+      scanlines: Boolean(p.scanlines),
+      bootOnLoad: Boolean(p.bootOnLoad),
+      sttModel: p.sttModel || "small",
+      voice: p.ttsVoice || "en-AU-WilliamMultilingualNeural",
+    };
+  }
+
+  _schedulePrefsSync() {
+    if (typeof fetch === "undefined") return;
+    clearTimeout(this._prefsSyncTimer);
+    this._prefsSyncTimer = setTimeout(() => {
+      fetch("/api/user/preferences", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(this._buildBackendPrefsPayload()),
+      }).catch(() => {});
+    }, 350);
+  }
+
+  async hydratePreferencesFromBackend() {
+    const boot = typeof window !== "undefined" ? window.__OROS_USER_PREFS__ : null;
+    if (boot && typeof boot === "object") {
+      this._mergeBackendPrefs(boot);
+    }
+    try {
+      const res = await fetch("/api/user/preferences", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        const remote = data?.preferences || data;
+        if (remote && typeof remote === "object") {
+          this._mergeBackendPrefs(remote);
+        }
+      }
+    } catch {
+      // keep local prefs when offline
+    }
+  }
+
+  _mergeBackendPrefs(remote) {
+    const validThemes = new Set([
+      "synaptic", "aurora-glass", "spatial-vision", "eclipse-void", "solaris-gold",
+      "minimal-edition", "minimal-light", "paper-ink", "cyber-telemetry",
+      "phosphor-crt", "braun-carbon", "ind-grid", "terminal-zsh",
+    ]);
+    const patch = {};
+    if (remote.theme && validThemes.has(remote.theme)) patch.theme = remote.theme;
+    if (typeof remote.uiScale === "number") patch.uiScale = remote.uiScale;
+    if (typeof remote.cornerTicks === "boolean") patch.cornerTicks = remote.cornerTicks;
+    if (typeof remote.scanlines === "boolean") patch.scanlines = remote.scanlines;
+    if (typeof remote.sttModel === "string") patch.sttModel = remote.sttModel;
+    if (typeof remote.voice === "string") patch.ttsVoice = remote.voice;
+    if (Object.keys(patch).length > 0) {
+      this.state.prefs = { ...this.state.prefs, ...patch };
+      this.notify("prefs");
+    }
   }
 
   updateDashboardConfig(patch) {

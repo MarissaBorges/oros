@@ -1,5 +1,6 @@
 /* Module 02: Immersion Workspace (Núcleo oficial nucleo_orbital_oros + 4 Quadrantes + Modo Zen + Life State) */
 
+import { apiPost } from "../api-client.js";
 import { mountOrosCore } from "../core-engine.js";
 import { LIFE_STATES } from "../life-state.js";
 import { scrambleReveal, typewriteOnce } from "../text-fx.js";
@@ -310,30 +311,38 @@ export function render(container, { store, lifeState, shell, esc }) {
     const promptInp = container.querySelector("#imm-prompt-input");
     promptInp?.addEventListener("focus", () => lifeState.pulseAttention("Foco no prompt da Câmara"));
 
-    container.querySelector("#imm-prompt-form")?.addEventListener("submit", (e) => {
+    container.querySelector("#imm-prompt-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const text = (promptInp.value || "").trim();
       if (!text) return;
       promptInp.value = "";
       lastUserLine = text;
       lifeState.set("thinking", { source: "ORCHESTRATOR", reason: `Processando "${text}"` });
-      clearTimeout(voiceTimer);
       coreCtrl?.burst(0.8);
       immFxCtrl?.pulseBurst();
-      voiceTimer = setTimeout(() => {
-        lastOrosLine = `Compreendido, Senhor. Artefatos sincronizados para "${text}" sem sair da câmara.`;
-        lifeState.set("communicating", { source: "VOICE", reason: "Resposta vocal", durationMs: 1400 });
-        draw();
-        const lineEl = container.querySelector("#imm-oros-line");
-        if (lineEl) {
-          stopOrosFx?.();
-          stopOrosFx = typewriteOnce(lineEl, lastOrosLine, { store, speedMs: 22 });
-        }
-      }, 650);
+      draw();
+      try {
+        const res = await apiPost("/api/chat", { message: text });
+        lastOrosLine = res?.answer || `Compreendido, Senhor. "${text}" processado.`;
+      } catch {
+        lastOrosLine = `Compreendido, Senhor. Artefatos sincronizados para "${text}" (modo local).`;
+      }
+      lifeState.set("communicating", { source: "VOICE", reason: "Resposta vocal", durationMs: 1400 });
+      draw();
+      const lineEl = container.querySelector("#imm-oros-line");
+      if (lineEl) {
+        stopOrosFx?.();
+        stopOrosFx = typewriteOnce(lineEl, lastOrosLine, { store, speedMs: 22 });
+      }
     });
   }
 
   function runVoiceCycle() {
+    const rt = window.orosTestApp?.rtVoice;
+    if (rt && typeof rt.toggleSession === "function") {
+      rt.toggleSession();
+      return;
+    }
     clearTimeout(voiceTimer);
     if (lifeState.getState() === "listening") {
       lifeState.set("thinking", { source: "VOICE", reason: "Transcrevendo entrada VAD" });
@@ -355,6 +364,13 @@ export function render(container, { store, lifeState, shell, esc }) {
   }
 
   draw();
+
+  const unsubRtVoice = window.orosTestApp?.rtVoice?.subscribe?.((ev) => {
+    if (ev?.type === "asr_final" && ev.text) {
+      lastUserLine = ev.text;
+      draw();
+    }
+  });
 
   unsubLife = lifeState.subscribe((nextState, meta) => {
     coreCtrl?.setState(nextState);
@@ -385,5 +401,6 @@ export function render(container, { store, lifeState, shell, esc }) {
     coreCtrl?.destroy();
     unsubLife?.();
     unsubStore?.();
+    unsubRtVoice?.();
   };
 }

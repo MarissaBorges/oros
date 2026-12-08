@@ -1,5 +1,6 @@
-/* Module 06: Focus & Deep Work (Interactive Countdown + Objectives + Cognitive Shield + WebAudio Ambient) */
+/* Module 06: Focus & Deep Work (Countdown + Real /api/context/active + /api/runtime/message + WebAudio Ambient) */
 
+import { apiGet, apiPost } from "../api-client.js";
 import { updateFlipClock } from "../motion.js";
 
 function formatTimer(sec) {
@@ -13,6 +14,21 @@ export function render(container, { store, shell, esc }) {
   let audioCtx = null;
   let noiseNode = null;
   let gainNode = null;
+  let activeWindowLabel = "";
+  let unmounted = false;
+
+  async function refreshActiveContext() {
+    try {
+      const ctx = await apiGet("/api/context/active");
+      if (unmounted) return;
+      if (ctx?.active_window?.title || ctx?.window?.title) {
+        activeWindowLabel = ctx.active_window?.title || ctx.window?.title;
+        draw();
+      }
+    } catch {
+      // ignore offline
+    }
+  }
 
   function stopAmbient() {
     try {
@@ -104,11 +120,11 @@ export function render(container, { store, shell, esc }) {
 
     container.innerHTML = `
       <div class="grid-12">
-        <!-- LEFT: TIMER STAGE -->
         <section class="panel corner-tick col-span-7" style="align-items:center;text-align:center;justify-content:center;gap:20px;">
           <div class="chip-row">
             <span class="badge ${f.running ? "badge-success" : "badge-accent"}">${f.running ? "EM SESSÃO PROFUNDA" : "PRONTO PARA FLUXO"}</span>
             <span class="badge">${esc(activeObj?.project || "oros")}</span>
+            ${activeWindowLabel ? `<span class="badge">${esc(activeWindowLabel)}</span>` : ""}
           </div>
 
           <div class="focus-ring-wrap ${f.running ? "focus-running" : ""}">
@@ -148,7 +164,6 @@ export function render(container, { store, shell, esc }) {
           </div>
         </section>
 
-        <!-- RIGHT: SHIELD + OBJECTIVES -->
         <aside class="col-span-5" style="display:flex;flex-direction:column;gap:var(--space-4);">
           <article class="panel">
             <header class="panel-head">
@@ -182,7 +197,7 @@ export function render(container, { store, shell, esc }) {
             <header class="panel-head">
               <div>
                 <h2 class="panel-title">Objetivos deste Bloco</h2>
-                <p class="panel-sub">Compromissos capturados pela conversa</p>
+                <p class="panel-sub">Compromissos sincronizados com /api/runtime/message</p>
               </div>
               <span class="mono kicker">${f.objectives.filter((o) => o.done).length}/${f.objectives.length}</span>
             </header>
@@ -221,6 +236,9 @@ export function render(container, { store, shell, esc }) {
     container.querySelector("#focus-start-pause")?.addEventListener("click", () => {
       f.running = !f.running;
       store.emitEvent("FOCUS", f.running ? "focus.started" : "focus.paused", { remainingSec: f.remainingSec }, 1.2);
+      apiPost("/api/runtime/message", {
+        message: f.running ? `Iniciando bloco de foco de ${f.durationMin} minutos: ${activeObj?.title || "Foco"}` : "Pausando bloco de foco",
+      }).catch(() => {});
       store.save();
       ensureTicker();
       draw();
@@ -268,8 +286,10 @@ export function render(container, { store, shell, esc }) {
 
   draw();
   ensureTicker();
+  refreshActiveContext();
 
   return () => {
+    unmounted = true;
     clearInterval(intervalId);
     stopAmbient();
   };

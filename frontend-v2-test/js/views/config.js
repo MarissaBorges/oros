@@ -1,5 +1,6 @@
 /* Module 14: O.R.O.S. Unified Control Studio (9 Abas Internas, 12 Temas Curados OKLCH, 9 Fontes, 8 Arquiteturas, 32 Fundos, 19 Boots & Dashboard) */
 
+import { apiPost } from "../api-client.js";
 import { WELCOME_SEEN_KEY } from "../store.js";
 import { BACKGROUND_MODES } from "../backgrounds.js";
 import { BOOT_STYLES, WELCOME_STYLES } from "../boot-welcome.js";
@@ -1832,18 +1833,27 @@ export function render(container, { store, lifeState, shell, esc }) {
     });
 
     // Tab 8: Sistema
-    container.querySelector("#cfg-voice-profile")?.addEventListener("change", (e) => store.updatePrefs({ voiceProfile: e.target.value }));
+    container.querySelector("#cfg-voice-profile")?.addEventListener("change", (e) => {
+      store.updatePrefs({ voiceProfile: e.target.value });
+      apiPost("/api/voice/config", { voice: e.target.value }).catch(() => {});
+    });
     container.querySelector("#cfg-speech-rate")?.addEventListener("input", (e) => {
       const v = Number(e.target.value);
       const lbl = container.querySelector("#cfg-speech-val");
       if (lbl) lbl.textContent = String(v);
       store.updatePrefs({ speechRate: v });
+      apiPost("/api/voice/config", { rate: `${v >= 1 ? "+" : ""}${Math.round((v - 1) * 100)}%` }).catch(() => {});
     });
-    container.querySelector("#cfg-wake-word")?.addEventListener("change", (e) => store.updatePrefs({ wakeWord: e.target.checked }));
+    container.querySelector("#cfg-wake-word")?.addEventListener("change", (e) => {
+      const enabled = e.target.checked;
+      store.updatePrefs({ wakeWord: enabled });
+      apiPost("/api/voice/wake/toggle", { enabled }).catch(() => {});
+    });
     container.querySelector("#cfg-test-voice")?.addEventListener("click", () => {
       lifeState.set("communicating", { source: "VOICE", reason: "Teste de síntese Piper", durationMs: 1300 });
+      window.orosTestApp?.rtVoice?.enqueueSpeech?.("Pronto para servir, Senhor.");
       shell.notifyUser({
-        title: "Teste de voz Piper",
+        title: "Teste de voz O.R.O.S.",
         detail: `"Pronto para servir, Senhor." (${store.state.prefs.voiceProfile})`,
         module: "Config",
         statusLabel: "Voz",

@@ -1,5 +1,6 @@
-/* Module 08: Pulse & Telemetry (Live SVG Oscilloscope + Reactive Event Stream + JSON Inspector) */
+/* Module 08: Pulse & Telemetry (Live SVG Oscilloscope + Real Foundation Health/Notifications + Event Stream) */
 
+import { apiGet } from "../api-client.js";
 import { animateElementPop } from "../motion.js";
 
 export function render(container, { store, esc }) {
@@ -9,6 +10,39 @@ export function render(container, { store, esc }) {
   let phase = 0;
   let rafId = null;
   let unsub = null;
+  let unmounted = false;
+
+  async function pullBackendTelemetry() {
+    try {
+      const [health, notifs] = await Promise.allSettled([
+        apiGet("/api/foundation/health"),
+        apiGet("/api/runtime/notifications"),
+      ]);
+      if (unmounted) return;
+      if (health.status === "fulfilled" && health.value?.ok) {
+        store.emitEvent("FOUNDATION", "health.snapshot", health.value, 3.2);
+      }
+      if (notifs.status === "fulfilled" && Array.isArray(notifs.value?.notifications)) {
+        notifs.value.notifications.slice(0, 8).forEach((n) => {
+          const exists = store.state.pulseEvents.some((ev) => ev.id === `rt-${n.id}`);
+          if (!exists) {
+            store.state.pulseEvents.unshift({
+              id: `rt-${n.id}`,
+              time: new Date().toTimeString().slice(0, 8),
+              source: "RUNTIME",
+              name: n.event_type || n.title || "notification",
+              corr: n.task_id || "rt",
+              latencyMs: 2.0,
+              payload: n,
+            });
+          }
+        });
+      }
+      draw();
+    } catch {
+      // keep local event buffer offline
+    }
+  }
 
   function buildPath(amp, freq, offset, width = 760, height = 140) {
     const pts = [];
@@ -64,6 +98,7 @@ export function render(container, { store, esc }) {
             <h2 class="panel-title">Sinal do Barramento (Core &amp; Voz)</h2>
           </div>
           <div class="chip-row">
+            <button type="button" id="pulse-sync-btn" class="btn btn-sm">Sincronizar Backend</button>
             <button type="button" id="pulse-emit-test" class="btn btn-sm">Emitir Pulso</button>
             <button type="button" id="pulse-live-toggle" class="btn btn-sm ${live ? "btn-primary" : ""}">${live ? "Ao Vivo" : "Pausado"}</button>
           </div>
@@ -121,6 +156,7 @@ export function render(container, { store, esc }) {
       </div>
     `;
 
+    container.querySelector("#pulse-sync-btn")?.addEventListener("click", pullBackendTelemetry);
     container.querySelector("#pulse-live-toggle")?.addEventListener("click", () => {
       live = !live;
       draw();
@@ -148,11 +184,13 @@ export function render(container, { store, esc }) {
   }
 
   draw();
+  pullBackendTelemetry();
   unsub = store.subscribe((_s, topic) => {
     if (topic === "pulse") draw();
   });
 
   return () => {
+    unmounted = true;
     cancelAnimationFrame(rafId);
     unsub?.();
   };

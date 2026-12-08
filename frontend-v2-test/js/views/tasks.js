@@ -1,5 +1,6 @@
-/* Module 07: Tasks & Execution (List + Kanban + Guardian P0-P4 Approvals + Evidence Enforcement) */
+/* Module 07: Tasks & Execution (Real /api/runtime/tasks + /api/guardian + Evidence Enforcement) */
 
+import { apiGet, apiPost } from "../api-client.js";
 import { triggerShake } from "../motion.js";
 
 const STATE_LABELS = {
@@ -7,13 +8,72 @@ const STATE_LABELS = {
   awaiting_approval: "AGUARDANDO APROVAÇÃO",
   queued: "NA FILA",
   completed: "CONCLUÍDA",
+  paused: "PAUSADA",
+  cancelled: "CANCELADA",
+  failed: "FALHOU",
 };
 
 export function render(container, { store, lifeState, shell, esc }) {
   let filter = "all";
-  let viewMode = "list"; // list | kanban
+  let viewMode = "list";
   let selectedId = store.state.tasks[0]?.id || null;
   let showNewForm = false;
+  let unmounted = false;
+
+  async function syncTasksFromServer() {
+    try {
+      const [rtRes, guardRes] = await Promise.allSettled([
+        apiGet("/api/runtime/tasks"),
+        apiGet("/api/guardian"),
+      ]);
+      if (unmounted) return;
+      const merged = [];
+      if (guardRes.status === "fulfilled" && Array.isArray(guardRes.value?.pending)) {
+        guardRes.value.pending.forEach((g) => {
+          merged.push({
+            id: g.id,
+            backendType: "guardian",
+            title: g.action || "Aprovação Guardian",
+            project: "guardian",
+            state: "awaiting_approval",
+            priority: "ALTA",
+            due: g.created_at ? new Date(g.created_at * 1000).toLocaleTimeString("pt-BR") : "agora",
+            estimate: "P3",
+            permission: "P3",
+            evidence: "",
+            vaultNoteId: "etapa-1-arquitetura",
+            desc: `Recurso: ${g.resource || "sistema"}`,
+          });
+        });
+      }
+      if (rtRes.status === "fulfilled" && Array.isArray(rtRes.value?.tasks)) {
+        rtRes.value.tasks.forEach((t) => {
+          merged.push({
+            id: t.id,
+            backendType: "runtime",
+            title: t.title || t.task_type || t.id,
+            project: t.task_type || "runtime",
+            state: t.state || "queued",
+            priority: "MÉDIA",
+            due: t.updated_at ? String(t.updated_at).slice(11, 16) : "hoje",
+            estimate: "runtime",
+            permission: t.permission_level || "P1",
+            evidence: Array.isArray(t.evidences) && t.evidences.length ? String(t.evidences[0].summary || "verificada") : "",
+            vaultNoteId: "etapa-1-arquitetura",
+            desc: t.description || `Tarefa do Background Runtime (${t.state}).`,
+          });
+        });
+      }
+      if (merged.length > 0) {
+        store.state.tasks = merged;
+        if (!merged.some((t) => t.id === selectedId)) selectedId = merged[0].id;
+        store.notify("tasks");
+        draw();
+      }
+    } catch {
+      // keep local tasks offline
+    }
+  }
 
   function draw() {
     const tasks = store.state.tasks;
@@ -32,6 +92,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         </div>
 
         <div class="chip-row">
+          <button type="button" id="t-sync-btn" class="btn btn-sm">Sincronizar</button>
           <button type="button" id="t-mode-list" class="chip ${viewMode === "list" ? "active" : ""}">Lista</button>
           <button type="button" id="t-mode-kanban" class="chip ${viewMode === "kanban" ? "active" : ""}">Kanban</button>
           <button type="button" id="t-new-btn" class="btn btn-primary btn-sm">
@@ -124,7 +185,7 @@ export function render(container, { store, lifeState, shell, esc }) {
                           <h2 class="panel-title" style="font-size:var(--text-lg);">${esc(selected.title)}</h2>
                           <span class="mono" style="font-size:11px;color:var(--text-muted);">${esc(selected.project)} · ${esc(selected.due)}</span>
                         </div>
-                        <span class="badge ${selected.state === "awaiting_approval" ? "badge-warning" : selected.state === "completed" ? "badge-success" : "badge-accent"}">${STATE_LABELS[selected.state]}</span>
+                        <span class="badge ${selected.state === "awaiting_approval" ? "badge-warning" : selected.state === "completed" ? "badge-success" : "badge-accent"}">${STATE_LABELS[selected.state] || esc(selected.state)}</span>
                       </header>
 
                       <p style="margin:0;font-size:var(--text-sm);color:var(--text-soft);">${esc(selected.desc)}</p>
@@ -139,6 +200,15 @@ export function render(container, { store, lifeState, shell, esc }) {
                                 <button type="button" id="t-reject-btn" class="btn btn-sm btn-danger">Rejeitar</button>
                               </div>
                             </div>`
+                          : ""
+                      }
+
+                      ${
+                        selected.backendType === "runtime" && (selected.state === "running" || selected.state === "queued" || selected.state === "paused")
+                          ? `<div class="chip-row">
+                               ${selected.state === "paused" ? `<button type="button" id="t-rt-resume" class="btn btn-sm btn-primary">Retomar</button>` : `<button type="button" id="t-rt-pause" class="btn btn-sm">Pausar</button>`}
+                               <button type="button" id="t-rt-cancel" class="btn btn-sm btn-danger">Cancelar</button>
+                             </div>`
                           : ""
                       }
 
@@ -164,6 +234,7 @@ export function render(container, { store, lifeState, shell, esc }) {
       }
     `;
 
+    container.querySelector("#t-sync-btn")?.addEventListener("click", syncTasksFromServer);
     container.querySelectorAll("[data-t-filter]").forEach((btn) => {
       btn.addEventListener("click", () => { filter = btn.getAttribute("data-t-filter"); draw(); });
     });
@@ -172,7 +243,7 @@ export function render(container, { store, lifeState, shell, esc }) {
     container.querySelector("#t-new-btn")?.addEventListener("click", () => { showNewForm = !showNewForm; draw(); });
     container.querySelector("#t-new-cancel")?.addEventListener("click", () => { showNewForm = false; draw(); });
 
-    container.querySelector("#t-new-form")?.addEventListener("submit", (e) => {
+    container.querySelector("#t-new-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const title = container.querySelector("#t-new-title").value.trim();
       const project = container.querySelector("#t-new-proj").value.trim() || "oros";
@@ -180,6 +251,13 @@ export function render(container, { store, lifeState, shell, esc }) {
       if (!title) return;
       const state = permission === "P2" || permission === "P3" ? "awaiting_approval" : "queued";
       const id = "t-" + Date.now();
+      if (state === "awaiting_approval") {
+        try {
+          await apiPost("/api/guardian", { action: title, resource: project, approved: false });
+        } catch {
+          // fallback local
+        }
+      }
       store.state.tasks.unshift({
         id,
         title,
@@ -191,7 +269,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         permission,
         evidence: "",
         vaultNoteId: "etapa-1-arquitetura",
-        desc: "Tarefa registrada no ExecutionGateway desacoplado.",
+        desc: "Tarefa registrada no ExecutionGateway.",
       });
       selectedId = id;
       showNewForm = false;
@@ -208,19 +286,21 @@ export function render(container, { store, lifeState, shell, esc }) {
       });
     });
 
-    container.querySelector("#t-approve-btn")?.addEventListener("click", () => {
+    container.querySelector("#t-approve-btn")?.addEventListener("click", async () => {
       if (!selected) return;
+      if (selected.backendType === "guardian") {
+        try {
+          await apiPost(`/api/guardian/${encodeURIComponent(selected.id)}/approve`, {});
+        } catch (err) {
+          shell.notifyUser({ title: "Falha ao aprovar", detail: err.message, module: "Tasks", level: "danger" });
+          return;
+        }
+      }
       selected.state = "running";
       lifeState.set("executing", { source: "GUARDIAN", reason: `Permissão ${selected.permission} aprovada`, durationMs: 1100 });
       store.emitEvent("GUARDIAN", "approval.granted_single_use", { task: selected.id, permission: selected.permission }, 1.8);
       store.notify("tasks");
-      shell.notifyUser({
-        title: "Permissão concedida",
-        detail: `${selected.permission} autorizada para "${selected.title}".`,
-        module: "Tasks",
-        statusLabel: "Guardian",
-        level: "success",
-      });
+      shell.notifyUser({ title: "Permissão concedida", detail: `${selected.permission} autorizada para "${selected.title}".`, module: "Tasks", statusLabel: "Guardian", level: "success" });
       draw();
     });
 
@@ -230,15 +310,20 @@ export function render(container, { store, lifeState, shell, esc }) {
       lifeState.set("alert", { source: "GUARDIAN", reason: "Operação retida pelo Senhor", durationMs: 1800 });
       store.emitEvent("GUARDIAN", "approval.rejected", { task: selected.id }, 1.5);
       store.notify("tasks");
-      shell.notifyUser({
-        title: "Operação bloqueada pelo Senhor",
-        detail: "A ação permaneceu retida sem execução.",
-        module: "Tasks",
-        statusLabel: "Atenção",
-        level: "warning",
-      });
       draw();
     });
+
+    for (const [btnId, action] of [["#t-rt-pause", "pause"], ["#t-rt-resume", "resume"], ["#t-rt-cancel", "cancel"]]) {
+      container.querySelector(btnId)?.addEventListener("click", async () => {
+        if (!selected) return;
+        try {
+          await apiPost(`/api/runtime/tasks/${encodeURIComponent(selected.id)}/${action}`, {});
+          await syncTasksFromServer();
+        } catch (err) {
+          shell.notifyUser({ title: `Falha em ${action}`, detail: err.message, module: "Tasks", level: "danger" });
+        }
+      });
+    }
 
     container.querySelector("#t-complete-btn")?.addEventListener("click", () => {
       if (!selected) return;
@@ -246,13 +331,7 @@ export function render(container, { store, lifeState, shell, esc }) {
       const ev = (evInput?.value || "").trim();
       if (!ev) {
         lifeState.set("alert", { source: "GUARDIAN", reason: "Tentativa de concluir Task sem Evidence", durationMs: 2000 });
-        shell.notifyUser({
-          title: "Evidência obrigatória",
-          detail: "Princípio O.R.O.S.: nenhuma Task fecha sem Evidence, Senhor.",
-          module: "Tasks",
-          statusLabel: "Bloqueado",
-          level: "warning",
-        });
+        shell.notifyUser({ title: "Evidência obrigatória", detail: "Princípio O.R.O.S.: nenhuma Task fecha sem Evidence, Senhor.", module: "Tasks", statusLabel: "Bloqueado", level: "warning" });
         if (evInput) {
           evInput.classList.add("input-error");
           triggerShake(evInput, store);
@@ -264,16 +343,8 @@ export function render(container, { store, lifeState, shell, esc }) {
       selected.evidence = ev;
       selected.state = "completed";
       selected.due = "concluída";
-      lifeState.set("executing", { source: "CORE", reason: "Contrato encerrado com Evidence", durationMs: 900 });
       store.emitEvent("CORE", "task.completed_with_evidence", { task: selected.id, evidence: ev }, 2.9);
       store.notify("tasks");
-      shell.notifyUser({
-        title: "Tarefa concluída",
-        detail: "Evidência registrada e contrato encerrado.",
-        module: "Tasks",
-        statusLabel: "Concluído",
-        level: "success",
-      });
       draw();
     });
 
@@ -283,5 +354,8 @@ export function render(container, { store, lifeState, shell, esc }) {
   }
 
   draw();
-  return () => {};
+  syncTasksFromServer();
+  return () => {
+    unmounted = true;
+  };
 }

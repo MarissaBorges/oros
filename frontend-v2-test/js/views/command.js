@@ -1,64 +1,77 @@
-/* Module 10: Command & Terminal (Interactive Sandbox Shell + ExecutionGateway P0-P3 Guard) */
+/* Module 10: Command & Terminal (Real Django /api/terminal/run + Guardian P3 Approval + Hyprland) */
 
+import { apiGet, apiPost } from "../api-client.js";
 import { triggerShake } from "../motion.js";
 
 export function render(container, { store, lifeState, shell, esc }) {
   let cmdIndex = store.state.commandHistory.length;
+  let running = false;
+  let pendingCommand = null;
 
-  function executeCommand(raw) {
+  async function executeCommand(raw, { approved = false } = {}) {
     const cmd = raw.trim();
-    if (!cmd) return;
+    if (!cmd || running) return;
     const low = cmd.toLowerCase();
     const now = new Date().toTimeString().slice(0, 8);
-    let out = "";
-    let ok = true;
 
     if (low === "clear") {
       store.state.commandHistory = [];
+      pendingCommand = null;
       store.save();
       draw();
       return;
-    } else if (low === "help") {
-      out = "Comandos: oros status, pytest, vault sync, vault list, pulse trace, agy status, hyprctl activewindow, sentinel health, clear";
-    } else if (low.startsWith("oros status")) {
-      out = `✓ Core 14.8 Hz · GTX 1650 VRAM ${store.state.hardware.vramUsedGb}/${store.state.hardware.vramTotalGb} GB (${store.state.hardware.activeModel}) · ${store.getPendingTasksCount()} pendências`;
-    } else if (low.startsWith("pytest")) {
-      out = "✓ .venv/bin/pytest tests/unit/ : 24 passed in 0.42s (offline sandbox)";
-    } else if (low.startsWith("vault sync")) {
-      out = `✓ /home/borges/minha-mente: ${store.state.notes.length} notas indexadas · FTS5 ok · .trash íntegro`;
-    } else if (low.startsWith("vault list")) {
-      out = store.state.notes.map((n) => `  - ${n.folder}/${n.title} [${n.status}]`).join("\n");
-    } else if (low.startsWith("pulse trace")) {
-      out = store.state.pulseEvents
-        .slice(0, 4)
-        .map((e) => `  ${e.time} [${e.source}] ${e.name} (${e.corr}) ${e.latencyMs}ms`)
-        .join("\n");
-    } else if (low.startsWith("agy")) {
-      out = "✓ Antigravity CLI 1.5.17 pronto · --conversation ativo · 0 jobs travados";
-    } else if (low.startsWith("hyprctl")) {
-      out = "✓ Window: Zen Browser [workspace 2] · Wayland Hyprland compositor nominal";
-    } else if (low.startsWith("sentinel")) {
-      out = `✓ Arch Linux · Disco / ${store.state.hardware.diskPct}% · Temp ${store.state.hardware.tempC}°C · RAM ${store.state.hardware.ramUsedGb}/${store.state.hardware.ramTotalGb} GB`;
-    } else if (low.startsWith("rm ") || low.includes("sudo ")) {
-      ok = false;
-      out = "✗ GUARDIAN BLOQUEIOU (P3/Destrutivo): shell=False e allowlist impedem execução direta. Crie aprovação em Tasks, Senhor.";
-      lifeState.set("error", { source: "GUARDIAN", reason: `Comando destrutivo bloqueado: ${cmd}`, durationMs: 2400 });
-      store.emitEvent("GUARDIAN", "terminal.command_blocked", { cmd }, 1.1);
-      shell.notifyUser({
-        title: "Comando bloqueado pelo Guardian",
-        detail: cmd,
-        module: "Command",
-        statusLabel: "Bloqueado",
-        level: "danger",
-        actions: [{ label: "Ir para Tasks", onClick: () => shell.navigate("tasks") }],
-      });
-    } else {
-      lifeState.set("executing", { source: "TERMINAL", reason: cmd, durationMs: 850 });
-      out = `✓ Executado em sandbox P1 (${cmd}) · exit 0`;
     }
 
-    if (ok) {
-      lifeState.set("executing", { source: "TERMINAL", reason: cmd, durationMs: 750 });
+    if (low === "help") {
+      store.state.commandHistory.push({
+        cmd,
+        out: "Comandos reais via Django: ls, pwd, git status, pytest, hyprctl activewindow, sentinel health, clear",
+        ok: true,
+        ts: now,
+      });
+      store.save();
+      draw();
+      return;
+    }
+
+    running = true;
+    pendingCommand = null;
+    lifeState.set("executing", { source: "TERMINAL", reason: cmd });
+    draw();
+
+    let out = "";
+    let ok = true;
+
+    try {
+      if (low.startsWith("sentinel")) {
+        const res = await apiGet("/api/sentinel/status");
+        out = JSON.stringify(res, null, 2);
+      } else if (low.startsWith("hyprctl")) {
+        const res = await apiGet("/api/capabilities/windows");
+        out = JSON.stringify(res, null, 2);
+      } else {
+        const res = await apiPost("/api/terminal/run", {
+          command: cmd,
+          working_dir: "/home/borges/dev/oros",
+          approved,
+        });
+        if (res?.requires_approval) {
+          ok = false;
+          pendingCommand = { cmd, approval: res.approval };
+          out = `⚠ GUARDIAN EXIGE APROVAÇÃO (${res.approval?.action || cmd}). Clique em "Aprovar & Executar" abaixo ou aprove em Tasks.`;
+          lifeState.set("alert", { source: "GUARDIAN", reason: `Aprovação pendente: ${cmd}`, durationMs: 2200 });
+          store.emitEvent("GUARDIAN", "terminal.requires_approval", { cmd }, 2.1);
+        } else {
+          ok = res?.ok !== false && (res?.returncode === undefined || res.returncode === 0);
+          out = [res?.stdout, res?.stderr].filter(Boolean).join("\n").trim() || res?.output || `Exit code ${res?.returncode ?? 0}`;
+        }
+      }
+    } catch (err) {
+      ok = false;
+      out = `✗ ${err.message}`;
+    } finally {
+      running = false;
+      lifeState.set("idle", { silentEvent: true });
     }
 
     store.state.commandHistory.push({ cmd, out, ok, ts: now });
@@ -76,11 +89,11 @@ export function render(container, { store, lifeState, shell, esc }) {
       <section class="terminal-shell">
         <header class="terminal-head">
           <div class="chip-row">
-            <span class="badge badge-accent">zsh</span>
-            <span class="mono" style="font-size:11px;color:var(--text-soft);">~/dev/oros (main)</span>
+            <span class="badge badge-accent">bash/zsh</span>
+            <span class="mono" style="font-size:11px;color:var(--text-soft);">~/dev/oros (Guardian Gateway)</span>
           </div>
           <div class="chip-row">
-            <span class="badge badge-success">EXECUTION GATEWAY · SHELL=FALSE</span>
+            <span class="badge badge-success">EXECUTION GATEWAY · REAL API</span>
             <button type="button" id="cmd-clear-btn" class="btn btn-sm btn-ghost">Limpar</button>
           </div>
         </header>
@@ -97,22 +110,34 @@ export function render(container, { store, lifeState, shell, esc }) {
                   </div>`
                   )
                   .join("")
-              : `<div style="color:var(--text-muted);">Terminal sandbox pronto, Senhor. Digite "help" ou clique em uma macro abaixo.</div>`
+              : `<div style="color:var(--text-muted);">Terminal O.R.O.S. pronto, Senhor. Digite "help" ou um comando real abaixo.</div>`
           }
         </div>
 
+        ${
+          pendingCommand
+            ? `<div class="panel-quiet" style="display:flex;justify-content:space-between;align-items:center;gap:10px;border-color:var(--state-warning);">
+                 <span class="mono" style="font-size:var(--text-xs);">Guardian bloqueou: <strong>${esc(pendingCommand.cmd)}</strong></span>
+                 <div class="chip-row">
+                   <button type="button" id="cmd-approve-exec" class="btn btn-sm btn-primary">Aprovar &amp; Executar</button>
+                   <button type="button" id="cmd-cancel-exec" class="btn btn-sm btn-ghost">Cancelar</button>
+                 </div>
+               </div>`
+            : ""
+        }
+
         <form id="cmd-form" class="terminal-input-row">
           <span class="mono" style="color:var(--accent);font-size:var(--text-xs);">oros&gt;</span>
-          <input id="cmd-input" class="cmd-input mono" style="font-size:var(--text-xs);" placeholder="Digite um comando (ex: oros status, pytest, vault list, rm -rf)..." autocomplete="off">
-          <button type="submit" class="btn btn-primary btn-sm">Executar</button>
+          <input id="cmd-input" class="cmd-input mono" style="font-size:var(--text-xs);" placeholder="Digite um comando real (ex: git status -s, ls, sentinel, hyprctl)..." autocomplete="off">
+          <button type="submit" class="btn btn-primary btn-sm" ${running ? "disabled" : ""}>${running ? "Executando..." : "Executar"}</button>
         </form>
       </section>
 
       <section class="panel">
         <div class="module-toolbar">
-          <span class="kicker">Macros Allowlisted (P0 a P2)</span>
+          <span class="kicker">Macros Rápidas</span>
           <div class="chip-row">
-            ${["oros status", "pytest", "vault sync", "vault list", "pulse trace", "agy status", "sentinel health", "rm -rf /tmp/test"]
+            ${["git status -s", "ls -la", "sentinel", "hyprctl", "help"]
               .map((m) => `<button type="button" class="chip" data-macro="${esc(m)}">${esc(m)}</button>`)
               .join("")}
           </div>
@@ -129,6 +154,13 @@ export function render(container, { store, lifeState, shell, esc }) {
       executeCommand(inp.value);
     });
     container.querySelector("#cmd-clear-btn")?.addEventListener("click", () => executeCommand("clear"));
+    container.querySelector("#cmd-approve-exec")?.addEventListener("click", () => {
+      if (pendingCommand) executeCommand(pendingCommand.cmd, { approved: true });
+    });
+    container.querySelector("#cmd-cancel-exec")?.addEventListener("click", () => {
+      pendingCommand = null;
+      draw();
+    });
 
     container.querySelectorAll("[data-macro]").forEach((btn) => {
       btn.addEventListener("click", () => executeCommand(btn.getAttribute("data-macro")));

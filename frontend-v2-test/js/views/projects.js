@@ -1,10 +1,50 @@
-/* Module 03: Projects & Workspaces */
+/* Module 03: Projects & Workspaces (Real /api/projects + /api/code/agy + /api/code/task + /api/war-room) */
+
+import { apiGet, apiPost } from "../api-client.js";
 
 export function render(container, { store, lifeState, shell, esc }) {
   let filter = "all";
   let query = "";
   let selectedId = store.state.projects[0]?.id || null;
   let showForm = false;
+  let agyInfo = null;
+  let unmounted = false;
+
+  async function syncProjectsFromServer() {
+    try {
+      const [projRes, agyRes] = await Promise.allSettled([
+        apiGet("/api/projects"),
+        apiGet("/api/code/agy"),
+      ]);
+      if (unmounted) return;
+      if (agyRes.status === "fulfilled" && agyRes.value?.ok) {
+        agyInfo = agyRes.value;
+      }
+      if (projRes.status === "fulfilled" && Array.isArray(projRes.value?.projects) && projRes.value.projects.length) {
+        store.state.projects = projRes.value.projects.map((p, idx) => ({
+          id: p.id || p.name || `proj-${idx}`,
+          name: p.name || "Projeto",
+          path: p.path || `/home/borges/dev/${p.name || "projeto"}`,
+          branch: p.branch || "main",
+          status: p.dirty ? "review" : "active",
+          statusLabel: p.dirty ? "ALTERAÇÕES" : "ATIVO",
+          updated: p.last_commit || "local",
+          progress: p.progress ?? 72,
+          summary: p.summary || p.description || `Workspace ${p.path || p.name}`,
+          checks: p.status || "git sincronizado",
+          vaultNoteId: "etapa-1-arquitetura",
+          milestones: Array.isArray(p.milestones) ? p.milestones : [{ label: "Repositório monitorado", done: true }],
+          files: Array.isArray(p.files) ? p.files : [p.path || "."],
+        }));
+        if (!store.state.projects.some((p) => p.id === selectedId)) {
+          selectedId = store.state.projects[0]?.id || null;
+        }
+        draw();
+      }
+    } catch {
+      // keep local seed projects when offline
+    }
+  }
 
   function draw() {
     const projects = store.state.projects;
@@ -28,6 +68,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         </div>
 
         <div class="chip-row">
+          ${agyInfo ? `<span class="badge ${agyInfo.available ? "badge-success" : "badge-warning"}">agy ${agyInfo.available ? esc(agyInfo.version || "ok") : "off"}</span>` : ""}
           <input id="proj-search" class="field" style="width:220px;" placeholder="Filtrar /dev ou branch..." value="${esc(query)}">
           <button type="button" id="proj-new-toggle" class="btn btn-primary btn-sm">
             <span class="material-symbols-outlined" aria-hidden="true">add</span>
@@ -125,6 +166,7 @@ export function render(container, { store, lifeState, shell, esc }) {
                     <span>Nota no Vault</span>
                   </button>
                   <div class="chip-row">
+                    <button type="button" id="proj-warroom-btn" class="btn btn-sm">War Room</button>
                     <button type="button" id="proj-delegate-agy" class="btn btn-sm">Delegar agy</button>
                     <button type="button" id="proj-run-tests" class="btn btn-sm btn-primary">Rodar pytest</button>
                   </div>
@@ -150,14 +192,8 @@ export function render(container, { store, lifeState, shell, esc }) {
       inp?.setSelectionRange(query.length, query.length);
     });
 
-    container.querySelector("#proj-new-toggle")?.addEventListener("click", () => {
-      showForm = !showForm;
-      draw();
-    });
-    container.querySelector("#proj-new-cancel")?.addEventListener("click", () => {
-      showForm = false;
-      draw();
-    });
+    container.querySelector("#proj-new-toggle")?.addEventListener("click", () => { showForm = !showForm; draw(); });
+    container.querySelector("#proj-new-cancel")?.addEventListener("click", () => { showForm = false; draw(); });
     container.querySelector("#proj-new-form")?.addEventListener("submit", (e) => {
       e.preventDefault();
       const name = container.querySelector("#new-proj-name").value.trim();
@@ -184,7 +220,6 @@ export function render(container, { store, lifeState, shell, esc }) {
       showForm = false;
       store.emitEvent("PROJECTS", "workspace.registered", { name, branch }, 4.5);
       store.notify("projects");
-      shell.notifyUser("Workspace registrado", `${name} adicionado ao observatório /dev.`, "success");
       draw();
     });
 
@@ -199,38 +234,69 @@ export function render(container, { store, lifeState, shell, esc }) {
       shell.openVaultDock(selected?.vaultNoteId || "etapa-1-arquitetura");
     });
 
-    container.querySelector("#proj-run-tests")?.addEventListener("click", () => {
+    container.querySelector("#proj-warroom-btn")?.addEventListener("click", async () => {
+      if (!selected) return;
+      try {
+        await apiPost("/api/war-room", { project: selected.path });
+        shell.notifyUser({ title: "War Room iniciada", detail: selected.path, module: "Projects", level: "success" });
+      } catch (err) {
+        shell.notifyUser({ title: "War Room", detail: err.message, module: "Projects", level: "warning" });
+      }
+    });
+
+    container.querySelector("#proj-run-tests")?.addEventListener("click", async () => {
       if (!selected) return;
       lifeState.set("executing", { source: "PROJECTS", reason: `pytest em ${selected.name}`, durationMs: 1150 });
-      selected.checks = "pytest: 100% ok (verificado agora)";
-      selected.updated = "agora";
-      store.emitEvent("PROJECTS", "pytest.completed", { project: selected.name, passed: true }, 182.4);
+      try {
+        const res = await apiPost("/api/code/task", {
+          project: selected.path,
+          command: ".venv/bin/pytest -q",
+        });
+        selected.checks = res?.ok ? "pytest: aprovado via backend" : `pytest: ${res?.error || "verifique saída"}`;
+        selected.updated = "agora";
+        shell.notifyUser({
+          title: `Testes em ${selected.name}`,
+          detail: selected.checks,
+          module: "Projects",
+          statusLabel: res?.ok ? "Concluído" : "Atenção",
+          level: res?.ok ? "success" : "warning",
+        });
+      } catch (err) {
+        shell.notifyUser({ title: "Falha ao executar pytest", detail: err.message, module: "Projects", level: "danger" });
+      }
+      store.emitEvent("PROJECTS", "pytest.completed", { project: selected.name }, 182.4);
       store.notify("projects");
-      shell.notifyUser({
-        title: `Testes concluídos em ${selected.name}`,
-        detail: "Suíte local aprovada sem regressões, Senhor.",
-        module: "Projects",
-        statusLabel: "Concluído",
-        level: "success",
-        actions: [{ label: "Ver no Pulse", onClick: () => shell.navigate("pulse") }],
-      });
       draw();
     });
 
-    container.querySelector("#proj-delegate-agy")?.addEventListener("click", () => {
+    container.querySelector("#proj-delegate-agy")?.addEventListener("click", async () => {
       if (!selected) return;
+      const prompt = window.prompt(`Instrução para o Antigravity CLI (agy) em ${selected.name}:`, "Revisar status e testes do projeto");
+      if (!prompt) return;
       lifeState.set("executing", { source: "ANTIGRAVITY", reason: `agy em ${selected.name}`, durationMs: 1200 });
-      store.emitEvent("ANTIGRAVITY", "agy.job.queued", { workspace: selected.name }, 12.1);
-      shell.notifyUser({
-        title: "Delegado ao Antigravity CLI",
-        detail: `Sessão --conversation vinculada a ${selected.name}.`,
-        module: "Projects",
-        statusLabel: "Em andamento",
-        level: "info",
-      });
+      try {
+        const res = await apiPost("/api/code/agy", {
+          project: selected.path,
+          prompt,
+          background: true,
+        });
+        store.emitEvent("ANTIGRAVITY", "agy.job.queued", { workspace: selected.name, job: res?.job_id }, 12.1);
+        shell.notifyUser({
+          title: "Delegado ao Antigravity CLI",
+          detail: `Job ${res?.job_id || ""} enfileirado para ${selected.name}.`,
+          module: "Projects",
+          statusLabel: "Em andamento",
+          level: "info",
+        });
+      } catch (err) {
+        shell.notifyUser({ title: "Falha ao delegar agy", detail: err.message, module: "Projects", level: "danger" });
+      }
     });
   }
 
   draw();
-  return () => {};
+  syncProjectsFromServer();
+  return () => {
+    unmounted = true;
+  };
 }

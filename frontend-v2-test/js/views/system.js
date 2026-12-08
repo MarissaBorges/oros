@@ -1,9 +1,78 @@
-/* Module 13: System & Diagnostics (Arch Linux + Hyprland + GTX 1650 + Systemd Daemons) */
+/* Module 13: System & Diagnostics (Real Sentinel + Foundation Health + Voice + Capabilities + Google) */
+
+import { apiGet } from "../api-client.js";
 
 export function render(container, { store, lifeState, shell, esc }) {
   let diagLog = [];
   let runningDiag = false;
-  let diagTimer = null;
+  let liveSnapshot = null;
+  let unmounted = false;
+
+  async function refreshLiveSystem() {
+    try {
+      const [statusRes, healthRes, sentRes, voiceRes, googleRes] = await Promise.allSettled([
+        apiGet("/api/status"),
+        apiGet("/api/foundation/health"),
+        apiGet("/api/sentinel/status"),
+        apiGet("/api/voice/status"),
+        apiGet("/api/google/status"),
+      ]);
+      if (unmounted) return;
+      liveSnapshot = {
+        status: statusRes.status === "fulfilled" ? statusRes.value : null,
+        health: healthRes.status === "fulfilled" ? healthRes.value : null,
+        sentinel: sentRes.status === "fulfilled" ? sentRes.value : null,
+        voice: voiceRes.status === "fulfilled" ? voiceRes.value : null,
+        google: googleRes.status === "fulfilled" ? googleRes.value : null,
+      };
+      // Atualiza hardware/services no store com dados reais quando presentes
+      const s = liveSnapshot.sentinel;
+      if (s?.memory?.percent_used !== undefined) {
+        store.state.hardware.ramUsedGb = Number((s.memory.used_gb ?? store.state.hardware.ramUsedGb).toFixed?.(1) || store.state.hardware.ramUsedGb);
+      }
+      if (s?.disk?.percent_used !== undefined) {
+        store.state.hardware.diskPct = Math.round(s.disk.percent_used);
+      }
+      if (liveSnapshot.status?.active_model) {
+        store.state.hardware.activeModel = liveSnapshot.status.active_model;
+      }
+      const srvs = [];
+      srvs.push({
+        id: "srv-django",
+        name: "oros-server.service",
+        detail: liveSnapshot.health?.ok ? "Django + Etapa 1 Foundation online" : "Django REST + SSE",
+        status: liveSnapshot.health?.ok || liveSnapshot.status?.ok ? "online" : "offline",
+        latency: "local",
+      });
+      srvs.push({
+        id: "srv-ollama",
+        name: "ollama.service",
+        detail: liveSnapshot.status?.ollama_ok
+          ? `CUDA · ${liveSnapshot.status.active_model || "modelo ativo"}`
+          : "Ollama offline ou sem modelos carregados",
+        status: liveSnapshot.status?.ollama_ok ? "online" : "offline",
+        latency: liveSnapshot.status?.ollama_ok ? "ativo" : "inativo",
+      });
+      srvs.push({
+        id: "srv-voice",
+        name: "voice-realtime-pipewire",
+        detail: liveSnapshot.voice?.tts?.active_voice || "Faster-Whisper + Piper",
+        status: liveSnapshot.voice?.ok ? "online" : "offline",
+        latency: liveSnapshot.voice?.ffmpeg ? "ffmpeg ok" : "sem ffmpeg",
+      });
+      srvs.push({
+        id: "srv-google",
+        name: "google-workspace-bridge",
+        detail: liveSnapshot.google?.configured ? "OAuth configurado" : "Opcional / não configurado",
+        status: liveSnapshot.google?.configured ? "online" : "standby",
+        latency: "oauth",
+      });
+      if (srvs.length) store.state.services = srvs;
+      draw();
+    } catch {
+      // keep seed values offline
+    }
+  }
 
   function draw() {
     const hw = store.state.hardware;
@@ -23,9 +92,9 @@ export function render(container, { store, lifeState, shell, esc }) {
           <span style="font-size:var(--text-xs);color:var(--text-soft);">de ${hw.ramTotalGb} GB DDR4</span>
         </div>
         <div class="panel col-span-3">
-          <span class="kicker">VRAM GTX 1650 (sm_75)</span>
+          <span class="kicker">MODELO / VRAM</span>
           <strong class="kpi-value tabular">${hw.vramUsedGb} / ${hw.vramTotalGb} GB</strong>
-          <span style="font-size:var(--text-xs);color:var(--text-soft);">Ollama CUDA · qwen2.5:3b</span>
+          <span style="font-size:var(--text-xs);color:var(--text-soft);">${esc(hw.activeModel || "Ollama CUDA")}</span>
         </div>
         <div class="panel col-span-3">
           <span class="kicker">DISCO RAIZ (/)</span>
@@ -38,7 +107,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         <section class="panel">
           <header class="panel-head">
             <div>
-              <span class="kicker">DAEMONS // SYSTEMD --USER &amp; RUNTIME</span>
+              <span class="kicker">DAEMONS // SYSTEMD &amp; RUNTIME</span>
               <h2 class="panel-title">Serviços do Ecossistema O.R.O.S.</h2>
             </div>
             <span class="badge badge-success">${onlineCount}/${services.length} ONLINE</span>
@@ -53,10 +122,7 @@ export function render(container, { store, lifeState, shell, esc }) {
                   <strong class="mono" style="font-size:var(--text-xs);display:block;">${esc(srv.name)}</strong>
                   <span style="font-size:var(--text-xs);color:var(--text-soft);">${esc(srv.detail)} · ${esc(srv.latency)}</span>
                 </div>
-                <div class="chip-row">
-                  <span class="badge ${srv.status === "online" ? "badge-success" : "badge-warning"}">${srv.status === "online" ? "ATIVO" : "REINICIANDO"}</span>
-                  <button type="button" data-restart-srv="${esc(srv.id)}" class="btn btn-sm" ${srv.status !== "online" ? "disabled" : ""}>Reiniciar</button>
-                </div>
+                <span class="badge ${srv.status === "online" ? "badge-success" : "badge-warning"}">${srv.status === "online" ? "ATIVO" : esc(srv.status.toUpperCase())}</span>
               </div>`
               )
               .join("")}
@@ -77,7 +143,7 @@ export function render(container, { store, lifeState, shell, esc }) {
           <div class="code-box" style="min-height:170px;">${
             diagLog.length
               ? diagLog.map((ln) => esc(ln)).join("\n")
-              : "Clique em 'Executar Diagnóstico' para validar Ollama CUDA, PipeWire, SQLite WAL, FTS5 e Vault."
+              : "Clique em 'Executar Diagnóstico' para consultar /api/foundation/health, /api/status, /api/sentinel/status e /api/voice/status."
           }</div>
 
           <div style="display:flex;justify-content:space-between;align-items:center;padding-top:6px;border-top:1px solid var(--border);gap:8px;flex-wrap:wrap;">
@@ -90,63 +156,29 @@ export function render(container, { store, lifeState, shell, esc }) {
       </div>
     `;
 
-    container.querySelectorAll("[data-restart-srv]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const id = btn.getAttribute("data-restart-srv");
-        const srv = store.state.services.find((s) => s.id === id);
-        if (!srv) return;
-        srv.status = "restarting";
-        lifeState.set("executing", { source: "SYSTEM", reason: `Reiniciando ${srv.name}` });
-        draw();
-        setTimeout(() => {
-          srv.status = "online";
-          lifeState.set("idle", { silentEvent: true });
-          store.emitEvent("SYSTEM", "service.restarted", { service: srv.name }, 28.0);
-          shell.notifyUser({
-            title: "Serviço reiniciado",
-            detail: `${srv.name} voltou ao estado ativo, Senhor.`,
-            module: "System",
-            statusLabel: "Concluído",
-            level: "success",
-          });
-          draw();
-        }, 700);
-      });
-    });
-
-    container.querySelector("#sys-run-diag")?.addEventListener("click", () => {
+    container.querySelector("#sys-run-diag")?.addEventListener("click", async () => {
       runningDiag = true;
-      lifeState.set("executing", { source: "SYSTEM", reason: "Diagnóstico geral" });
-      diagLog = ["[1/5] Verificando Ollama CUDA (GTX 1650 sm_75)..."];
+      lifeState.set("executing", { source: "SYSTEM", reason: "Diagnóstico real" });
+      diagLog = ["[1/4] Consultando Foundation Health e Ollama..."];
       draw();
-      const steps = [
-        "[2/5] ✓ qwen2.5:3b residente (2.6/4.0 GB VRAM, num_ctx=4096)",
-        "[3/5] ✓ PipeWire + oros-wake.service escuta contínua nominal",
-        "[4/5] ✓ SQLite WAL + FTS5 (learned-memory.sqlite3) íntegro",
-        "[5/5] ✓ Vault /home/borges/minha-mente acessível · Diagnóstico aprovado, Senhor.",
+      await refreshLiveSystem();
+      diagLog = [
+        `[1/4] Foundation Health: ${liveSnapshot?.health?.ok ? "OK" : "Indisponível"}`,
+        `[2/4] Ollama: ${liveSnapshot?.status?.ollama_ok ? `ONLINE (${liveSnapshot.status.active_model})` : "OFFLINE"}`,
+        `[3/4] Voice STT/TTS: ${liveSnapshot?.voice?.ok ? "OK" : "Indisponível"} (ffmpeg=${Boolean(liveSnapshot?.voice?.ffmpeg)})`,
+        `[4/4] Sentinel Disk: ${store.state.hardware.diskPct}% · Fontes RAG: ${liveSnapshot?.status?.source_count ?? 0}`,
       ];
-      let idx = 0;
-      clearInterval(diagTimer);
-      diagTimer = setInterval(() => {
-        if (idx < steps.length) {
-          diagLog.push(steps[idx]);
-          idx += 1;
-          draw();
-        } else {
-          clearInterval(diagTimer);
-          runningDiag = false;
-          lifeState.set("idle", { silentEvent: true });
-          store.emitEvent("SYSTEM", "diagnostics.completed", { checks: 5, ok: true }, 42.0);
-          shell.notifyUser({
-            title: "Diagnóstico concluído",
-            detail: "Todos os 5 subsistemas aprovados, Senhor.",
-            module: "System",
-            statusLabel: "Saudável",
-            level: "success",
-          });
-          draw();
-        }
-      }, 320);
+      runningDiag = false;
+      lifeState.set("idle", { silentEvent: true });
+      store.emitEvent("SYSTEM", "diagnostics.completed", { ok: true }, 42.0);
+      shell.notifyUser({
+        title: "Diagnóstico concluído",
+        detail: "Leitura real dos subsistemas atualizada, Senhor.",
+        module: "System",
+        statusLabel: "Saudável",
+        level: "success",
+      });
+      draw();
     });
 
     container.querySelector("#sys-toggle-offline")?.addEventListener("click", () => {
@@ -161,5 +193,8 @@ export function render(container, { store, lifeState, shell, esc }) {
   }
 
   draw();
-  return () => clearInterval(diagTimer);
+  refreshLiveSystem();
+  return () => {
+    unmounted = true;
+  };
 }

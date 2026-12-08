@@ -1,10 +1,35 @@
-/* Module 09: Memory & Context (SQLite FTS5 Learned Memory + Working/Episodic/Semantic Tiers) */
+/* Module 09: Memory & Context (Real /api/status + /api/vault/notes + /api/chat/history + Local Learned Memory) */
+
+import { apiGet, apiPost } from "../api-client.js";
 
 export function render(container, { store, shell, esc }) {
   let filter = "ALL";
   let query = "";
   let selectedId = store.state.memories[0]?.id || null;
   let showAddForm = false;
+  let stats = { sources: 0, vaultNotes: store.state.notes.length, conversations: store.state.threads.length };
+  let unmounted = false;
+
+  async function syncMemorySources() {
+    try {
+      const [statusRes, notesRes, histRes] = await Promise.allSettled([
+        apiGet("/api/status"),
+        apiGet("/api/vault/notes"),
+        apiGet("/api/chat/history"),
+      ]);
+      if (unmounted) return;
+      if (statusRes.status === "fulfilled") stats.sources = statusRes.value?.source_count ?? stats.sources;
+      if (notesRes.status === "fulfilled" && Array.isArray(notesRes.value?.notes)) {
+        stats.vaultNotes = notesRes.value.notes.length;
+      }
+      if (histRes.status === "fulfilled" && Array.isArray(histRes.value?.conversations)) {
+        stats.conversations = histRes.value.conversations.length;
+      }
+      draw();
+    } catch {
+      // keep local counts offline
+    }
+  }
 
   function draw() {
     const memories = store.state.memories;
@@ -20,19 +45,19 @@ export function render(container, { store, shell, esc }) {
     container.innerHTML = `
       <section class="grid-12">
         <div class="panel col-span-4">
-          <span class="kicker">MEMÓRIA DE TRABALHO</span>
-          <strong class="kpi-value tabular">12 itens</strong>
-          <span style="font-size:var(--text-xs);color:var(--text-soft);">Contexto imediato da sessão atual</span>
+          <span class="kicker">CONVERSAS PERSISTIDAS</span>
+          <strong class="kpi-value tabular">${stats.conversations} threads</strong>
+          <span style="font-size:var(--text-xs);color:var(--text-soft);">data/chat-history.sqlite3</span>
         </div>
         <div class="panel col-span-4">
-          <span class="kicker">MEMÓRIA EPISÓDICA</span>
-          <strong class="kpi-value tabular">348 registros</strong>
-          <span style="font-size:var(--text-xs);color:var(--text-soft);">Decisões e sessões indexadas</span>
+          <span class="kicker">NOTAS NO VAULT</span>
+          <strong class="kpi-value tabular">${stats.vaultNotes} notas</strong>
+          <span style="font-size:var(--text-xs);color:var(--text-soft);">Obsidian Vault indexado</span>
         </div>
         <div class="panel col-span-4">
-          <span class="kicker">LEARNED MEMORY (FTS5)</span>
-          <strong class="kpi-value tabular">1.284 entradas</strong>
-          <span style="font-size:var(--text-xs);color:var(--text-soft);">data/learned-memory.sqlite3 + Markdown</span>
+          <span class="kicker">FONTES RAG / FTS5</span>
+          <strong class="kpi-value tabular">${stats.sources} fontes</strong>
+          <span style="font-size:var(--text-xs);color:var(--text-soft);">Base local semântica</span>
         </div>
       </section>
 
@@ -43,7 +68,7 @@ export function render(container, { store, shell, esc }) {
             .join("")}
         </div>
         <div class="chip-row">
-          <input id="mem-search" class="field" style="width:220px;" placeholder="Buscar memórias FTS5..." value="${esc(query)}">
+          <input id="mem-search" class="field" style="width:220px;" placeholder="Buscar memórias..." value="${esc(query)}">
           <button type="button" id="mem-add-toggle" class="btn btn-primary btn-sm">+ Registrar Memória</button>
         </div>
       </div>
@@ -52,7 +77,7 @@ export function render(container, { store, shell, esc }) {
         showAddForm
           ? `<form id="mem-add-form" class="inline-drawer-form">
               <div class="panel-head">
-                <strong style="font-size:var(--text-sm);">Salvar Aprendizado Autônomo (save_learning)</strong>
+                <strong style="font-size:var(--text-sm);">Salvar Aprendizado (Local + Vault)</strong>
                 <button type="button" id="mem-add-cancel" class="btn btn-sm btn-ghost">Cancelar</button>
               </div>
               <div style="display:grid;grid-template-columns:2fr 1fr;gap:10px;">
@@ -65,7 +90,7 @@ export function render(container, { store, shell, esc }) {
               </div>
               <textarea id="mem-new-body" class="field" rows="3" placeholder="Conteúdo consolidado para futuras consultas..." required></textarea>
               <div style="display:flex;justify-content:flex-end;">
-                <button type="submit" class="btn btn-primary btn-sm">Persistir em FTS5</button>
+                <button type="submit" class="btn btn-primary btn-sm">Persistir Memória</button>
               </div>
             </form>`
           : ""
@@ -131,21 +156,11 @@ export function render(container, { store, shell, esc }) {
       const body = container.querySelector("#mem-new-body").value.trim();
       if (!title || !body) return;
       const id = "m-" + Date.now();
-      store.state.memories.unshift({
-        id,
-        tier,
-        kind: "APRENDIZADO",
-        confidence: 96,
-        title,
-        body,
-        source: "save_learning (local)",
-        pinned: false,
-      });
+      store.state.memories.unshift({ id, tier, kind: "APRENDIZADO", confidence: 96, title, body, source: "save_learning (local)", pinned: false });
       selectedId = id;
       showAddForm = false;
       store.emitEvent("MEMORY", "memory.learned", { title, tier }, 5.1);
       store.save();
-      shell.notifyUser("Memória persistida", `${title} indexada em FTS5.`, "success");
       draw();
     });
 
@@ -160,26 +175,24 @@ export function render(container, { store, shell, esc }) {
       draw();
     });
 
-    container.querySelector("#mem-consolidate-btn")?.addEventListener("click", () => {
+    container.querySelector("#mem-consolidate-btn")?.addEventListener("click", async () => {
       if (!selected) return;
       const slug = selected.title.replace(/[^a-zA-Z0-9]+/g, "-").slice(0, 28);
-      store.state.notes.unshift({
-        id: "mem-note-" + Date.now(),
-        title: `Memoria-${slug}.md`,
-        folder: "arquitetura",
-        status: "VALIDADO",
-        projectId: "minha-mente-vault",
-        tags: ["memory", "fts5"],
-        updated: "agora",
-        links: ["etapa-1-arquitetura"],
-        content: `## ${selected.title}\n\n${selected.body}\n\nOrigem: \`${selected.source}\``,
-      });
+      const path = `00 Entrada/Memoria-${slug}.md`;
+      const content = `# ${selected.title}\n\n${selected.body}\n\nOrigem: \`${selected.source}\`\n`;
+      try {
+        await apiPost("/api/vault/note", { path, content, overwrite: true });
+        shell.notifyUser("Consolidado no Vault", `Nota ${path} salva no Obsidian Vault.`, "success");
+      } catch (err) {
+        shell.notifyUser({ title: "Falha ao consolidar", detail: err.message, module: "Memory", level: "warning" });
+      }
       store.emitEvent("VAULT", "memory.consolidated_to_vault", { title: selected.title }, 4.6);
-      store.notify("notes");
-      shell.notifyUser("Consolidado no Vault", `Nota Memoria-${slug}.md criada em arquitetura/.`, "success");
     });
   }
 
   draw();
-  return () => {};
+  syncMemorySources();
+  return () => {
+    unmounted = true;
+  };
 }

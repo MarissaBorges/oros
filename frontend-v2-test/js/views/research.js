@@ -1,10 +1,13 @@
-/* Module 05: Research & Synthesis (Knowledge Mode + SHA-256 Checkpoints + Verified Citations) */
+/* Module 05: Research & Synthesis (Real /api/research + Vault Persistence + Checkpoints) */
+
+import { apiPost } from "../api-client.js";
 
 export function render(container, { store, lifeState, shell, esc }) {
   const modes = ["Síntese Profunda", "Comparativo Técnico", "Apenas Vault Local", "Web + Papers"];
   let selectedMode = modes[0];
   let selectedId = store.state.researchReports[0]?.id || null;
   let highlightedSourceNum = null;
+  let searching = false;
 
   function draw() {
     const reports = store.state.researchReports;
@@ -14,17 +17,17 @@ export function render(container, { store, lifeState, shell, esc }) {
     container.innerHTML = `
       <section class="panel corner-tick">
         <form id="res-form" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
-          <input id="res-query" class="field" style="flex:1;min-width:240px;" placeholder="Consultar Vault local, web_search ou sintetizar comparação técnica...">
-          <button type="submit" class="btn btn-primary btn-sm">
+          <input id="res-query" class="field" style="flex:1;min-width:240px;" placeholder="Consultar web_search, extrair páginas e salvar relatório no Vault...">
+          <button type="submit" class="btn btn-primary btn-sm" ${searching ? "disabled" : ""}>
             <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
-            <span>Executar Pesquisa</span>
+            <span>${searching ? "Pesquisando..." : "Executar Pesquisa"}</span>
           </button>
         </form>
         <div class="module-toolbar">
           <div class="chip-row">
             ${modes.map((m) => `<button type="button" class="chip ${selectedMode === m ? "active" : ""}" data-res-mode="${esc(m)}">${esc(m)}</button>`).join("")}
           </div>
-          <span class="mono" style="font-size:11px;color:var(--state-success);">KNOWLEDGE MODE · CHECKPOINTS SHA-256 ATIVOS</span>
+          <span class="mono" style="font-size:11px;color:var(--state-success);">KNOWLEDGE MODE · /api/research</span>
         </div>
       </section>
 
@@ -112,82 +115,86 @@ export function render(container, { store, lifeState, shell, esc }) {
     `;
 
     container.querySelectorAll("[data-res-mode]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        selectedMode = btn.getAttribute("data-res-mode");
-        draw();
-      });
+      btn.addEventListener("click", () => { selectedMode = btn.getAttribute("data-res-mode"); draw(); });
     });
-
     container.querySelectorAll("[data-res-id]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        selectedId = btn.getAttribute("data-res-id");
-        highlightedSourceNum = null;
-        draw();
-      });
+      btn.addEventListener("click", () => { selectedId = btn.getAttribute("data-res-id"); highlightedSourceNum = null; draw(); });
     });
-
     container.querySelectorAll("[data-cite]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        highlightedSourceNum = Number(btn.getAttribute("data-cite"));
-        draw();
-      });
+      btn.addEventListener("click", () => { highlightedSourceNum = Number(btn.getAttribute("data-cite")); draw(); });
     });
 
-    container.querySelector("#res-form")?.addEventListener("submit", (e) => {
+    container.querySelector("#res-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const q = container.querySelector("#res-query").value.trim();
-      if (!q) return;
-      lifeState.set("thinking", { source: "RESEARCH", reason: `Síntese: ${q}`, durationMs: 1200 });
+      if (!q || searching) return;
+      searching = true;
+      lifeState.set("thinking", { source: "RESEARCH", reason: `Pesquisando: ${q}` });
+      draw();
+
       const id = "res-" + Date.now();
-      const sha = Math.random().toString(16).slice(2, 10) + "..." + Math.random().toString(16).slice(2, 6);
-      store.state.researchReports.unshift({
-        id,
-        mode: selectedMode,
-        status: "CONCLUÍDA",
-        time: "agora",
-        tokens: 960,
-        sha256: sha,
-        projectId: "oros",
-        title: q,
-        summary1: `Síntese gerada em modo ${selectedMode} para "${q}", cruzando registros do Vault Obsidian e contratos da Etapa 1.`,
-        summary2: "Checkpoint íntegro gravado em formato Markdown com hash verificável, pronto para promoção ao Vault do Senhor.",
-        sources: [
-          { num: 1, title: "minha-mente/Etapa-1-Arquitetura.md", kind: "VAULT", excerpt: "Regras de contratos desacoplados e evidências obrigatórias." },
-          { num: 2, title: "data/learned-memory.sqlite3", kind: "FTS5", excerpt: "Correlação semântica local sem envio de segredos externos." },
-        ],
-      });
+      let newReport = null;
+      try {
+        const res = await apiPost("/api/research", { query: q, max_results: 6, save_to_vault: true });
+        const sources = (res.results || []).map((r, idx) => ({
+          num: idx + 1,
+          title: r.title || r.url || `Fonte ${idx + 1}`,
+          kind: "WEB",
+          excerpt: r.snippet || r.url || "",
+        }));
+        newReport = {
+          id,
+          mode: selectedMode,
+          status: "CONCLUÍDA",
+          time: "agora",
+          tokens: 960,
+          sha256: "live",
+          projectId: "oros",
+          title: q,
+          summary1: `Pesquisa executada via /api/research com ${sources.length} resultados e ${(res.extracted || []).length} extrações.`,
+          summary2: res.report?.path ? `Relatório salvo no Vault em ${res.report.path}.` : "Pronto para envio ao Vault.",
+          sources: sources.length ? sources : [{ num: 1, title: "Pesquisa sem resultados externos", kind: "INFO", excerpt: q }],
+        };
+      } catch (err) {
+        shell.notifyUser({ title: "Pesquisa offline/erro", detail: err.message, module: "Research", level: "warning" });
+        newReport = {
+          id,
+          mode: selectedMode,
+          status: "OFFLINE",
+          time: "agora",
+          tokens: 0,
+          sha256: "local",
+          projectId: "oros",
+          title: q,
+          summary1: `Não foi possível consultar fontes externas (${err.message}).`,
+          summary2: "Tente novamente com rede ativa ou use o modo Vault Local.",
+          sources: [],
+        };
+      } finally {
+        searching = false;
+        lifeState.set("idle", { silentEvent: true });
+      }
+
+      store.state.researchReports.unshift(newReport);
       selectedId = id;
       highlightedSourceNum = null;
-      store.emitEvent("RESEARCH", "knowledge_research.completed", { query: q, sha256: sha }, 41.2);
+      store.emitEvent("RESEARCH", "knowledge_research.completed", { query: q }, 41.2);
       store.notify("research");
-      shell.notifyUser({
-        title: "Pesquisa sintetizada",
-        detail: `Checkpoint ${sha} concluído, Senhor.`,
-        module: "Research",
-        statusLabel: "Concluído",
-        level: "success",
-      });
       draw();
     });
 
-    container.querySelector("#res-save-vault")?.addEventListener("click", () => {
+    container.querySelector("#res-save-vault")?.addEventListener("click", async () => {
       if (!active) return;
       const slug = active.title.replace(/[^a-zA-Z0-9]+/g, "-").slice(0, 32);
-      const id = "note-res-" + Date.now();
-      store.state.notes.unshift({
-        id,
-        title: `Sintese-${slug}.md`,
-        folder: "pesquisa",
-        status: "VALIDADO",
-        projectId: active.projectId,
-        tags: ["research", "sintese"],
-        updated: "agora",
-        links: ["etapa-1-arquitetura"],
-        content: `## ${active.title}\n\n${active.summary1}\n\n### Implicações\n${active.summary2}\n\nSHA-256: \`${active.sha256}\``,
-      });
+      const path = `00 Entrada/Sintese-${slug}.md`;
+      const content = `# ${active.title}\n\n${active.summary1}\n\n## Implicações\n${active.summary2}\n`;
+      try {
+        await apiPost("/api/vault/note", { path, content, overwrite: true });
+        shell.notifyUser("Enviado para o Vault", `Nota salva em ${path}.`, "success");
+      } catch (err) {
+        shell.notifyUser({ title: "Falha ao salvar no Vault", detail: err.message, module: "Research", level: "warning" });
+      }
       store.emitEvent("VAULT", "research.promoted_to_vault", { title: active.title }, 5.5);
-      store.notify("notes");
-      shell.notifyUser("Enviado para o Vault", `Sintese-${slug}.md salva em pesquisa/.`, "success");
     });
   }
 

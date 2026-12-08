@@ -5,6 +5,7 @@ import { OrosLifeStateEngine } from "./life-state.js";
 import { OrosBackgroundEngine } from "./backgrounds.js";
 import { playBootSequence } from "./boot-welcome.js";
 import { OrosShell } from "./shell.js";
+import { initRealtimeVoiceController } from "./realtime-voice.js";
 
 import { render as renderDashboard } from "./views/dashboard.js";
 import { render as renderImmersion } from "./views/immersion.js";
@@ -50,7 +51,18 @@ async function boot() {
     },
   });
 
-  window.orosTestApp = { store, lifeState, shell, bgEngine };
+  const rtVoice = initRealtimeVoiceController({ store, lifeState, shell });
+  window.orosTestApp = { store, lifeState, shell, bgEngine, rtVoice };
+  window.orosApp = window.orosTestApp;
+
+  store.hydratePreferencesFromBackend();
+
+  window.addEventListener("pagehide", () => {
+    if (typeof navigator !== "undefined" && navigator.sendBeacon) {
+      const payloadStr = JSON.stringify(store._buildBackendPrefsPayload());
+      navigator.sendBeacon("/api/user/preferences", new Blob([payloadStr], { type: "application/json" }));
+    }
+  });
 
   const prefs = store.state.prefs;
   const skipBoot = prefs.bootOnLoad === false || prefs.bootStyle === "none" || prefs.animLevel === "off";

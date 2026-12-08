@@ -54,7 +54,7 @@ export function createVaultClient() {
         body: JSON.stringify({ path, content, overwrite }),
       }),
     deleteNote: (path) =>
-      requestJson(`/api/vault/note?path=${encodeURIComponent(path)}`, {
+      requestJson(`/api/vault/note?path=${encodeURIComponent(path)}&approved=1`, {
         method: "DELETE",
       }),
     assetUrl: (ref) => {

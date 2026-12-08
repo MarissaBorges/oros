@@ -1,5 +1,6 @@
 /* Module 01: Dashboard & Shell (Núcleo oficial + Card de Boas-Vindas Customizável + Layouts & Ordem) */
 
+import { apiGet, apiPost } from "../api-client.js";
 import { mountOrosCore } from "../core-engine.js";
 import { LIFE_STATES } from "../life-state.js";
 import { animateViewEntrance, updateFlipClock } from "../motion.js";
@@ -888,32 +889,30 @@ export function render(container, { store, lifeState, shell, esc }) {
     const cmdInput = stageEl.querySelector("#dash-cmd-input");
     cmdInput?.addEventListener("focus", () => lifeState.pulseAttention("Foco no comando rápido"));
 
-    stageEl.querySelector("#dash-quick-cmd")?.addEventListener("submit", (e) => {
+    stageEl.querySelector("#dash-quick-cmd")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const val = (cmdInput.value || "").trim();
       if (!val) return;
       cmdInput.value = "";
       const low = val.toLowerCase();
       lifeState.set("thinking", { source: "ORCHESTRATOR", reason: `Interpretando "${val}"` });
-      clearTimeout(replyTimer);
-      replyTimer = setTimeout(() => {
-        let reply = `Comando "${val}" registrado no barramento, ${operatorName}. Deseja executá-lo em Command ou delegar ao agy?`;
-        if (low.includes("vault")) {
-          reply = `Abrindo o Vault Dock com Etapa-1-Arquitetura.md para revisão, ${operatorName}.`;
-          shell.openVaultDock("etapa-1-arquitetura");
-        } else if (low.includes("status") || low.includes("saude")) {
-          reply = `Sistemas nominais, ${operatorName}: qwen2.5:3b ativo em ${s.hardware.vramUsedGb} GB VRAM, ${pendingApprovals.length} aprovações pendentes.`;
-        } else if (low.includes("pytest") || low.includes("teste")) {
-          reply = `Suíte offline F00 a F29 disponível em Command ou Projects, ${operatorName}.`;
-        }
-        store.emitEvent("ORCHESTRATOR", "quick.command", { text: val }, 14.2);
-        const tray = stageEl.querySelector("#dash-cmd-reply");
-        if (tray) {
-          tray.textContent = reply;
-          tray.classList.remove("hidden");
-        }
-        lifeState.set("communicating", { source: "ORCHESTRATOR", reason: "Resposta rápida", durationMs: 1100 });
-      }, 420);
+      if (low.includes("abrir vault")) {
+        shell.openVaultDock("etapa-1-arquitetura");
+      }
+      let reply = "";
+      try {
+        const res = await apiPost("/api/chat", { message: val });
+        reply = res?.answer || `Comando "${val}" processado, ${operatorName}.`;
+      } catch {
+        reply = `Comando "${val}" registrado localmente, ${operatorName} (backend offline).`;
+      }
+      store.emitEvent("ORCHESTRATOR", "quick.command", { text: val }, 14.2);
+      const tray = stageEl.querySelector("#dash-cmd-reply");
+      if (tray) {
+        tray.textContent = reply;
+        tray.classList.remove("hidden");
+      }
+      lifeState.set("communicating", { source: "ORCHESTRATOR", reason: "Resposta rápida", durationMs: 1100 });
     });
   }
 
@@ -1235,7 +1234,39 @@ export function render(container, { store, lifeState, shell, esc }) {
     }
   });
 
+  let unmountedDash = false;
+  async function syncDashboardFromBackend() {
+    try {
+      const [summaryRes, spectorRes] = await Promise.allSettled([
+        apiGet("/api/dashboard/summary"),
+        apiGet("/api/spector/overview"),
+      ]);
+      if (unmountedDash) return;
+      let changed = false;
+      if (summaryRes.status === "fulfilled" && summaryRes.value?.ok) {
+        const sum = summaryRes.value;
+        if (sum.ollama?.active_model) {
+          store.state.hardware.activeModel = sum.ollama.active_model;
+          changed = true;
+        }
+        if (sum.sentinel?.disk?.percent_used !== undefined) {
+          store.state.hardware.diskPct = Math.round(sum.sentinel.disk.percent_used);
+          changed = true;
+        }
+      }
+      if (spectorRes.status === "fulfilled" && spectorRes.value?.module === "spector") {
+        store.state.spectorOverview = spectorRes.value;
+        changed = true;
+      }
+      if (changed) draw();
+    } catch {
+      // keep local seed when offline
+    }
+  }
+  syncDashboardFromBackend();
+
   return () => {
+    unmountedDash = true;
     document.removeEventListener("keydown", onKeyDown);
     clearTimeout(replyTimer);
     clearInterval(clockTimer);
