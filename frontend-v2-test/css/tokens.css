@@ -1,0 +1,1187 @@
+/* O.R.O.S. v2 Design Tokens — 18 OKLCH Themes, 7 Font Pairings, 4 Radii, 3 Densities & UI Scale */
+
+:root {
+  color-scheme: dark;
+  --ui-scale: 1;
+
+  /* Cognitive / Organic State Colors */
+  --state-listening: oklch(86% 0.19 162);
+  --state-processing: oklch(79% 0.17 72);
+  --state-speaking: oklch(68% 0.24 308);
+  --state-success: oklch(82% 0.17 162);
+  --state-warning: oklch(79% 0.17 72);
+  --state-danger: oklch(66% 0.21 20);
+
+  /* Default Theme 1: Synaptic (Artemis Void) */
+  --bg: oklch(13% 0.014 240);
+  --surface-lowest: oklch(11% 0.012 240);
+  --surface-low: oklch(16% 0.016 240);
+  --surface: oklch(19.5% 0.018 240);
+  --surface-high: oklch(23.5% 0.02 240);
+  --surface-highest: oklch(28% 0.024 240);
+
+  --text: oklch(93% 0.01 230);
+  --text-soft: oklch(73% 0.018 230);
+  --text-muted: oklch(56% 0.018 230);
+
+  --border: oklch(28% 0.018 235);
+  --border-strong: oklch(40% 0.03 225);
+
+  --accent: oklch(85% 0.15 198);
+  --accent-hex: #00f0ff;
+  --on-accent: oklch(18% 0.04 205);
+  --accent-soft: oklch(85% 0.15 198 / 0.12);
+
+  --secondary: oklch(62% 0.19 252);
+  --secondary-hex: #0077ff;
+  --on-secondary: oklch(97% 0.01 250);
+  --secondary-soft: oklch(62% 0.19 252 / 0.15);
+
+  --shadow-sm: 0 2px 8px oklch(5% 0.01 240 / 0.35);
+  --shadow-lg: 0 18px 48px oklch(4% 0.01 240 / 0.55);
+
+  /* Typography */
+  --font-sans: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+
+  /* Geometry & Spacing */
+  --radius-sm: 4px;
+  --radius: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-full: 9999px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --dur-slow: 340ms;
+}
+
+html {
+  font-size: 16px;
+}
+
+/* 2. Quantum Mint */
+html[data-theme="quantum-mint"] {
+  --bg: oklch(14% 0.022 195);
+  --surface-lowest: oklch(11.5% 0.02 195);
+  --surface-low: oklch(17% 0.024 195);
+  --surface: oklch(21% 0.026 195);
+  --surface-high: oklch(25% 0.028 195);
+  --surface-highest: oklch(30% 0.03 195);
+  --text: oklch(94% 0.012 180);
+  --text-soft: oklch(76% 0.022 182);
+  --text-muted: oklch(58% 0.02 185);
+  --border: oklch(30% 0.028 190);
+  --border-strong: oklch(44% 0.05 180);
+  --accent: oklch(86% 0.17 162);
+  --accent-hex: #2effb2;
+  --on-accent: oklch(18% 0.04 170);
+  --accent-soft: oklch(86% 0.17 162 / 0.12);
+  --secondary: oklch(74% 0.14 218);
+  --secondary-hex: #4cc9ff;
+  --secondary-soft: oklch(74% 0.14 218 / 0.15);
+}
+
+/* 3. Solaris Mark-85 */
+html[data-theme="solaris-gold"] {
+  --bg: oklch(13% 0.014 75);
+  --surface-lowest: oklch(10.5% 0.012 75);
+  --surface-low: oklch(16% 0.016 75);
+  --surface: oklch(20% 0.02 75);
+  --surface-high: oklch(24.5% 0.024 75);
+  --surface-highest: oklch(29% 0.028 75);
+  --text: oklch(95% 0.015 85);
+  --text-soft: oklch(78% 0.025 80);
+  --text-muted: oklch(59% 0.022 78);
+  --border: oklch(30% 0.03 75);
+  --border-strong: oklch(52% 0.09 72);
+  --accent: oklch(78% 0.17 75);
+  --accent-hex: #f59e0b;
+  --on-accent: oklch(16% 0.03 75);
+  --accent-soft: oklch(78% 0.17 75 / 0.14);
+  --secondary: oklch(74% 0.15 225);
+  --secondary-hex: #38bdf8;
+  --secondary-soft: oklch(74% 0.15 225 / 0.15);
+}
+
+/* 4. Aether Nebula */
+html[data-theme="aether-nebula"] {
+  --bg: oklch(13% 0.025 288);
+  --surface-lowest: oklch(10.5% 0.022 288);
+  --surface-low: oklch(16.5% 0.028 288);
+  --surface: oklch(20.5% 0.032 288);
+  --surface-high: oklch(25% 0.036 288);
+  --surface-highest: oklch(30% 0.04 288);
+  --text: oklch(94% 0.015 285);
+  --text-soft: oklch(78% 0.04 285);
+  --text-muted: oklch(58% 0.035 285);
+  --border: oklch(31% 0.04 288);
+  --border-strong: oklch(50% 0.09 295);
+  --accent: oklch(68% 0.22 302);
+  --accent-hex: #a855f7;
+  --on-accent: oklch(97% 0.01 300);
+  --accent-soft: oklch(68% 0.22 302 / 0.14);
+  --secondary: oklch(79% 0.13 182);
+  --secondary-hex: #2dd4bf;
+  --secondary-soft: oklch(79% 0.13 182 / 0.15);
+}
+
+/* 5. Synth Horizon */
+html[data-theme="synth-horizon"] {
+  --bg: oklch(12.5% 0.032 305);
+  --surface-lowest: oklch(10% 0.028 305);
+  --surface-low: oklch(16% 0.038 305);
+  --surface: oklch(20% 0.042 305);
+  --surface-high: oklch(24.5% 0.048 305);
+  --surface-highest: oklch(29% 0.052 305);
+  --text: oklch(95% 0.018 320);
+  --text-soft: oklch(80% 0.045 310);
+  --text-muted: oklch(60% 0.04 308);
+  --border: oklch(31% 0.05 320);
+  --border-strong: oklch(54% 0.14 345);
+  --accent: oklch(65% 0.25 352);
+  --accent-hex: #ff2e97;
+  --on-accent: oklch(98% 0.01 350);
+  --accent-soft: oklch(65% 0.25 352 / 0.15);
+  --secondary: oklch(86% 0.15 178);
+  --secondary-hex: #00f5d4;
+  --secondary-soft: oklch(86% 0.15 178 / 0.14);
+}
+
+/* 6. Arch Deep Abyss */
+html[data-theme="arch-abyss"] {
+  --bg: oklch(13.5% 0.016 245);
+  --surface-lowest: oklch(11% 0.014 245);
+  --surface-low: oklch(16.5% 0.02 245);
+  --surface: oklch(20.5% 0.024 245);
+  --surface-high: oklch(25% 0.028 245);
+  --surface-highest: oklch(29.5% 0.032 245);
+  --text: oklch(94% 0.01 235);
+  --text-soft: oklch(75% 0.022 238);
+  --text-muted: oklch(57% 0.02 240);
+  --border: oklch(29% 0.025 242);
+  --border-strong: oklch(48% 0.08 232);
+  --accent: oklch(72% 0.16 232);
+  --accent-hex: #2db2ff;
+  --on-accent: oklch(14% 0.03 235);
+  --accent-soft: oklch(72% 0.16 232 / 0.14);
+  --secondary: oklch(84% 0.11 195);
+  --secondary-hex: #5ce1e6;
+  --secondary-soft: oklch(84% 0.11 195 / 0.14);
+}
+
+/* 7. Tokyo Cyber */
+html[data-theme="tokyo-night"] {
+  --bg: oklch(15.5% 0.022 272);
+  --surface-lowest: oklch(13% 0.02 272);
+  --surface-low: oklch(18.5% 0.024 272);
+  --surface: oklch(22.5% 0.028 272);
+  --surface-high: oklch(27% 0.032 272);
+  --surface-highest: oklch(31.5% 0.035 272);
+  --text: oklch(86% 0.04 268);
+  --text-soft: oklch(72% 0.035 268);
+  --text-muted: oklch(54% 0.03 268);
+  --border: oklch(31% 0.03 270);
+  --border-strong: oklch(50% 0.08 262);
+  --accent: oklch(72% 0.14 262);
+  --accent-hex: #7aa2f7;
+  --on-accent: oklch(14% 0.03 265);
+  --accent-soft: oklch(72% 0.14 262 / 0.15);
+  --secondary: oklch(74% 0.13 295);
+  --secondary-hex: #bb9af7;
+  --secondary-soft: oklch(74% 0.13 295 / 0.15);
+}
+
+/* 8. Catppuccin Mocha */
+html[data-theme="catppuccin-mocha"] {
+  --bg: oklch(19% 0.024 275);
+  --surface-lowest: oklch(16% 0.022 275);
+  --surface-low: oklch(22% 0.026 275);
+  --surface: oklch(25.5% 0.028 275);
+  --surface-high: oklch(29.5% 0.03 275);
+  --surface-highest: oklch(34% 0.032 275);
+  --text: oklch(91% 0.025 268);
+  --text-soft: oklch(76% 0.028 268);
+  --text-muted: oklch(60% 0.025 268);
+  --border: oklch(34% 0.028 272);
+  --border-strong: oklch(52% 0.06 270);
+  --accent: oklch(80% 0.1 268);
+  --accent-hex: #b4befe;
+  --on-accent: oklch(18% 0.03 275);
+  --accent-soft: oklch(80% 0.1 268 / 0.14);
+  --secondary: oklch(81% 0.12 195);
+  --secondary-hex: #89dceb;
+  --secondary-soft: oklch(81% 0.12 195 / 0.14);
+}
+
+/* 9. Rosé Pine */
+html[data-theme="rose-pine"] {
+  --bg: oklch(19% 0.024 295);
+  --surface-lowest: oklch(16% 0.02 295);
+  --surface-low: oklch(22% 0.026 295);
+  --surface: oklch(25.5% 0.03 295);
+  --surface-high: oklch(30% 0.032 295);
+  --surface-highest: oklch(34% 0.034 295);
+  --text: oklch(91% 0.015 320);
+  --text-soft: oklch(75% 0.02 310);
+  --text-muted: oklch(59% 0.02 300);
+  --border: oklch(33% 0.03 298);
+  --border-strong: oklch(52% 0.06 12);
+  --accent: oklch(79% 0.09 18);
+  --accent-hex: #ebbcba;
+  --on-accent: oklch(18% 0.03 295);
+  --accent-soft: oklch(79% 0.09 18 / 0.15);
+  --secondary: oklch(78% 0.09 218);
+  --secondary-hex: #9ccfd8;
+  --secondary-soft: oklch(78% 0.09 218 / 0.15);
+}
+
+/* 10. Nordic Frost */
+html[data-theme="nordic-frost"] {
+  --bg: oklch(19% 0.018 252);
+  --surface-lowest: oklch(16% 0.016 252);
+  --surface-low: oklch(22% 0.02 252);
+  --surface: oklch(26% 0.022 252);
+  --surface-high: oklch(30% 0.025 252);
+  --surface-highest: oklch(35% 0.028 252);
+  --text: oklch(94% 0.008 245);
+  --text-soft: oklch(78% 0.015 245);
+  --text-muted: oklch(60% 0.018 245);
+  --border: oklch(33% 0.02 250);
+  --border-strong: oklch(50% 0.04 218);
+  --accent: oklch(78% 0.07 210);
+  --accent-hex: #88c0d0;
+  --on-accent: oklch(18% 0.02 245);
+  --accent-soft: oklch(78% 0.07 210 / 0.15);
+  --secondary: oklch(74% 0.07 285);
+  --secondary-hex: #b48ead;
+  --secondary-soft: oklch(74% 0.07 285 / 0.15);
+}
+
+/* 11. Gruvbox Obsidian */
+html[data-theme="gruvbox-obsidian"] {
+  --bg: oklch(18% 0.012 75);
+  --surface-lowest: oklch(15% 0.01 75);
+  --surface-low: oklch(21% 0.014 75);
+  --surface: oklch(25% 0.016 75);
+  --surface-high: oklch(29% 0.018 75);
+  --surface-highest: oklch(34% 0.02 75);
+  --text: oklch(92% 0.03 88);
+  --text-soft: oklch(77% 0.025 82);
+  --text-muted: oklch(60% 0.02 78);
+  --border: oklch(33% 0.02 75);
+  --border-strong: oklch(54% 0.08 72);
+  --accent: oklch(78% 0.14 75);
+  --accent-hex: #fabd2f;
+  --on-accent: oklch(17% 0.02 75);
+  --accent-soft: oklch(78% 0.14 75 / 0.15);
+  --secondary: oklch(73% 0.11 160);
+  --secondary-hex: #8ec07c;
+  --secondary-soft: oklch(73% 0.11 160 / 0.15);
+}
+
+/* 12. Neural Cockpit */
+html[data-theme="neural-cockpit"] {
+  --bg: oklch(13% 0.018 302);
+  --surface-lowest: oklch(10.5% 0.016 302);
+  --surface-low: oklch(16% 0.02 302);
+  --surface: oklch(20% 0.024 302);
+  --surface-high: oklch(24.5% 0.028 302);
+  --surface-highest: oklch(29% 0.032 302);
+  --text: oklch(94% 0.01 285);
+  --text-soft: oklch(75% 0.02 285);
+  --text-muted: oklch(57% 0.02 285);
+  --border: oklch(30% 0.03 295);
+  --border-strong: oklch(46% 0.06 345);
+  --accent: oklch(63% 0.24 12);
+  --accent-hex: #ff2e63;
+  --on-accent: oklch(98% 0.004 12);
+  --accent-soft: oklch(63% 0.24 12 / 0.14);
+  --secondary: oklch(79% 0.14 192);
+  --secondary-hex: #08d9d6;
+  --secondary-soft: oklch(79% 0.14 192 / 0.15);
+}
+
+/* 13. Monolith Ember */
+html[data-theme="monolith-ember"] {
+  --bg: oklch(13.5% 0.008 32);
+  --surface-lowest: oklch(11% 0.008 32);
+  --surface-low: oklch(16.5% 0.01 32);
+  --surface: oklch(20.5% 0.012 32);
+  --surface-high: oklch(25% 0.014 32);
+  --surface-highest: oklch(30% 0.016 32);
+  --text: oklch(94% 0.008 60);
+  --text-soft: oklch(74% 0.012 55);
+  --text-muted: oklch(56% 0.012 55);
+  --border: oklch(29% 0.014 38);
+  --border-strong: oklch(46% 0.06 32);
+  --accent: oklch(66% 0.22 33);
+  --accent-hex: #ff5533;
+  --on-accent: oklch(14% 0.02 32);
+  --accent-soft: oklch(66% 0.22 33 / 0.14);
+  --secondary: oklch(76% 0.15 68);
+  --secondary-hex: #fb923c;
+  --secondary-soft: oklch(76% 0.15 68 / 0.15);
+}
+
+/* 14. Phosphor CRT P31 */
+html[data-theme="phosphor-crt"] {
+  --bg: oklch(12% 0.018 148);
+  --surface-lowest: oklch(9.5% 0.016 148);
+  --surface-low: oklch(15% 0.022 148);
+  --surface: oklch(18.5% 0.026 148);
+  --surface-high: oklch(23% 0.03 148);
+  --surface-highest: oklch(27.5% 0.034 148);
+  --text: oklch(94% 0.04 148);
+  --text-soft: oklch(76% 0.06 148);
+  --text-muted: oklch(56% 0.05 148);
+  --border: oklch(28% 0.04 148);
+  --border-strong: oklch(50% 0.1 148);
+  --accent: oklch(86% 0.22 145);
+  --accent-hex: #4eff88;
+  --on-accent: oklch(14% 0.04 148);
+  --accent-soft: oklch(86% 0.22 145 / 0.14);
+  --secondary: oklch(89% 0.19 112);
+  --secondary-hex: #a6ff4d;
+  --secondary-soft: oklch(89% 0.19 112 / 0.14);
+}
+
+/* 15. Braun Carbon (Dieter Rams Dark) */
+html[data-theme="braun-carbon"] {
+  --bg: oklch(16% 0.004 80);
+  --surface-lowest: oklch(13% 0.004 80);
+  --surface-low: oklch(19% 0.005 80);
+  --surface: oklch(23% 0.006 80);
+  --surface-high: oklch(27% 0.006 80);
+  --surface-highest: oklch(32% 0.006 80);
+  --text: oklch(93% 0.005 80);
+  --text-soft: oklch(74% 0.006 80);
+  --text-muted: oklch(56% 0.006 80);
+  --border: oklch(31% 0.006 80);
+  --border-strong: oklch(48% 0.01 80);
+  --accent: oklch(72% 0.2 46);
+  --accent-hex: #ff6b1a;
+  --on-accent: oklch(15% 0.02 46);
+  --accent-soft: oklch(72% 0.2 46 / 0.14);
+  --secondary: oklch(75% 0.12 228);
+  --secondary-hex: #54a8e8;
+  --secondary-soft: oklch(75% 0.12 228 / 0.15);
+}
+
+/* 16. Paper & Ink (Light) */
+html[data-theme="paper-ink"] {
+  color-scheme: light;
+  --bg: oklch(96% 0.008 82);
+  --surface-lowest: oklch(98.5% 0.004 82);
+  --surface-low: oklch(94.5% 0.009 82);
+  --surface: oklch(92% 0.01 82);
+  --surface-high: oklch(88.5% 0.012 82);
+  --surface-highest: oklch(84% 0.014 82);
+  --text: oklch(20% 0.01 60);
+  --text-soft: oklch(41% 0.012 60);
+  --text-muted: oklch(54% 0.012 60);
+  --border: oklch(83% 0.012 75);
+  --border-strong: oklch(68% 0.018 70);
+  --accent: oklch(52% 0.19 28);
+  --accent-hex: #b82810;
+  --on-accent: oklch(98% 0.004 82);
+  --accent-soft: oklch(52% 0.19 28 / 0.1);
+  --secondary: oklch(48% 0.11 215);
+  --secondary-hex: #2a676c;
+  --on-secondary: oklch(98% 0.004 82);
+  --secondary-soft: oklch(48% 0.11 215 / 0.12);
+  --state-listening: oklch(52% 0.16 158);
+  --state-processing: oklch(60% 0.17 65);
+  --state-speaking: oklch(52% 0.21 305);
+  --state-success: oklch(52% 0.16 158);
+  --state-warning: oklch(60% 0.17 65);
+  --state-danger: oklch(50% 0.2 22);
+  --shadow-sm: 0 2px 8px oklch(30% 0.01 70 / 0.08);
+  --shadow-lg: 0 18px 42px oklch(25% 0.01 70 / 0.14);
+}
+
+/* 17. Swiss Alabaster (Light) */
+html[data-theme="swiss-alabaster"] {
+  color-scheme: light;
+  --bg: oklch(95% 0.006 90);
+  --surface-lowest: oklch(99% 0.002 90);
+  --surface-low: oklch(96.5% 0.004 90);
+  --surface: oklch(93.5% 0.006 90);
+  --surface-high: oklch(90% 0.008 90);
+  --surface-highest: oklch(86% 0.01 90);
+  --text: oklch(18% 0.015 255);
+  --text-soft: oklch(40% 0.015 255);
+  --text-muted: oklch(54% 0.012 255);
+  --border: oklch(85% 0.008 90);
+  --border-strong: oklch(64% 0.015 255);
+  --accent: oklch(22% 0.02 255);
+  --accent-hex: #111827;
+  --on-accent: oklch(98% 0.003 90);
+  --accent-soft: oklch(22% 0.02 255 / 0.08);
+  --secondary: oklch(56% 0.2 256);
+  --secondary-hex: #2563eb;
+  --on-secondary: oklch(98% 0.003 90);
+  --secondary-soft: oklch(56% 0.2 256 / 0.12);
+  --state-listening: oklch(52% 0.16 158);
+  --state-processing: oklch(60% 0.17 65);
+  --state-speaking: oklch(52% 0.21 305);
+  --state-success: oklch(52% 0.16 158);
+  --state-warning: oklch(60% 0.17 65);
+  --state-danger: oklch(50% 0.2 22);
+  --shadow-sm: 0 2px 8px oklch(30% 0.01 90 / 0.07);
+  --shadow-lg: 0 18px 42px oklch(25% 0.01 90 / 0.13);
+}
+
+/* 18. Warm Paper Studio (Light) */
+html[data-theme="warm-atelier"] {
+  color-scheme: light;
+  --bg: oklch(94.5% 0.014 82);
+  --surface-lowest: oklch(98% 0.008 82);
+  --surface-low: oklch(96% 0.011 82);
+  --surface: oklch(92.5% 0.014 82);
+  --surface-high: oklch(89% 0.016 82);
+  --surface-highest: oklch(84.5% 0.018 82);
+  --text: oklch(22% 0.018 75);
+  --text-soft: oklch(43% 0.018 75);
+  --text-muted: oklch(56% 0.015 75);
+  --border: oklch(83% 0.016 78);
+  --border-strong: oklch(66% 0.022 75);
+  --accent: oklch(46% 0.1 155);
+  --accent-hex: #2d6a4f;
+  --on-accent: oklch(98% 0.004 82);
+  --accent-soft: oklch(46% 0.1 155 / 0.12);
+  --secondary: oklch(58% 0.11 65);
+  --secondary-hex: #b07d3b;
+  --on-secondary: oklch(98% 0.004 82);
+  --secondary-soft: oklch(58% 0.11 65 / 0.14);
+  --state-listening: oklch(50% 0.15 158);
+  --state-processing: oklch(58% 0.16 65);
+  --state-speaking: oklch(52% 0.19 305);
+  --state-success: oklch(50% 0.15 158);
+  --state-warning: oklch(58% 0.16 65);
+  --state-danger: oklch(50% 0.2 22);
+  --shadow-sm: 0 2px 8px oklch(30% 0.015 75 / 0.08);
+  --shadow-lg: 0 18px 42px oklch(25% 0.015 75 / 0.14);
+}
+
+/* 19. Artemis Void HUD */
+html[data-theme="artemis-void"] {
+  --bg: oklch(11% 0.014 250);
+  --surface-lowest: oklch(9% 0.012 250);
+  --surface-low: oklch(14.5% 0.018 250);
+  --surface: oklch(18% 0.022 250);
+  --surface-high: oklch(22.5% 0.026 250);
+  --surface-highest: oklch(27% 0.03 250);
+  --text: oklch(95% 0.01 235);
+  --text-soft: oklch(72% 0.02 235);
+  --text-muted: oklch(54% 0.02 235);
+  --border: oklch(28% 0.02 240);
+  --border-strong: oklch(50% 0.09 205);
+  --accent: oklch(85% 0.15 198);
+  --accent-hex: #00f0ff;
+  --on-accent: oklch(16% 0.04 205);
+  --accent-soft: oklch(85% 0.15 198 / 0.13);
+  --secondary: oklch(64% 0.19 256);
+  --secondary-hex: #3b82f6;
+  --on-secondary: oklch(98% 0.005 256);
+  --secondary-soft: oklch(64% 0.19 256 / 0.15);
+}
+
+/* 20. IND.GRID Brutal */
+html[data-theme="ind-grid"] {
+  --bg: oklch(8% 0 0);
+  --surface-lowest: oklch(6% 0 0);
+  --surface-low: oklch(12% 0 0);
+  --surface: oklch(16% 0 0);
+  --surface-high: oklch(21% 0 0);
+  --surface-highest: oklch(26% 0 0);
+  --text: oklch(98% 0 0);
+  --text-soft: oklch(76% 0 0);
+  --text-muted: oklch(56% 0 0);
+  --border: oklch(30% 0 0);
+  --border-strong: oklch(60% 0.23 26);
+  --accent: oklch(60% 0.25 27);
+  --accent-hex: #ff2222;
+  --on-accent: oklch(98% 0 0);
+  --accent-soft: oklch(60% 0.25 27 / 0.15);
+  --secondary: oklch(92% 0 0);
+  --secondary-hex: #e5e5e5;
+  --on-secondary: oklch(12% 0 0);
+  --secondary-soft: oklch(92% 0 0 / 0.14);
+}
+
+/* 21. Catppuccin Frappé */
+html[data-theme="catppuccin-frappe"] {
+  --bg: oklch(27% 0.025 275);
+  --surface-lowest: oklch(24% 0.022 275);
+  --surface-low: oklch(30% 0.026 275);
+  --surface: oklch(33.5% 0.028 275);
+  --surface-high: oklch(37.5% 0.03 275);
+  --surface-highest: oklch(42% 0.032 275);
+  --text: oklch(88% 0.03 268);
+  --text-soft: oklch(78% 0.03 268);
+  --text-muted: oklch(62% 0.026 268);
+  --border: oklch(39% 0.028 272);
+  --border-strong: oklch(58% 0.07 185);
+  --accent: oklch(79% 0.09 182);
+  --accent-hex: #81c8be;
+  --on-accent: oklch(20% 0.03 185);
+  --accent-soft: oklch(79% 0.09 182 / 0.15);
+  --secondary: oklch(79% 0.1 276);
+  --secondary-hex: #babbf1;
+  --on-secondary: oklch(20% 0.03 276);
+  --secondary-soft: oklch(79% 0.1 276 / 0.16);
+}
+
+/* 22. Liquid Chrome Y3K */
+html[data-theme="hyper-chrome"] {
+  --bg: oklch(12% 0.01 255);
+  --surface-lowest: oklch(9.5% 0.01 255);
+  --surface-low: oklch(16% 0.014 255);
+  --surface: oklch(20.5% 0.018 255);
+  --surface-high: oklch(25% 0.022 255);
+  --surface-highest: oklch(30% 0.026 255);
+  --text: oklch(97% 0.006 240);
+  --text-soft: oklch(84% 0.014 240);
+  --text-muted: oklch(58% 0.02 245);
+  --border: oklch(31% 0.016 250);
+  --border-strong: oklch(68% 0.08 232);
+  --accent: oklch(92% 0.014 240);
+  --accent-hex: #e2e8f0;
+  --on-accent: oklch(14% 0.02 255);
+  --accent-soft: oklch(92% 0.014 240 / 0.14);
+  --secondary: oklch(74% 0.15 225);
+  --secondary-hex: #38bdf8;
+  --on-secondary: oklch(14% 0.03 230);
+  --secondary-soft: oklch(74% 0.15 225 / 0.16);
+}
+
+/* 23. Bio-Synapse */
+html[data-theme="bio-matrix"] {
+  --bg: oklch(11% 0.018 164);
+  --surface-lowest: oklch(8.5% 0.016 164);
+  --surface-low: oklch(15% 0.024 164);
+  --surface: oklch(19% 0.03 164);
+  --surface-high: oklch(23.5% 0.034 164);
+  --surface-highest: oklch(28% 0.038 164);
+  --text: oklch(96% 0.02 162);
+  --text-soft: oklch(84% 0.09 156);
+  --text-muted: oklch(54% 0.04 165);
+  --border: oklch(28% 0.035 164);
+  --border-strong: oklch(58% 0.13 165);
+  --accent: oklch(86% 0.19 162);
+  --accent-hex: #00ffaa;
+  --on-accent: oklch(14% 0.04 165);
+  --accent-soft: oklch(86% 0.19 162 / 0.14);
+  --secondary: oklch(72% 0.14 205);
+  --secondary-hex: #06b6d4;
+  --on-secondary: oklch(14% 0.03 205);
+  --secondary-soft: oklch(72% 0.14 205 / 0.15);
+}
+
+/* 24. Mono Obsidian */
+html[data-theme="mono-obsidian"] {
+  --bg: oklch(9% 0 0);
+  --surface-lowest: oklch(6.5% 0 0);
+  --surface-low: oklch(13.5% 0 0);
+  --surface: oklch(17.5% 0 0);
+  --surface-high: oklch(22% 0 0);
+  --surface-highest: oklch(27% 0 0);
+  --text: oklch(97% 0 0);
+  --text-soft: oklch(72% 0 0);
+  --text-muted: oklch(52% 0 0);
+  --border: oklch(28% 0 0);
+  --border-strong: oklch(60% 0 0);
+  --accent: oklch(98% 0 0);
+  --accent-hex: #ffffff;
+  --on-accent: oklch(12% 0 0);
+  --accent-soft: oklch(98% 0 0 / 0.12);
+  --secondary: oklch(72% 0 0);
+  --secondary-hex: #a3a3a3;
+  --on-secondary: oklch(12% 0 0);
+  --secondary-soft: oklch(72% 0 0 / 0.14);
+}
+
+/* 25. Crimson Tactical */
+html[data-theme="crimson-tactical"] {
+  --bg: oklch(12% 0.018 5);
+  --surface-lowest: oklch(9.5% 0.015 5);
+  --surface-low: oklch(16% 0.024 5);
+  --surface: oklch(20% 0.03 5);
+  --surface-high: oklch(24.5% 0.034 5);
+  --surface-highest: oklch(29% 0.038 5);
+  --text: oklch(95% 0.015 10);
+  --text-soft: oklch(75% 0.03 8);
+  --text-muted: oklch(56% 0.025 8);
+  --border: oklch(30% 0.032 6);
+  --border-strong: oklch(56% 0.14 14);
+  --accent: oklch(67% 0.21 15);
+  --accent-hex: #ff5478;
+  --on-accent: oklch(98% 0.004 15);
+  --accent-soft: oklch(67% 0.21 15 / 0.15);
+  --secondary: oklch(77% 0.15 48);
+  --secondary-hex: #ff9e64;
+  --on-secondary: oklch(15% 0.02 48);
+  --secondary-soft: oklch(77% 0.15 48 / 0.15);
+}
+
+/* 26. Quantum Cyan */
+html[data-theme="quantum-cyan"] {
+  --bg: oklch(12% 0.022 252);
+  --surface-lowest: oklch(9.5% 0.02 252);
+  --surface-low: oklch(15.5% 0.028 252);
+  --surface: oklch(19.5% 0.034 252);
+  --surface-high: oklch(24% 0.038 252);
+  --surface-highest: oklch(29% 0.042 252);
+  --text: oklch(95% 0.015 232);
+  --text-soft: oklch(76% 0.04 238);
+  --text-muted: oklch(56% 0.035 242);
+  --border: oklch(29% 0.036 248);
+  --border-strong: oklch(56% 0.11 215);
+  --accent: oklch(84% 0.15 206);
+  --accent-hex: #18e6ff;
+  --on-accent: oklch(15% 0.04 210);
+  --accent-soft: oklch(84% 0.15 206 / 0.14);
+  --secondary: oklch(63% 0.18 272);
+  --secondary-hex: #6c7bff;
+  --on-secondary: oklch(98% 0.005 272);
+  --secondary-soft: oklch(63% 0.18 272 / 0.16);
+}
+
+/* 27. Notion Paper (Light) */
+html[data-theme="notion-light"] {
+  color-scheme: light;
+  --bg: oklch(99% 0.002 85);
+  --surface-lowest: oklch(100% 0 0);
+  --surface-low: oklch(97% 0.004 85);
+  --surface: oklch(95% 0.006 85);
+  --surface-high: oklch(92% 0.008 85);
+  --surface-highest: oklch(88% 0.01 85);
+  --text: oklch(26% 0.01 75);
+  --text-soft: oklch(46% 0.01 75);
+  --text-muted: oklch(60% 0.008 75);
+  --border: oklch(89% 0.006 85);
+  --border-strong: oklch(74% 0.01 80);
+  --accent: oklch(59% 0.17 252);
+  --accent-hex: #2383e2;
+  --on-accent: oklch(99% 0 0);
+  --accent-soft: oklch(59% 0.17 252 / 0.11);
+  --secondary: oklch(61% 0.15 58);
+  --secondary-hex: #d9730d;
+  --on-secondary: oklch(99% 0 0);
+  --secondary-soft: oklch(61% 0.15 58 / 0.12);
+  --state-listening: oklch(52% 0.15 162);
+  --state-processing: oklch(61% 0.15 58);
+  --state-speaking: oklch(54% 0.16 295);
+  --state-success: oklch(52% 0.15 162);
+  --state-warning: oklch(61% 0.15 58);
+  --state-danger: oklch(55% 0.19 25);
+  --shadow-sm: 0 1px 4px oklch(25% 0.01 75 / 0.07);
+  --shadow-lg: 0 14px 36px oklch(20% 0.01 75 / 0.12);
+}
+
+/* 28. Notion Charcoal (Dark) */
+html[data-theme="notion-dark"] {
+  --bg: oklch(21% 0.002 80);
+  --surface-lowest: oklch(18% 0.002 80);
+  --surface-low: oklch(23.5% 0.003 80);
+  --surface: oklch(26.5% 0.004 80);
+  --surface-high: oklch(30.5% 0.004 80);
+  --surface-highest: oklch(35% 0.005 80);
+  --text: oklch(88% 0.004 80);
+  --text-soft: oklch(69% 0.005 80);
+  --text-muted: oklch(54% 0.005 80);
+  --border: oklch(31% 0.004 80);
+  --border-strong: oklch(44% 0.006 80);
+  --accent: oklch(66% 0.11 236);
+  --accent-hex: #529cca;
+  --on-accent: oklch(15% 0.02 236);
+  --accent-soft: oklch(66% 0.11 236 / 0.14);
+  --secondary: oklch(70% 0.12 75);
+  --secondary-hex: #cb912f;
+  --on-secondary: oklch(16% 0.02 75);
+  --secondary-soft: oklch(70% 0.12 75 / 0.14);
+}
+
+/* 29. Linear Precision */
+html[data-theme="linear-dark"] {
+  --bg: oklch(12.5% 0.006 260);
+  --surface-lowest: oklch(10% 0.006 260);
+  --surface-low: oklch(15.5% 0.008 260);
+  --surface: oklch(19% 0.01 260);
+  --surface-high: oklch(23% 0.012 260);
+  --surface-highest: oklch(28% 0.014 260);
+  --text: oklch(95% 0.006 260);
+  --text-soft: oklch(73% 0.012 260);
+  --text-muted: oklch(55% 0.012 260);
+  --border: oklch(26% 0.01 260);
+  --border-strong: oklch(46% 0.06 272);
+  --accent: oklch(58% 0.16 274);
+  --accent-hex: #5e6ad2;
+  --on-accent: oklch(98% 0.004 274);
+  --accent-soft: oklch(58% 0.16 274 / 0.16);
+  --secondary: oklch(71% 0.12 206);
+  --secondary-hex: #26b5ce;
+  --on-secondary: oklch(14% 0.03 206);
+  --secondary-soft: oklch(71% 0.12 206 / 0.15);
+}
+
+/* 30. Vercel Geist Dark */
+html[data-theme="vercel-geist"] {
+  --bg: oklch(6% 0 0);
+  --surface-lowest: oklch(4% 0 0);
+  --surface-low: oklch(11% 0 0);
+  --surface: oklch(15% 0 0);
+  --surface-high: oklch(20% 0 0);
+  --surface-highest: oklch(25% 0 0);
+  --text: oklch(98% 0 0);
+  --text-soft: oklch(71% 0 0);
+  --text-muted: oklch(53% 0 0);
+  --border: oklch(24% 0 0);
+  --border-strong: oklch(40% 0 0);
+  --accent: oklch(98% 0 0);
+  --accent-hex: #ffffff;
+  --on-accent: oklch(10% 0 0);
+  --accent-soft: oklch(98% 0 0 / 0.11);
+  --secondary: oklch(56% 0.21 256);
+  --secondary-hex: #0070f3;
+  --on-secondary: oklch(99% 0 0);
+  --secondary-soft: oklch(56% 0.21 256 / 0.16);
+}
+
+/* 31. Geist Pure Light */
+html[data-theme="vercel-light"] {
+  color-scheme: light;
+  --bg: oklch(98% 0 0);
+  --surface-lowest: oklch(100% 0 0);
+  --surface-low: oklch(96.5% 0 0);
+  --surface: oklch(94% 0 0);
+  --surface-high: oklch(90.5% 0 0);
+  --surface-highest: oklch(86% 0 0);
+  --text: oklch(13% 0 0);
+  --text-soft: oklch(41% 0 0);
+  --text-muted: oklch(54% 0 0);
+  --border: oklch(88% 0 0);
+  --border-strong: oklch(68% 0 0);
+  --accent: oklch(14% 0 0);
+  --accent-hex: #111111;
+  --on-accent: oklch(99% 0 0);
+  --accent-soft: oklch(14% 0 0 / 0.08);
+  --secondary: oklch(56% 0.21 256);
+  --secondary-hex: #0070f3;
+  --on-secondary: oklch(99% 0 0);
+  --secondary-soft: oklch(56% 0.21 256 / 0.12);
+  --state-listening: oklch(52% 0.16 158);
+  --state-processing: oklch(60% 0.17 65);
+  --state-speaking: oklch(52% 0.21 305);
+  --state-success: oklch(52% 0.16 158);
+  --state-warning: oklch(60% 0.17 65);
+  --state-danger: oklch(52% 0.21 24);
+  --shadow-sm: 0 2px 6px oklch(15% 0 0 / 0.06);
+  --shadow-lg: 0 14px 36px oklch(15% 0 0 / 0.11);
+}
+
+/* 32. Obsidian Minimal Vault */
+html[data-theme="obsidian-minimal"] {
+  --bg: oklch(22% 0.004 280);
+  --surface-lowest: oklch(19% 0.004 280);
+  --surface-low: oklch(25% 0.006 280);
+  --surface: oklch(28.5% 0.008 280);
+  --surface-high: oklch(32.5% 0.01 280);
+  --surface-highest: oklch(37% 0.012 280);
+  --text: oklch(91% 0.008 280);
+  --text-soft: oklch(73% 0.01 280);
+  --text-muted: oklch(57% 0.01 280);
+  --border: oklch(33% 0.008 280);
+  --border-strong: oklch(52% 0.08 285);
+  --accent: oklch(63% 0.2 288);
+  --accent-hex: #8a5cf5;
+  --on-accent: oklch(98% 0.004 288);
+  --accent-soft: oklch(63% 0.2 288 / 0.16);
+  --secondary: oklch(75% 0.11 174);
+  --secondary-hex: #4ec9b0;
+  --on-secondary: oklch(15% 0.03 174);
+  --secondary-soft: oklch(75% 0.11 174 / 0.15);
+}
+
+/* 33. Stripe Atlas Executive (Light) */
+html[data-theme="stripe-atlas"] {
+  color-scheme: light;
+  --bg: oklch(97.5% 0.006 245);
+  --surface-lowest: oklch(100% 0 0);
+  --surface-low: oklch(96% 0.008 245);
+  --surface: oklch(93.5% 0.01 245);
+  --surface-high: oklch(90% 0.012 245);
+  --surface-highest: oklch(86% 0.014 245);
+  --text: oklch(22% 0.04 252);
+  --text-soft: oklch(42% 0.025 252);
+  --text-muted: oklch(56% 0.02 252);
+  --border: oklch(87% 0.012 245);
+  --border-strong: oklch(68% 0.05 268);
+  --accent: oklch(55% 0.22 276);
+  --accent-hex: #635bff;
+  --on-accent: oklch(99% 0 0);
+  --accent-soft: oklch(55% 0.22 276 / 0.11);
+  --secondary: oklch(67% 0.14 218);
+  --secondary-hex: #00a6d6;
+  --on-secondary: oklch(99% 0 0);
+  --secondary-soft: oklch(67% 0.14 218 / 0.13);
+  --state-listening: oklch(54% 0.15 162);
+  --state-processing: oklch(62% 0.16 68);
+  --state-speaking: oklch(55% 0.2 288);
+  --state-success: oklch(54% 0.15 162);
+  --state-warning: oklch(62% 0.16 68);
+  --state-danger: oklch(55% 0.2 22);
+  --shadow-sm: 0 2px 8px oklch(25% 0.04 252 / 0.07);
+  --shadow-lg: 0 18px 40px oklch(22% 0.04 252 / 0.12);
+}
+
+/* 34. Raycast Obsidian Pro */
+html[data-theme="raycast-pro"] {
+  --bg: oklch(14.5% 0.004 275);
+  --surface-lowest: oklch(11.5% 0.004 275);
+  --surface-low: oklch(17.5% 0.006 275);
+  --surface: oklch(21% 0.008 275);
+  --surface-high: oklch(25.5% 0.008 275);
+  --surface-highest: oklch(30% 0.01 275);
+  --text: oklch(95% 0.004 275);
+  --text-soft: oklch(75% 0.006 275);
+  --text-muted: oklch(57% 0.006 275);
+  --border: oklch(28% 0.008 275);
+  --border-strong: oklch(48% 0.06 20);
+  --accent: oklch(69% 0.19 24);
+  --accent-hex: #ff6363;
+  --on-accent: oklch(98% 0.004 24);
+  --accent-soft: oklch(69% 0.19 24 / 0.15);
+  --secondary: oklch(78% 0.16 74);
+  --secondary-hex: #f59e0b;
+  --on-secondary: oklch(16% 0.03 74);
+  --secondary-soft: oklch(78% 0.16 74 / 0.15);
+}
+
+/* 35. Cupertino Graphite */
+html[data-theme="apple-graphite"] {
+  --bg: oklch(21% 0.004 275);
+  --surface-lowest: oklch(17.5% 0.004 275);
+  --surface-low: oklch(24.5% 0.006 275);
+  --surface: oklch(28% 0.008 275);
+  --surface-high: oklch(32% 0.008 275);
+  --surface-highest: oklch(37% 0.01 275);
+  --text: oklch(96% 0.004 260);
+  --text-soft: oklch(77% 0.006 260);
+  --text-muted: oklch(58% 0.006 260);
+  --border: oklch(33% 0.008 270);
+  --border-strong: oklch(52% 0.06 252);
+  --accent: oklch(62% 0.21 255);
+  --accent-hex: #0a84ff;
+  --on-accent: oklch(98% 0 0);
+  --accent-soft: oklch(62% 0.21 255 / 0.15);
+  --secondary: oklch(81% 0.12 216);
+  --secondary-hex: #64d2ff;
+  --on-secondary: oklch(15% 0.03 216);
+  --secondary-soft: oklch(81% 0.12 216 / 0.15);
+}
+
+/* 36. Cupertino Daylight (Light) */
+html[data-theme="apple-daylight"] {
+  color-scheme: light;
+  --bg: oklch(96.5% 0.003 260);
+  --surface-lowest: oklch(100% 0 0);
+  --surface-low: oklch(98.5% 0.002 260);
+  --surface: oklch(94.5% 0.004 260);
+  --surface-high: oklch(91% 0.006 260);
+  --surface-highest: oklch(87% 0.008 260);
+  --text: oklch(18% 0.006 260);
+  --text-soft: oklch(42% 0.008 260);
+  --text-muted: oklch(55% 0.008 260);
+  --border: oklch(87% 0.006 260);
+  --border-strong: oklch(68% 0.02 255);
+  --accent: oklch(56% 0.2 254);
+  --accent-hex: #0071e3;
+  --on-accent: oklch(99% 0 0);
+  --accent-soft: oklch(56% 0.2 254 / 0.1);
+  --secondary: oklch(52% 0.21 278);
+  --secondary-hex: #5856d6;
+  --on-secondary: oklch(99% 0 0);
+  --secondary-soft: oklch(52% 0.21 278 / 0.12);
+  --state-listening: oklch(55% 0.16 155);
+  --state-processing: oklch(63% 0.17 65);
+  --state-speaking: oklch(54% 0.2 295);
+  --state-success: oklch(55% 0.16 155);
+  --state-warning: oklch(63% 0.17 65);
+  --state-danger: oklch(55% 0.21 24);
+  --shadow-sm: 0 2px 8px oklch(20% 0.005 260 / 0.07);
+  --shadow-lg: 0 18px 40px oklch(20% 0.005 260 / 0.12);
+}
+
+/* 37. Minimal Zen Slate */
+html[data-theme="minimal-slate"] {
+  --bg: oklch(15% 0.012 252);
+  --surface-lowest: oklch(12% 0.01 252);
+  --surface-low: oklch(18% 0.014 252);
+  --surface: oklch(21.5% 0.016 252);
+  --surface-high: oklch(26% 0.018 252);
+  --surface-highest: oklch(31% 0.02 252);
+  --text: oklch(92% 0.01 245);
+  --text-soft: oklch(73% 0.014 245);
+  --text-muted: oklch(56% 0.014 245);
+  --border: oklch(29% 0.015 250);
+  --border-strong: oklch(46% 0.04 245);
+  --accent: oklch(70% 0.15 248);
+  --accent-hex: #58a6ff;
+  --on-accent: oklch(14% 0.03 248);
+  --accent-soft: oklch(70% 0.15 248 / 0.14);
+  --secondary: oklch(69% 0.16 148);
+  --secondary-hex: #3fb950;
+  --on-secondary: oklch(14% 0.03 148);
+  --secondary-soft: oklch(69% 0.16 148 / 0.14);
+}
+
+/* 38. Executive Carbon & Brass */
+html[data-theme="bloomberg-exec"] {
+  --bg: oklch(14.5% 0.008 250);
+  --surface-lowest: oklch(11.5% 0.008 250);
+  --surface-low: oklch(17.5% 0.01 250);
+  --surface: oklch(21.5% 0.012 250);
+  --surface-high: oklch(25.5% 0.014 250);
+  --surface-highest: oklch(30% 0.016 250);
+  --text: oklch(93% 0.008 75);
+  --text-soft: oklch(74% 0.01 75);
+  --text-muted: oklch(56% 0.01 75);
+  --border: oklch(29% 0.012 245);
+  --border-strong: oklch(50% 0.06 78);
+  --accent: oklch(74% 0.11 78);
+  --accent-hex: #d4a359;
+  --on-accent: oklch(15% 0.02 78);
+  --accent-soft: oklch(74% 0.11 78 / 0.14);
+  --secondary: oklch(63% 0.09 238);
+  --secondary-hex: #5b8fb9;
+  --on-secondary: oklch(97% 0.005 238);
+  --secondary-soft: oklch(63% 0.09 238 / 0.15);
+}
+
+/* Custom Accent & Secondary Overrides */
+html[data-custom-accent="on"] {
+  --accent: var(--custom-accent);
+  --accent-hex: var(--custom-accent);
+  --accent-soft: color-mix(in oklch, var(--custom-accent) 14%, transparent);
+}
+html[data-custom-secondary="on"] {
+  --secondary: var(--custom-secondary);
+  --secondary-hex: var(--custom-secondary);
+  --secondary-soft: color-mix(in oklch, var(--custom-secondary) 16%, transparent);
+}
+
+/* 9 Font Pairings */
+html[data-font="chakra-fira"] {
+  --font-sans: "Chakra Petch", "Space Grotesk", sans-serif;
+  --font-display: "Chakra Petch", "Space Grotesk", sans-serif;
+  --font-mono: "Fira Code", "JetBrains Mono", ui-monospace, monospace;
+}
+html[data-font="dm"] {
+  --font-sans: "DM Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Instrument Serif", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+html[data-font="inter"] {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+html[data-font="jakarta"] {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, monospace;
+}
+html[data-font="chakra"] {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: "Chakra Petch", "Space Grotesk", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+html[data-font="syne"] {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Syne", "Space Grotesk", sans-serif;
+  --font-mono: "IBM Plex Mono", "JetBrains Mono", monospace;
+}
+html[data-font="outfit"] {
+  --font-sans: "Outfit", "Inter", system-ui, sans-serif;
+  --font-display: "Outfit", "Space Grotesk", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+html[data-font="mono"] {
+  --font-sans: "JetBrains Mono", ui-monospace, monospace;
+  --font-display: "JetBrains Mono", ui-monospace, monospace;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+/* 4 Geometry Presets */
+html[data-radius="sharp"] {
+  --radius-sm: 1px;
+  --radius: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+}
+html[data-radius="soft"] {
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+}
+html[data-radius="orbital"] {
+  --radius-sm: 8px;
+  --radius: 14px;
+  --radius-md: 20px;
+  --radius-lg: 26px;
+}
+
+/* 3 Density Presets */
+html[data-density="compact"] {
+  --space-3: 9px;
+  --space-4: 12px;
+  --space-5: 15px;
+  --space-6: 18px;
+}
+html[data-density="spacious"] {
+  --space-3: 15px;
+  --space-4: 20px;
+  --space-5: 26px;
+  --space-6: 32px;
+}
+
+/* Accessibility Modes (100% Funcional) */
+html[data-contrast="high"] {
+  --text: oklch(99% 0 0);
+  --text-soft: oklch(89% 0.01 230);
+  --text-muted: oklch(76% 0.015 230);
+  --border: var(--border-strong);
+  --border-strong: oklch(86% 0.02 230);
+}
+html[data-contrast="high"][data-theme="paper-ink"],
+html[data-contrast="high"][data-theme="swiss-alabaster"],
+html[data-contrast="high"][data-theme="warm-atelier"],
+html[data-contrast="high"][data-theme="notion-light"],
+html[data-contrast="high"][data-theme="vercel-light"],
+html[data-contrast="high"][data-theme="stripe-atlas"],
+html[data-contrast="high"][data-theme="apple-daylight"] {
+  --text: oklch(8% 0 0);
+  --text-soft: oklch(24% 0.01 60);
+  --text-muted: oklch(36% 0.01 60);
+  --border: oklch(35% 0.01 60);
+  --border-strong: oklch(14% 0.01 60);
+}
+
+html[data-reduce-transparency="on"] .panel,
+html[data-reduce-transparency="on"] .panel-quiet,
+html[data-reduce-transparency="on"] .global-sidebar,
+html[data-reduce-transparency="on"] .global-header,
+html[data-reduce-transparency="on"] .vault-dock,
+html[data-reduce-transparency="on"] .oros-notif-card,
+html[data-reduce-transparency="on"] .cmd-backdrop,
+html[data-reduce-transparency="on"] .welcome-overlay,
+html[data-reduce-transparency="on"] .boot-overlay {
+  backdrop-filter: none !important;
+  background: var(--surface-low) !important;
+}
+html[data-reduce-transparency="on"] .bg-canvas {
+  opacity: 0.25;
+}
+
+html[data-enhanced-focus="on"] :focus-visible {
+  outline: 3px solid var(--accent) !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 5px var(--accent-soft);
+}
+
+html[data-readable-typo="on"] body {
+  line-height: 1.72;
+  letter-spacing: 0.035em;
+  word-spacing: 0.12em;
+}
+
+html[data-large-targets="on"] .btn,
+html[data-large-targets="on"] .chip,
+html[data-large-targets="on"] .nav-item,
+html[data-large-targets="on"] .field {
+  min-height: 44px;
+  padding-block: 10px;
+}
+html[data-large-targets="on"] .icon-btn {
+  width: 42px;
+  height: 42px;
+}
+
+/* Colorblind SVG Filters */
+html[data-colorblind="protanopia"] .app-shell,
+html[data-colorblind="protanopia"] .toast-stack,
+html[data-colorblind="protanopia"] .welcome-overlay,
+html[data-colorblind="protanopia"] .boot-overlay {
+  filter: url(#cb-protanopia);
+}
+html[data-colorblind="deuteranopia"] .app-shell,
+html[data-colorblind="deuteranopia"] .toast-stack,
+html[data-colorblind="deuteranopia"] .welcome-overlay,
+html[data-colorblind="deuteranopia"] .boot-overlay {
+  filter: url(#cb-deuteranopia);
+}
+html[data-colorblind="tritanopia"] .app-shell,
+html[data-colorblind="tritanopia"] .toast-stack,
+html[data-colorblind="tritanopia"] .welcome-overlay,
+html[data-colorblind="tritanopia"] .boot-overlay {
+  filter: url(#cb-tritanopia);
+}
+html[data-colorblind="achromatopsia"] .app-shell,
+html[data-colorblind="achromatopsia"] .toast-stack,
+html[data-colorblind="achromatopsia"] .welcome-overlay,
+html[data-colorblind="achromatopsia"] .boot-overlay {
+  filter: url(#cb-achromatopsia);
+}
+
+/* Reduced Motion */
+html[data-reduced-motion="on"] *,
+html[data-reduced-motion="on"] *::before,
+html[data-reduced-motion="on"] *::after,
+html[data-anim-level="off"] *,
+html[data-anim-level="off"] *::before,
+html[data-anim-level="off"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* Organic Life State Variables */
+html[data-life-state="idle"] { --life-color: var(--accent-hex); }
+html[data-life-state="attention"] { --life-color: var(--accent-hex); }
+html[data-life-state="listening"] { --life-color: #00ffaa; }
+html[data-life-state="thinking"] { --life-color: #ffaa00; }
+html[data-life-state="executing"] { --life-color: #38bdf8; }
+html[data-life-state="communicating"] { --life-color: #b84dff; }
+html[data-life-state="alert"] { --life-color: #ffaa00; }
+html[data-life-state="error"] { --life-color: #ff4d6d; }
+html[data-life-state="offline"] { --life-color: #64748b; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

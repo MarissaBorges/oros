@@ -10,4 +10,5 @@
   1. `OROS-F27` e Áudio Físico: validar no host fora do sandbox com microfone/alto-falante PipeWire (`scripts/voice-interactive-test.py --confirm-live-mic`), navegador live e gravações humanas reais (`benchmark_whisper_f27.py --manifest <caminho>`).
   2. Serviços Live: validar streaming Ollama CUDA `sm_75` (`local`) e OpenAI API real (`hybrid`) fora do sandbox ([LIMITATIONS_AND_PENDENCIES.md](../docs/voice/LIMITATIONS_AND_PENDENCIES.md)).
   3. Spector: `SPECTOR-VAL-01` (`docs/spector/OPERATIONS.md`) e unificação do caminho legado Django/OpenJarvis.
+  4. Interface v2 (`OROS-UI-V2-01`): melhorar a aba Knowledge em `frontend-v2-test/`.
 - Next: executar teste interativo em microfone real no host (`--confirm-live-mic`) e fechar `OROS-F27`, ou prosseguir para `SPECTOR-VAL-01`.

@@ -1,0 +1,280 @@
+/* Module 07: Tasks & Execution (List + Kanban + Guardian P0-P4 Approvals + Evidence Enforcement) */
+
+const STATE_LABELS = {
+  running: "EM EXECUÇÃO",
+  awaiting_approval: "AGUARDANDO APROVAÇÃO",
+  queued: "NA FILA",
+  completed: "CONCLUÍDA",
+};
+
+export function render(container, { store, lifeState, shell, esc }) {
+  let filter = "all";
+  let viewMode = "list"; // list | kanban
+  let selectedId = store.state.tasks[0]?.id || null;
+  let showNewForm = false;
+
+  function draw() {
+    const tasks = store.state.tasks;
+    const filtered = tasks.filter((t) => filter === "all" || t.state === filter);
+    const selected = tasks.find((t) => t.id === selectedId) || filtered[0] || tasks[0];
+    if (selected) selectedId = selected.id;
+
+    container.innerHTML = `
+      <div class="module-toolbar">
+        <div class="chip-row" role="tablist" aria-label="Filtrar tarefas">
+          <button type="button" class="chip ${filter === "all" ? "active" : ""}" data-t-filter="all">Todas (${tasks.length})</button>
+          <button type="button" class="chip ${filter === "awaiting_approval" ? "active" : ""}" data-t-filter="awaiting_approval">Guardian (${tasks.filter((t) => t.state === "awaiting_approval").length})</button>
+          <button type="button" class="chip ${filter === "running" ? "active" : ""}" data-t-filter="running">Em Execução (${tasks.filter((t) => t.state === "running").length})</button>
+          <button type="button" class="chip ${filter === "queued" ? "active" : ""}" data-t-filter="queued">Na Fila (${tasks.filter((t) => t.state === "queued").length})</button>
+          <button type="button" class="chip ${filter === "completed" ? "active" : ""}" data-t-filter="completed">Concluídas (${tasks.filter((t) => t.state === "completed").length})</button>
+        </div>
+
+        <div class="chip-row">
+          <button type="button" id="t-mode-list" class="chip ${viewMode === "list" ? "active" : ""}">Lista</button>
+          <button type="button" id="t-mode-kanban" class="chip ${viewMode === "kanban" ? "active" : ""}">Kanban</button>
+          <button type="button" id="t-new-btn" class="btn btn-primary btn-sm">
+            <span class="material-symbols-outlined" aria-hidden="true">add</span>
+            <span>Nova Tarefa</span>
+          </button>
+        </div>
+      </div>
+
+      ${
+        showNewForm
+          ? `<form id="t-new-form" class="inline-drawer-form">
+              <div class="panel-head">
+                <strong style="font-size:var(--text-sm);">Criar Tarefa com Contrato de Evidência</strong>
+                <button type="button" id="t-new-cancel" class="btn btn-sm btn-ghost">Cancelar</button>
+              </div>
+              <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;">
+                <input id="t-new-title" class="field" placeholder="Descrição da tarefa..." required>
+                <input id="t-new-proj" class="field" placeholder="Projeto" value="oros">
+                <select id="t-new-perm" class="field">
+                  <option value="P0">P0 · Somente leitura</option>
+                  <option value="P1" selected>P1 · Operação local</option>
+                  <option value="P2">P2 · Escrita Vault</option>
+                  <option value="P3">P3 · Shell Guardian</option>
+                </select>
+              </div>
+              <div style="display:flex;justify-content:flex-end;">
+                <button type="submit" class="btn btn-primary btn-sm">Adicionar à Fila</button>
+              </div>
+            </form>`
+          : ""
+      }
+
+      ${
+        viewMode === "kanban"
+          ? `<section class="kanban-grid" aria-label="Quadro Kanban de tarefas">
+              ${["awaiting_approval", "running", "queued", "completed"]
+                .map((st) => {
+                  const colTasks = tasks.filter((t) => t.state === st);
+                  return `
+                  <div class="kanban-col">
+                    <div class="panel-head">
+                      <span class="kicker">${STATE_LABELS[st]}</span>
+                      <span class="badge">${colTasks.length}</span>
+                    </div>
+                    ${colTasks
+                      .map(
+                        (t) => `
+                      <article data-task-id="${esc(t.id)}" class="panel-quiet panel-selectable ${selected?.id === t.id ? "selected" : ""}" style="display:flex;flex-direction:column;gap:6px;">
+                        <div style="display:flex;justify-content:space-between;gap:6px;">
+                          <span class="badge">${esc(t.permission)}</span>
+                          <span class="mono" style="font-size:10px;color:var(--text-muted);">${esc(t.estimate)}</span>
+                        </div>
+                        <strong style="font-size:var(--text-xs);">${esc(t.title)}</strong>
+                        <span class="mono" style="font-size:10px;color:var(--text-muted);">${esc(t.project)}</span>
+                      </article>`
+                      )
+                      .join("")}
+                  </div>`;
+                })
+                .join("")}
+            </section>`
+          : `<div class="master-detail">
+              <section style="display:flex;flex-direction:column;gap:10px;" aria-label="Lista de tarefas">
+                ${filtered
+                  .map(
+                    (t) => `
+                  <article data-task-id="${esc(t.id)}" tabindex="0" class="panel panel-selectable ${selected?.id === t.id ? "selected" : ""}">
+                    <div class="panel-head">
+                      <div style="min-width:0;">
+                        <h2 class="panel-title">${esc(t.title)}</h2>
+                        <span class="mono" style="font-size:11px;color:var(--text-muted);">${esc(t.project)} · ${esc(t.due)} · ${esc(t.estimate)}</span>
+                      </div>
+                      <div class="chip-row">
+                        <span class="badge">${esc(t.permission)}</span>
+                        <span class="badge ${t.state === "awaiting_approval" ? "badge-warning" : t.state === "completed" ? "badge-success" : "badge-accent"}">${STATE_LABELS[t.state] || esc(t.state)}</span>
+                      </div>
+                    </div>
+                  </article>`
+                  )
+                  .join("")}
+              </section>
+
+              ${
+                selected
+                  ? `<aside class="panel corner-tick sticky-inspector" aria-label="Inspetor de tarefa">
+                      <header class="panel-head">
+                        <div>
+                          <span class="kicker">EXECUTION GATEWAY · ${esc(selected.permission)}</span>
+                          <h2 class="panel-title" style="font-size:var(--text-lg);">${esc(selected.title)}</h2>
+                          <span class="mono" style="font-size:11px;color:var(--text-muted);">${esc(selected.project)} · ${esc(selected.due)}</span>
+                        </div>
+                        <span class="badge ${selected.state === "awaiting_approval" ? "badge-warning" : selected.state === "completed" ? "badge-success" : "badge-accent"}">${STATE_LABELS[selected.state]}</span>
+                      </header>
+
+                      <p style="margin:0;font-size:var(--text-sm);color:var(--text-soft);">${esc(selected.desc)}</p>
+
+                      ${
+                        selected.state === "awaiting_approval"
+                          ? `<div class="panel-quiet" style="border-color:var(--state-warning);display:flex;flex-direction:column;gap:8px;">
+                              <span class="kicker" style="color:var(--state-warning);">APROVAÇÃO GUARDIAN NECESSÁRIA (${esc(selected.permission)})</span>
+                              <p style="margin:0;font-size:var(--text-xs);color:var(--text-soft);">O modelo não pode autoconceder permissão. Autorize execução de uso único para prosseguir.</p>
+                              <div class="chip-row">
+                                <button type="button" id="t-approve-btn" class="btn btn-sm btn-primary">Aprovar Uso Único</button>
+                                <button type="button" id="t-reject-btn" class="btn btn-sm btn-danger">Rejeitar</button>
+                              </div>
+                            </div>`
+                          : ""
+                      }
+
+                      <div class="panel-quiet" style="display:flex;flex-direction:column;gap:6px;">
+                        <span class="kicker">Evidência Obrigatória (§22 O.R.O.S.)</span>
+                        <input id="t-evidence-input" class="field" placeholder="Descreva ou anexe o registro de evidência (ex: pytest ok)..." value="${esc(selected.evidence || "")}">
+                        <div class="module-toolbar">
+                          <button type="button" id="t-open-vault" class="btn btn-sm">
+                            <span class="material-symbols-outlined" aria-hidden="true">menu_book</span>
+                            <span>Nota do Vault</span>
+                          </button>
+                          ${
+                            selected.state !== "completed"
+                              ? `<button type="button" id="t-complete-btn" class="btn btn-sm btn-primary">Concluir com Evidência</button>`
+                              : `<span class="badge badge-success">EVIDÊNCIA VERIFICADA</span>`
+                          }
+                        </div>
+                      </div>
+                    </aside>`
+                  : ""
+              }
+            </div>`
+      }
+    `;
+
+    container.querySelectorAll("[data-t-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => { filter = btn.getAttribute("data-t-filter"); draw(); });
+    });
+    container.querySelector("#t-mode-list")?.addEventListener("click", () => { viewMode = "list"; draw(); });
+    container.querySelector("#t-mode-kanban")?.addEventListener("click", () => { viewMode = "kanban"; draw(); });
+    container.querySelector("#t-new-btn")?.addEventListener("click", () => { showNewForm = !showNewForm; draw(); });
+    container.querySelector("#t-new-cancel")?.addEventListener("click", () => { showNewForm = false; draw(); });
+
+    container.querySelector("#t-new-form")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const title = container.querySelector("#t-new-title").value.trim();
+      const project = container.querySelector("#t-new-proj").value.trim() || "oros";
+      const permission = container.querySelector("#t-new-perm").value;
+      if (!title) return;
+      const state = permission === "P2" || permission === "P3" ? "awaiting_approval" : "queued";
+      const id = "t-" + Date.now();
+      store.state.tasks.unshift({
+        id,
+        title,
+        project,
+        state,
+        priority: "MÉDIA",
+        due: "hoje",
+        estimate: "20m",
+        permission,
+        evidence: "",
+        vaultNoteId: "etapa-1-arquitetura",
+        desc: "Tarefa registrada no ExecutionGateway desacoplado.",
+      });
+      selectedId = id;
+      showNewForm = false;
+      store.emitEvent("GUARDIAN", "task.created", { id, permission, state }, 2.3);
+      store.notify("tasks");
+      draw();
+    });
+
+    container.querySelectorAll("[data-task-id]").forEach((card) => {
+      card.addEventListener("click", () => {
+        selectedId = card.getAttribute("data-task-id");
+        if (viewMode === "kanban") viewMode = "list";
+        draw();
+      });
+    });
+
+    container.querySelector("#t-approve-btn")?.addEventListener("click", () => {
+      if (!selected) return;
+      selected.state = "running";
+      lifeState.set("executing", { source: "GUARDIAN", reason: `Permissão ${selected.permission} aprovada`, durationMs: 1100 });
+      store.emitEvent("GUARDIAN", "approval.granted_single_use", { task: selected.id, permission: selected.permission }, 1.8);
+      store.notify("tasks");
+      shell.notifyUser({
+        title: "Permissão concedida",
+        detail: `${selected.permission} autorizada para "${selected.title}".`,
+        module: "Tasks",
+        statusLabel: "Guardian",
+        level: "success",
+      });
+      draw();
+    });
+
+    container.querySelector("#t-reject-btn")?.addEventListener("click", () => {
+      if (!selected) return;
+      selected.state = "queued";
+      lifeState.set("alert", { source: "GUARDIAN", reason: "Operação retida pelo Senhor", durationMs: 1800 });
+      store.emitEvent("GUARDIAN", "approval.rejected", { task: selected.id }, 1.5);
+      store.notify("tasks");
+      shell.notifyUser({
+        title: "Operação bloqueada pelo Senhor",
+        detail: "A ação permaneceu retida sem execução.",
+        module: "Tasks",
+        statusLabel: "Atenção",
+        level: "warning",
+      });
+      draw();
+    });
+
+    container.querySelector("#t-complete-btn")?.addEventListener("click", () => {
+      if (!selected) return;
+      const evInput = container.querySelector("#t-evidence-input");
+      const ev = (evInput?.value || "").trim();
+      if (!ev) {
+        lifeState.set("alert", { source: "GUARDIAN", reason: "Tentativa de concluir Task sem Evidence", durationMs: 2000 });
+        shell.notifyUser({
+          title: "Evidência obrigatória",
+          detail: "Princípio O.R.O.S.: nenhuma Task fecha sem Evidence, Senhor.",
+          module: "Tasks",
+          statusLabel: "Bloqueado",
+          level: "warning",
+        });
+        evInput?.focus();
+        return;
+      }
+      selected.evidence = ev;
+      selected.state = "completed";
+      selected.due = "concluída";
+      lifeState.set("executing", { source: "CORE", reason: "Contrato encerrado com Evidence", durationMs: 900 });
+      store.emitEvent("CORE", "task.completed_with_evidence", { task: selected.id, evidence: ev }, 2.9);
+      store.notify("tasks");
+      shell.notifyUser({
+        title: "Tarefa concluída",
+        detail: "Evidência registrada e contrato encerrado.",
+        module: "Tasks",
+        statusLabel: "Concluído",
+        level: "success",
+      });
+      draw();
+    });
+
+    container.querySelector("#t-open-vault")?.addEventListener("click", () => {
+      shell.openVaultDock(selected?.vaultNoteId || "etapa-1-arquitetura");
+    });
+  }
+
+  draw();
+  return () => {};
+}

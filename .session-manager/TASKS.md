@@ -39,6 +39,21 @@
 - Evidence: [fase-2-7-validation.md](notes/fase-2-7-validation.md); `tests/speech/test_vad_e2.py` + `tests/speech/test_whisper_pipeline_e2.py` (`10 passed in 1.37s` após F28); benchmark sintético 18 amostras: WER `0.2426` (`base`) → `0.1541` (`small`), recall `14/22` → `19/22`, correções incorretas `0/18`.
 - Next action: Executar `HF_HUB_OFFLINE=1 .venv/bin/python tests/benchmarks/benchmark_whisper_f27.py --manifest <caminho>` com gravações reais autorizadas do operador e fechar Decisão #5 (§17).
 
+## Backlog
+
+### OROS-UI-V2-01 — [Interface v2] Melhorar a aba de Knowledge
+
+- Status: backlog
+- Created: 2026-12-07
+- Updated: 2026-12-07
+- Objective: Melhorar a experiência, organização e recursos da aba Knowledge na interface v2 do O.R.O.S. (`frontend-v2-test/js/views/knowledge.js` e estilos associados).
+- Acceptance criteria:
+  - [ ] Revisar e aprimorar layout, ergonomia e interações dos modos Editor, Grafo e Canvas da aba Knowledge
+  - [ ] Garantir integração fluida com o Vault Dock lateral e responsividade em todos os estilos visuais da interface v2
+  - [ ] Validar sintaxe, auditoria CSS/HTML e renderização sem erros na interface v2
+- Evidence: Solicitado pelo operador em 2026-12-07; arquivo alvo `frontend-v2-test/js/views/knowledge.js`.
+- Next action: Definir e implementar as melhorias na aba Knowledge da interface v2 (`frontend-v2-test/`).
+
 ## Completed
 
 ### VOICE-F10 — [Voice Runtime · Fase 10] Validação ponta a ponta e encerramento

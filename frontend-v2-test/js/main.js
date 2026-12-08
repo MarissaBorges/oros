@@ -1,0 +1,107 @@
+/* O.R.O.S. v2 Decoupled Test SPA Bootstrapper (Boot Sequence + Tela de Boas-Vindas) */
+
+import { store, WELCOME_SEEN_KEY } from "./store.js";
+import { OrosLifeStateEngine } from "./life-state.js";
+import { OrosBackgroundEngine } from "./backgrounds.js";
+import { playBootSequence } from "./boot-welcome.js";
+import { OrosShell } from "./shell.js";
+
+import { render as renderDashboard } from "./views/dashboard.js";
+import { render as renderImmersion } from "./views/immersion.js";
+import { render as renderProjects } from "./views/projects.js";
+import { render as renderKnowledge } from "./views/knowledge.js";
+import { render as renderResearch } from "./views/research.js";
+import { render as renderFocus } from "./views/focus.js";
+import { render as renderTasks } from "./views/tasks.js";
+import { render as renderPulse } from "./views/pulse.js";
+import { render as renderMemory } from "./views/memory.js";
+import { render as renderCommand } from "./views/command.js";
+import { render as renderAutomations } from "./views/automations.js";
+import { render as renderChat } from "./views/chat.js";
+import { render as renderSystem } from "./views/system.js";
+import { render as renderConfig } from "./views/config.js";
+
+const BOOT_SESSION_KEY = "oros_v2_test_booted";
+
+async function boot() {
+  const bgCanvas = document.getElementById("bg-canvas");
+  const bgEngine = new OrosBackgroundEngine(bgCanvas);
+  const lifeState = new OrosLifeStateEngine(store);
+
+  const shell = new OrosShell({
+    store,
+    lifeState,
+    bgEngine,
+    views: {
+      dashboard: renderDashboard,
+      immersion: renderImmersion,
+      projects: renderProjects,
+      knowledge: renderKnowledge,
+      research: renderResearch,
+      focus: renderFocus,
+      tasks: renderTasks,
+      pulse: renderPulse,
+      memory: renderMemory,
+      command: renderCommand,
+      automations: renderAutomations,
+      chat: renderChat,
+      system: renderSystem,
+      config: renderConfig,
+    },
+  });
+
+  window.orosTestApp = { store, lifeState, shell, bgEngine };
+
+  const prefs = store.state.prefs;
+  const skipBoot = prefs.bootOnLoad === false || prefs.bootStyle === "none" || prefs.animLevel === "off";
+  let alreadyBooted = false;
+  try {
+    alreadyBooted = sessionStorage.getItem(BOOT_SESSION_KEY) === "1";
+    sessionStorage.setItem(BOOT_SESSION_KEY, "1");
+  } catch {
+    // ignore storage limits
+  }
+
+  const initTasks = [
+    () => shell.applyPreferences(),
+    () => store.emitEvent("CORE", "boot.tokens_loaded", { theme: prefs.theme }, 1.1),
+    () => store.emitEvent("VAULT", "boot.vault_checked", { notes: store.state.notes.length }, 2.4),
+    () => shell.navigateFromHash(),
+    () => store.emitEvent("CORE", "boot.ready", { operator: store.state.dashboardConfig?.operatorName || "Senhor" }, 1.0),
+  ];
+
+  if (!skipBoot) {
+    await playBootSequence({
+      overlayEl: document.getElementById("boot-overlay"),
+      bootStyle: prefs.bootStyle || "jarvis-hud",
+      speed: prefs.bootSpeed || "balanced",
+      store,
+      fast: alreadyBooted,
+      tasks: initTasks,
+    });
+  } else {
+    initTasks.forEach((fn) => fn());
+  }
+
+  let alreadySeenWelcome = false;
+  try {
+    alreadySeenWelcome = localStorage.getItem(WELCOME_SEEN_KEY) === "1";
+  } catch {
+    // ignore storage limits
+  }
+
+  if (!alreadySeenWelcome && prefs.welcomeScreenEnabled !== false) {
+    try {
+      localStorage.setItem(WELCOME_SEEN_KEY, "1");
+    } catch {
+      // ignore storage limits
+    }
+    shell.openWelcome();
+  }
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", boot);
+} else {
+  boot();
+}
