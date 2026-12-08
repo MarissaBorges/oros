@@ -13,17 +13,21 @@ from django.views.decorators.http import require_GET
 from pydantic import ValidationError
 
 from backend.app.bootstrap import get_application
+import backend.app.bootstrap as _bootstrap_mod
 from backend.config.config_manager import ConfigManager
+from backend.contracts.common import make_id, utc_now
 from .analytics import SpectorAnalytics
-from .approvals import ApprovalError, ApprovalNotFound, OutreachApprovalService
+from .approvals import ApprovalError, ApprovalNotFound, OutreachApprovalService, draft_content_hash
 from .campaigns import CampaignManager, CampaignNotFound
 from .channels import ChannelDeliveryError, OutreachDispatcher, WhatsAppWebBotAdapter
 from .conversations import ConversationManager
+from .discovery import DiscoveryEngine
 from .dossier import OpportunityDossierService, OpportunityNotFound
 from .handoff import HandoffNotFound, HandoffService
+from .models import Company, Contact, OutreachDraft
 from .problem_detection import ProblemDetectionEngine
 from .qualification import QualificationEngine
-from .security import SpectorAuthError, SpectorPermissionError, SpectorSecurityService
+from .security import OperatorPrincipal, SpectorAuthError, SpectorPermissionError, SpectorSecurityService
 from .services import ServiceCatalog, ServiceConflict, ServiceNotFound
 from .strategy import SalesStrategyEngine
 
@@ -115,7 +119,18 @@ def _dossier() -> OpportunityDossierService:
     )
 
 
+def _discovery() -> DiscoveryEngine:
+    app = get_application()
+    if app.spector_discovery is not None:
+        return app.spector_discovery
+    return DiscoveryEngine(app.spector_repository)
+
+
 def _enabled() -> bool:
+    if os.getenv("OROS_CFG__SPECTOR__ENABLED", "").strip() != "":
+        return ConfigManager().load().spector.enabled
+    if _bootstrap_mod._APP_SINGLETON is not None:
+        return _bootstrap_mod._APP_SINGLETON.context.config_manager.get().spector.enabled
     return ConfigManager().load().spector.enabled
 
 
@@ -153,6 +168,47 @@ def _availability_error(request, *, permission: str | None = None):
     except SpectorPermissionError as exc:
         return JsonResponse({"error": str(exc)}, status=403)
     request.spector_principal = principal
+    return None
+
+
+def _local_operator_or_rbac(request, *, permission: str):
+    """Authorize local operator directly when no RBAC tokens are provisioned, or validate RBAC."""
+    if not _local_only(request):
+        return JsonResponse({"error": "Local access only"}, status=403)
+    auth_header = (request.META.get("HTTP_AUTHORIZATION") or "").strip()
+    cookie_val = request.COOKIES.get(_SESSION_COOKIE)
+    if auth_header or cookie_val:
+        try:
+            if auth_header.lower().startswith("bearer "):
+                principal = _security().authorize(auth_header[7:].strip(), permission)
+            elif cookie_val:
+                data = signing.loads(cookie_val, salt=_SESSION_SALT, max_age=_SESSION_MAX_AGE)
+                token_id = data["token_id"] if isinstance(data, dict) else ""
+                principal = _security().authorize_token_id(token_id, permission)
+            else:
+                raise SpectorAuthError("Authentication required")
+        except (SpectorAuthError, signing.BadSignature, KeyError, TypeError) as exc:
+            msg = str(exc) if isinstance(exc, SpectorAuthError) else "Authentication required"
+            return JsonResponse({"error": msg}, status=401)
+        except SpectorPermissionError as exc:
+            return JsonResponse({"error": str(exc)}, status=403)
+        request.spector_principal = principal
+        return None
+
+    app = get_application()
+    with app.spector_repository.db.connect() as conn:
+        has_tokens = conn.execute(
+            "SELECT 1 FROM spector_operator_token WHERE revoked_at IS NULL LIMIT 1"
+        ).fetchone()
+    if has_tokens is not None:
+        return JsonResponse({"error": "Authentication required"}, status=401)
+
+    request.spector_principal = OperatorPrincipal(
+        token_id="local-operator",
+        label="Senhor",
+        role="admin",
+        permissions=["read", "write", "approve", "admin"],
+    )
     return None
 
 
@@ -725,3 +781,477 @@ def contact_erase(request, contact_id: str):
         return JsonResponse({"error": str(exc)}, status=404)
     except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
         return _error(exc)
+
+
+def _whatsapp_adapter():
+    try:
+        return _channels().adapter_for("whatsapp")
+    except ValueError:
+        return None
+
+
+def _whatsapp_status_payload() -> dict:
+    adapter = _whatsapp_adapter()
+    if adapter is None:
+        return {
+            "connected": False,
+            "status": "unconfigured",
+            "phone_number": None,
+            "qr_code": None,
+            "qr_expires_at": None,
+            "bot_url_configured": False,
+            "provider": "none",
+            "detail": "Nenhum adaptador WhatsApp registrado.",
+        }
+    if hasattr(adapter, "get_session_status"):
+        return adapter.get_session_status()
+    return {
+        "connected": False,
+        "status": "unknown",
+        "phone_number": None,
+        "qr_code": None,
+        "qr_expires_at": None,
+        "bot_url_configured": isinstance(adapter, WhatsAppWebBotAdapter),
+        "provider": type(adapter).__name__,
+        "detail": "",
+    }
+
+
+def _sources_payload() -> list[dict]:
+    descriptions = {
+        "web_search": "Busca web governada via ExecutionGateway (DuckDuckGo / Web Search)",
+        "web_extract": "Extração de páginas públicas via ExecutionGateway",
+    }
+    discovery = _discovery()
+    items = []
+    for name, conn in discovery.connectors.items():
+        items.append(
+            {
+                "name": name,
+                "enabled": True,
+                "kind": type(conn).__name__,
+                "description": descriptions.get(name, f"Conector de descoberta {name}"),
+            }
+        )
+    return items
+
+
+def _ensure_manual_campaign(
+    *,
+    campaign_id: str | None = None,
+    target_market: str = "",
+    target_region: str = "",
+    query: str = "",
+) -> str:
+    manager = _campaigns()
+    repo = get_application().spector_repository
+    if campaign_id:
+        existing = manager.get_campaign(campaign_id)
+        if existing["status"] == "draft":
+            manager.activate(campaign_id)
+        return campaign_id
+
+    clean_market = target_market.strip() or query.strip() or "Empresas B2B locais"
+    clean_region = target_region.strip()
+    business_types = [query.strip()] if query.strip() else []
+
+    with repo.db.connect() as conn:
+        row = conn.execute(
+            "SELECT id, status FROM spector_campaign WHERE name = ? ORDER BY created_at DESC LIMIT 1",
+            ("Prospecção Manual Spector",),
+        ).fetchone()
+
+    if row is not None:
+        cid = str(row["id"])
+        if query.strip() or target_market.strip() or target_region.strip():
+            update_payload: dict = {}
+            if target_market.strip() or query.strip():
+                update_payload["target_market"] = clean_market
+            if target_region.strip():
+                update_payload["target_region"] = clean_region
+            if business_types:
+                update_payload["target_business_types"] = business_types
+            if update_payload:
+                manager.update_campaign(cid, update_payload)
+        if row["status"] == "draft":
+            manager.activate(cid)
+        elif row["status"] == "paused":
+            manager.resume(cid)
+        return cid
+
+    created = manager.create_campaign(
+        {
+            "name": "Prospecção Manual Spector",
+            "description": "Campanha operacional acionada pela interface do Spector no O.R.O.S.",
+            "objective": "Descobrir potenciais clientes e conduzir abordagem personalizada com aprovação humana.",
+            "target_market": clean_market,
+            "target_region": clean_region,
+            "target_business_types": business_types,
+        }
+    )
+    manager.activate(created.id)
+    return created.id
+
+
+def _build_overview_payload() -> dict:
+    app = get_application()
+    enabled = _enabled()
+    whatsapp = _whatsapp_status_payload()
+    sources = _sources_payload()
+
+    with app.spector_repository.db.connect() as conn:
+        last_search_row = conn.execute(
+            "SELECT MAX(COALESCE(updated_at, created_at)) AS ts FROM spector_discovery_run"
+        ).fetchone()
+        last_search_at = last_search_row["ts"] if last_search_row else None
+
+        last_msg_row = conn.execute(
+            """SELECT MAX(sent_at) AS ts FROM spector_outbox_message
+               WHERE status IN ('sent', 'delivered') AND sent_at IS NOT NULL"""
+        ).fetchone()
+        last_message_sent_at = last_msg_row["ts"] if last_msg_row else None
+        if not last_message_sent_at:
+            conv_msg_row = conn.execute(
+                """SELECT MAX(sent_at) AS ts FROM spector_conversation_message
+                   WHERE direction = 'outbound' AND sent_at IS NOT NULL"""
+            ).fetchone()
+            last_message_sent_at = conv_msg_row["ts"] if conv_msg_row else None
+
+        last_event_row = conn.execute(
+            "SELECT MAX(created_at) AS ts FROM spector_opportunity_event"
+        ).fetchone()
+        last_event_at = last_event_row["ts"] if last_event_row else None
+
+        candidates_ts = [ts for ts in (last_search_at, last_message_sent_at, last_event_at) if ts]
+        last_run_at = max(candidates_ts) if candidates_ts else None
+
+        counts = {
+            "campaigns_total": int(conn.execute("SELECT COUNT(*) FROM spector_campaign").fetchone()[0]),
+            "campaigns_active": int(
+                conn.execute("SELECT COUNT(*) FROM spector_campaign WHERE status = 'active'").fetchone()[0]
+            ),
+            "companies_total": int(conn.execute("SELECT COUNT(*) FROM spector_company").fetchone()[0]),
+            "opportunities_total": int(conn.execute("SELECT COUNT(*) FROM spector_campaign_company").fetchone()[0]),
+            "messages_sent": int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM spector_outbox_message WHERE status IN ('sent', 'delivered')"
+                ).fetchone()[0]
+            ),
+            "handoffs_open": int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM spector_handoff WHERE status IN ('pending', 'accepted')"
+                ).fetchone()[0]
+            ),
+        }
+
+        campaign_rows = conn.execute(
+            """SELECT id, name, status, target_market, target_region, updated_at
+               FROM spector_campaign ORDER BY updated_at DESC LIMIT 20"""
+        ).fetchall()
+        campaigns = [dict(r) for r in campaign_rows]
+
+        run_rows = conn.execute(
+            """SELECT r.id, r.campaign_id, r.status, r.candidate_count, r.max_candidates,
+                      r.last_error, r.created_at, r.updated_at,
+                      (SELECT COUNT(*) FROM spector_discovery_query q WHERE q.run_id = r.id) AS queries_count,
+                      (SELECT COUNT(*) FROM spector_discovery_hit h WHERE h.run_id = r.id) AS hits_count
+               FROM spector_discovery_run r
+               ORDER BY r.created_at DESC LIMIT 10"""
+        ).fetchall()
+        recent_runs = [dict(r) for r in run_rows]
+
+        opp_rows = conn.execute(
+            """SELECT cc.campaign_id, cc.company_id, cc.discovered_at, cc.status AS link_status,
+                      c.legal_name AS company_name, c.website, c.city, c.state, c.phone AS company_phone,
+                      c.email AS company_email,
+                      os.state AS workflow_state,
+                      (SELECT ct.id FROM spector_contact ct WHERE ct.company_id = c.id ORDER BY ct.updated_at DESC LIMIT 1) AS contact_id,
+                      (SELECT ct.name FROM spector_contact ct WHERE ct.company_id = c.id ORDER BY ct.updated_at DESC LIMIT 1) AS contact_name,
+                      (SELECT COALESCE(ct.phone, ct.email) FROM spector_contact ct WHERE ct.company_id = c.id ORDER BY ct.updated_at DESC LIMIT 1) AS contact_value,
+                      (SELECT od.id FROM spector_outreach_draft od WHERE od.company_id = c.id AND od.campaign_id = cc.campaign_id ORDER BY od.updated_at DESC LIMIT 1) AS latest_draft_id,
+                      (SELECT od.message FROM spector_outreach_draft od WHERE od.company_id = c.id AND od.campaign_id = cc.campaign_id ORDER BY od.updated_at DESC LIMIT 1) AS latest_draft_content,
+                      (SELECT od.sent_at FROM spector_outreach_draft od WHERE od.company_id = c.id AND od.campaign_id = cc.campaign_id ORDER BY od.updated_at DESC LIMIT 1) AS latest_draft_sent_at
+               FROM spector_campaign_company cc
+               JOIN spector_company c ON c.id = cc.company_id
+               LEFT JOIN spector_opportunity_state os ON os.campaign_id = cc.campaign_id AND os.company_id = cc.company_id
+               ORDER BY cc.discovered_at DESC
+               LIMIT 25"""
+        ).fetchall()
+        recent_opportunities = []
+        for row in opp_rows:
+            item = dict(row)
+            item["recipient"] = item.get("contact_value") or item.get("company_phone") or item.get("company_email") or ""
+            item["status"] = item.get("workflow_state") or item.get("link_status") or "discovered"
+            recent_opportunities.append(item)
+
+    is_active = bool(enabled and (whatsapp.get("connected") or counts["campaigns_active"] > 0))
+    return {
+        "module": "spector",
+        "enabled": enabled,
+        "active": is_active,
+        "status_label": "active" if is_active else ("ready" if enabled else "inactive"),
+        "whatsapp": whatsapp,
+        "timestamps": {
+            "last_run_at": last_run_at,
+            "last_search_at": last_search_at,
+            "last_message_sent_at": last_message_sent_at,
+        },
+        "sources": sources,
+        "counts": counts,
+        "campaigns": campaigns,
+        "recent_opportunities": recent_opportunities,
+        "recent_runs": recent_runs,
+    }
+
+
+@require_GET
+def overview(request):
+    if error := _local_operator_or_rbac(request, permission="read"):
+        return error
+    return JsonResponse(_build_overview_payload())
+
+
+@csrf_exempt
+def toggle(request):
+    if error := _local_operator_or_rbac(request, permission="write"):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        payload = _body(request) if request.body else {}
+        if "enabled" in payload:
+            if not isinstance(payload["enabled"], bool):
+                raise ValueError("enabled must be a boolean")
+            desired = payload["enabled"]
+        else:
+            desired = not _enabled()
+        app = get_application()
+        cfg_mgr = app.context.config_manager
+        persist = cfg_mgr._repository is not None
+        cfg_mgr.update(
+            {"spector": {"enabled": desired}},
+            persist=persist,
+            updated_by=request.spector_principal.label,
+        )
+        return JsonResponse({"ok": True, "enabled": desired, "overview": _build_overview_payload()})
+    except (ValueError, ValidationError) as exc:
+        return _error(exc)
+
+
+@require_GET
+def whatsapp_status(request):
+    if error := _local_operator_or_rbac(request, permission="read"):
+        return error
+    return JsonResponse(_whatsapp_status_payload())
+
+
+@csrf_exempt
+def whatsapp_qr(request):
+    if error := _local_operator_or_rbac(request, permission="write"):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    adapter = _whatsapp_adapter()
+    if adapter is None or not hasattr(adapter, "request_qr_code"):
+        return JsonResponse({"error": "Adaptador WhatsApp sem suporte a QR Code"}, status=501)
+    return JsonResponse(adapter.request_qr_code())
+
+
+@csrf_exempt
+def whatsapp_disconnect(request):
+    if error := _local_operator_or_rbac(request, permission="write"):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    adapter = _whatsapp_adapter()
+    if adapter is None or not hasattr(adapter, "disconnect_session"):
+        return JsonResponse({"error": "Adaptador WhatsApp sem suporte a desconexão"}, status=501)
+    return JsonResponse(adapter.disconnect_session())
+
+
+@require_GET
+def discovery_sources(request):
+    if error := _local_operator_or_rbac(request, permission="read"):
+        return error
+    return JsonResponse({"sources": _sources_payload()})
+
+
+@csrf_exempt
+def discovery_run(request):
+    if error := _local_operator_or_rbac(request, permission="write"):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    if not _enabled():
+        return JsonResponse(
+            {"error": "Spector está desativado. Ative o módulo Spector antes de executar uma busca."},
+            status=409,
+        )
+    try:
+        payload = _body(request) if request.body else {}
+        discovery = _discovery()
+        sources = payload.get("sources")
+        if sources is None:
+            sources = list(discovery.connectors.keys())
+        if not isinstance(sources, list) or not sources:
+            raise ValueError("Selecione ao menos uma fonte de prospecção")
+
+        max_queries = int(payload.get("max_queries", 3))
+        max_candidates = int(payload.get("max_candidates", 10))
+        campaign_id = _ensure_manual_campaign(
+            campaign_id=payload.get("campaign_id") or None,
+            target_market=str(payload.get("target_market") or ""),
+            target_region=str(payload.get("target_region") or ""),
+            query=str(payload.get("query") or ""),
+        )
+        run_id = discovery.start(
+            campaign_id,
+            sources=[str(s) for s in sources],
+            max_queries=max_queries,
+            max_candidates=max_candidates,
+            excluded_domains=payload.get("excluded_domains") or None,
+        )
+        run_data = discovery.get_run(run_id)
+        for _ in range(max_queries + 1):
+            if run_data["status"] not in ("ready", "running"):
+                break
+            run_data = discovery.execute_next(run_id)
+        hits = discovery.hits(run_id)
+        return JsonResponse(
+            {
+                "ok": True,
+                "campaign_id": campaign_id,
+                "run": run_data,
+                "hits": hits,
+                "last_search_at": run_data.get("updated_at"),
+                "overview": _build_overview_payload(),
+            }
+        )
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+    except RuntimeError as exc:
+        return JsonResponse({"error": str(exc)}, status=409)
+
+
+@csrf_exempt
+def outreach_send(request):
+    if error := _local_operator_or_rbac(request, permission="approve"):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    if not _enabled():
+        return JsonResponse(
+            {"error": "Spector está desativado. Ative o módulo Spector antes de enviar mensagens."},
+            status=409,
+        )
+    try:
+        payload = _body(request)
+        recipient = str(payload.get("recipient") or "").strip()
+        content = str(payload.get("content") or "").strip()
+        channel = str(payload.get("channel") or "whatsapp").strip().lower()
+        approved_by = str(payload.get("approved_by") or request.spector_principal.label or "Senhor").strip()
+        if not recipient or not content:
+            raise ValueError("recipient e content são obrigatórios")
+
+        app = get_application()
+        repo = app.spector_repository
+        campaign_id = _ensure_manual_campaign(campaign_id=payload.get("campaign_id") or None)
+
+        company_id = str(payload.get("company_id") or "").strip() or None
+        company_name = str(payload.get("company_name") or "").strip() or f"Cliente {recipient}"
+        contact_name = str(payload.get("contact_name") or "").strip() or company_name
+
+        if company_id is None:
+            company = Company(legal_name=company_name, phone=recipient, source_status="observed")
+            repo.save(company)
+            company_id = company.id
+        else:
+            existing_company = repo.get(Company, company_id)
+            if existing_company is None:
+                raise OpportunityNotFound("Empresa não encontrada")
+
+        now_iso = utc_now().isoformat()
+        with repo.db.transaction() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO spector_campaign_company (campaign_id, company_id, discovered_at) VALUES (?,?,?)",
+                (campaign_id, company_id, now_iso),
+            )
+            contact_row = conn.execute(
+                "SELECT id FROM spector_contact WHERE company_id = ? AND (phone = ? OR email = ?) LIMIT 1",
+                (company_id, recipient, recipient),
+            ).fetchone()
+        if contact_row is not None:
+            contact_id = str(contact_row["id"])
+        else:
+            contact = Contact(
+                company_id=company_id,
+                name=contact_name,
+                phone=recipient if "@" not in recipient else None,
+                email=recipient if "@" in recipient else None,
+                channel=channel,
+                verification_status="observed",
+            )
+            repo.save(contact)
+            contact_id = contact.id
+
+        draft = OutreachDraft(
+            company_id=company_id,
+            contact_id=contact_id,
+            campaign_id=campaign_id,
+            message=content,
+            channel=channel,
+            personalization_context={"source": "spector_ui_manual_send"},
+        )
+        repo.save(draft)
+
+        expected_hash = draft_content_hash(
+            draft_id=draft.id,
+            campaign_id=campaign_id,
+            company_id=company_id,
+            contact_id=contact_id,
+            recipient=recipient,
+            channel=channel,
+            draft_version=1,
+            message=content,
+        )
+        approval = _approvals().approve_draft(
+            campaign_id=campaign_id,
+            company_id=company_id,
+            draft_id=draft.id,
+            recipient=recipient,
+            channel=channel,
+            approved_by=approved_by,
+            expected_content_sha256=expected_hash,
+            contact_id=contact_id,
+        )
+        outbox_result = _channels().send_initial_outreach(
+            campaign_id=campaign_id,
+            company_id=company_id,
+            draft_id=draft.id,
+            approval_id=approval["approval_id"],
+            approval_token=approval["token"],
+            recipient=recipient,
+            channel=channel,
+            idempotency_key=make_id("idem"),
+            contact_id=contact_id,
+        )
+        return JsonResponse(
+            {
+                "ok": True,
+                "campaign_id": campaign_id,
+                "company_id": company_id,
+                "contact_id": contact_id,
+                "draft_id": draft.id,
+                "approval_id": approval["approval_id"],
+                "outbox": outbox_result,
+                "last_message_sent_at": outbox_result.get("sent_at") or utc_now().isoformat(),
+                "overview": _build_overview_payload(),
+            },
+            status=201,
+        )
+    except ChannelDeliveryError as exc:
+        return JsonResponse({"error": str(exc)}, status=409)
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+    except RuntimeError as exc:
+        return JsonResponse({"error": str(exc)}, status=409)

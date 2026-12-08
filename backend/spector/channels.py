@@ -7,7 +7,7 @@ import hmac
 import json
 import os
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal, Protocol
 from urllib.parse import urlsplit
 
@@ -71,6 +71,10 @@ class SimulatedChannelAdapter:
         self.sent: list[dict[str, Any]] = []
         self.statuses: dict[str, str] = {}
         self.fail_next_send: str | None = None
+        self._paired = False
+        self._phone_number: str | None = None
+        self._qr_payload: str | None = None
+        self._qr_expires_at: str | None = None
 
     @property
     def channel_name(self) -> str:
@@ -106,6 +110,45 @@ class SimulatedChannelAdapter:
     def get_delivery_status(self, message_id: str) -> DeliveryStatus:
         status = self.statuses.get(message_id, "unknown")
         return DeliveryStatus(external_message_id=message_id, status=status)
+
+    def get_session_status(self) -> dict[str, Any]:
+        status = "connected" if self._paired else ("qr_ready" if self._qr_payload else "disconnected")
+        return {
+            "connected": self._paired,
+            "status": status,
+            "phone_number": self._phone_number,
+            "qr_code": self._qr_payload,
+            "qr_expires_at": self._qr_expires_at,
+            "bot_url_configured": False,
+            "provider": "simulated",
+            "detail": (
+                "Modo simulação local (defina SPECTOR_WHATSAPP_BOT_URL para parear um bot WhatsApp Web real)."
+            ),
+        }
+
+    def request_qr_code(self) -> dict[str, Any]:
+        self._paired = False
+        self._qr_payload = f"spector-sim://whatsapp/pair/{make_id('qr')}"
+        self._qr_expires_at = (utc_now() + timedelta(minutes=2)).isoformat()
+        return {
+            "connected": False,
+            "status": "qr_ready",
+            "phone_number": None,
+            "qr_code": self._qr_payload,
+            "qr_expires_at": self._qr_expires_at,
+            "bot_url_configured": False,
+            "provider": "simulated",
+            "detail": (
+                "QR Code de simulação gerado. Para pareamento real com celular, configure SPECTOR_WHATSAPP_BOT_URL."
+            ),
+        }
+
+    def disconnect_session(self) -> dict[str, Any]:
+        self._paired = False
+        self._phone_number = None
+        self._qr_payload = None
+        self._qr_expires_at = None
+        return self.get_session_status()
 
 
 class WhatsAppWebBotAdapter:
@@ -198,6 +241,106 @@ class WhatsAppWebBotAdapter:
             status=raw_status if raw_status in allowed else "unknown",
             detail=str(data.get("detail") or ""),
         )
+
+    def _normalize_session_payload(self, data: dict[str, Any], *, default_status: str = "disconnected") -> dict[str, Any]:
+        raw_status = str(data.get("status") or default_status).strip().lower()
+        connected = bool(
+            data.get("connected")
+            or raw_status in ("connected", "ready", "authenticated", "online")
+        )
+        me = data.get("me") if isinstance(data.get("me"), dict) else {}
+        phone = data.get("phone_number") or data.get("phone") or me.get("id") or me.get("phone")
+        qr_code = data.get("qr_code") or data.get("qr")
+        qr_svg = data.get("qr_svg")
+        qr_data_url = data.get("qr_data_url") or data.get("qr_image")
+        if qr_code and not connected and raw_status in ("disconnected", "pending", ""):
+            raw_status = "qr_ready"
+        return {
+            "connected": connected,
+            "status": "connected" if connected else raw_status,
+            "phone_number": str(phone) if phone else None,
+            "qr_code": str(qr_code) if qr_code else None,
+            "qr_svg": str(qr_svg) if qr_svg else None,
+            "qr_data_url": str(qr_data_url) if qr_data_url else None,
+            "qr_expires_at": data.get("qr_expires_at") or data.get("expires_at"),
+            "bot_url_configured": True,
+            "provider": "whatsapp_web_bot",
+            "detail": str(data.get("detail") or ""),
+        }
+
+    def get_session_status(self) -> dict[str, Any]:
+        try:
+            resp = self._client.get(f"{self._base_url}/session", headers=self._headers())
+            resp.raise_for_status()
+            data = resp.json()
+            if not isinstance(data, dict):
+                data = {}
+            return self._normalize_session_payload(data)
+        except httpx.HTTPError as exc:
+            return {
+                "connected": False,
+                "status": "disconnected",
+                "phone_number": None,
+                "qr_code": None,
+                "qr_svg": None,
+                "qr_data_url": None,
+                "qr_expires_at": None,
+                "bot_url_configured": True,
+                "provider": "whatsapp_web_bot",
+                "detail": f"Bot WhatsApp Web indisponível em {self._base_url}: {exc}",
+            }
+
+    def request_qr_code(self) -> dict[str, Any]:
+        try:
+            resp = self._client.post(f"{self._base_url}/session/qr", headers=self._headers())
+            if resp.status_code in (404, 405):
+                resp = self._client.get(f"{self._base_url}/qr", headers=self._headers())
+            resp.raise_for_status()
+            data = resp.json()
+            if not isinstance(data, dict):
+                data = {}
+            return self._normalize_session_payload(data, default_status="qr_ready")
+        except httpx.HTTPError as exc:
+            return {
+                "connected": False,
+                "status": "error",
+                "phone_number": None,
+                "qr_code": None,
+                "qr_svg": None,
+                "qr_data_url": None,
+                "qr_expires_at": None,
+                "bot_url_configured": True,
+                "provider": "whatsapp_web_bot",
+                "detail": f"Falha ao solicitar QR Code em {self._base_url}: {exc}",
+            }
+
+    def disconnect_session(self) -> dict[str, Any]:
+        try:
+            resp = self._client.post(f"{self._base_url}/session/disconnect", headers=self._headers())
+            if resp.status_code in (404, 405):
+                resp = self._client.delete(f"{self._base_url}/session", headers=self._headers())
+            resp.raise_for_status()
+            data = resp.json() if resp.content else {}
+            if not isinstance(data, dict):
+                data = {}
+            normalized = self._normalize_session_payload(data, default_status="disconnected")
+            normalized["connected"] = False
+            if normalized["status"] == "connected":
+                normalized["status"] = "disconnected"
+            return normalized
+        except httpx.HTTPError as exc:
+            return {
+                "connected": False,
+                "status": "error",
+                "phone_number": None,
+                "qr_code": None,
+                "qr_svg": None,
+                "qr_data_url": None,
+                "qr_expires_at": None,
+                "bot_url_configured": True,
+                "provider": "whatsapp_web_bot",
+                "detail": f"Falha ao desconectar sessão WhatsApp: {exc}",
+            }
 
     def close(self) -> None:
         if self._owns_client:

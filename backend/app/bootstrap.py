@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from datetime import datetime
@@ -42,7 +43,7 @@ from backend.spector.analytics import SpectorAnalytics
 from backend.spector.approvals import OutreachApprovalService
 from backend.spector.security import SpectorSecurityService
 from backend.spector.campaigns import CampaignManager
-from backend.spector.channels import OutreachDispatcher, SimulatedChannelAdapter
+from backend.spector.channels import OutreachDispatcher, SimulatedChannelAdapter, WhatsAppWebBotAdapter
 from backend.spector.conversations import ConversationManager
 from backend.spector.handoff import HandoffService
 from backend.spector.policies import OutreachPolicyGuard
@@ -693,13 +694,20 @@ def create_application(
         campaigns=spector_campaigns,
     )
     spector_policies = OutreachPolicyGuard(spector_repository, config=config_manager)
+    whatsapp_bot_url = os.getenv("SPECTOR_WHATSAPP_BOT_URL", "").strip()
+    whatsapp_adapter: Any = SimulatedChannelAdapter("whatsapp")
+    if whatsapp_bot_url:
+        try:
+            whatsapp_adapter = WhatsAppWebBotAdapter(whatsapp_bot_url)
+        except ValueError as exc:
+            logger.warning("spector.whatsapp_bot_invalid", {"error": str(exc)})
     spector_channels = OutreachDispatcher(
         spector_repository,
         spector_approvals,
         config=config_manager,
         campaigns=spector_campaigns,
         policy_guard=spector_policies,
-        adapters=[SimulatedChannelAdapter("whatsapp")],
+        adapters=[whatsapp_adapter],
     )
     spector_conversations = ConversationManager(
         spector_repository,
