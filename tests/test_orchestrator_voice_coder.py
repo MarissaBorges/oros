@@ -184,51 +184,37 @@ def test_xml_system_prompt_and_learning_memory(tmp_path: Path) -> None:
 def test_impeccable_ui_and_audio_sync_contracts() -> None:
     root = Path(__file__).resolve().parent.parent
     html = (root / "frontend" / "index.html").read_text(encoding="utf-8")
-    css = (root / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
-    svg = (root / "frontend" / "oros-core.svg").read_text(encoding="utf-8")
+    tokens_css = (root / "frontend" / "css" / "tokens.css").read_text(encoding="utf-8")
+    modules_css = (root / "frontend" / "css" / "modules.css").read_text(encoding="utf-8")
+    core_js = (root / "frontend" / "js" / "core-engine.js").read_text(encoding="utf-8")
     orch = (root / "backend" / "orchestrator.py").read_text(encoding="utf-8")
 
     # Persona address & removal of noisy model banner
     assert "marissa" not in html.lower()
     assert "MODELO LOCAL" not in html
     assert "Modelo local ativo:" not in orch
-    assert 'id="immersive-dock"' in html
-    assert 'id="home-voice-trigger"' not in html
 
-    # Centered giant core & hidden giant mic in immersive mode
-    assert "left:50% !important;" in css
-    assert "top:50% !important;" in css
-    assert "width:min(92vmin, 960px) !important;" in css
-    assert "body.chat-immersive .composer-wrap" in css
+    # Official v2 shell, 14 modules, command palette, vault dock & immersion core
+    assert 'id="global-sidebar"' in html
+    assert 'id="view-root"' in html
+    assert 'id="cmd-backdrop"' in html
+    assert 'id="vault-dock"' in html
+    assert 'data-route="automations"' in html
+    assert 'data-route="immersion"' in html
+    assert ".immersion-stage" in modules_css
+    assert "mountOrosCore" in core_js
 
-    # Real-time Web Audio FFT sync & click-to-talk hooks on the SVG core
-    assert "OROS_AUDIO_LEVEL" in svg
-    assert "OROS_CORE_CLICK" in svg
-    assert "OROS_TELEMETRY" in svg
-    assert "liveAudio.active" in svg
-
-    # Dedicated Core Chamber, Artemis-7 Mission Control Dashboard, Command Palette & Studio v8
-    assert 'id="view-core"' in html
-    assert 'id="chamber-oros-core"' in html
-    assert 'id="home-telemetry-chart"' in html
-    assert 'id="home-ai-suggestion"' in html
-    assert 'id="cmd-palette"' in html
-    assert 'id="glass-blur"' in html
-    assert 'id="studio-export-btn"' in html
-
-    themes_js = (root / "frontend" / "js" / "studio-themes.js").read_text(encoding="utf-8")
-    bgs_js = (root / "frontend" / "js" / "studio-backgrounds.js").read_text(encoding="utf-8")
-    boots_js = (root / "frontend" / "js" / "studio-boots.js").read_text(encoding="utf-8")
-    effects_js = (root / "frontend" / "js" / "studio-effects.js").read_text(encoding="utf-8")
-    for pack in ("artemis-void", "monolith-ember", "ind-grid", "catppuccin-mocha", "solaris-gold", "mono-paper", "vapor-horizon"):
+    # Studio themes, backgrounds, boots & sound engine in v2 modular architecture
+    themes_js = (root / "frontend" / "js" / "studio-catalog.js").read_text(encoding="utf-8")
+    bgs_js = (root / "frontend" / "js" / "backgrounds.js").read_text(encoding="utf-8")
+    boots_js = (root / "frontend" / "js" / "boot-welcome.js").read_text(encoding="utf-8")
+    sound_js = (root / "frontend" / "js" / "sound.js").read_text(encoding="utf-8")
+    for pack in ("synaptic", "aurora-glass", "eclipse-void", "solaris-gold", "minimal-light", "paper-ink", "cyber-telemetry"):
         assert f'id: "{pack}"' in themes_js
-    for bg in ("orbital-blueprint", "cyber-horizon", "swiss-dots", "brutalist-grid", "aurora-plasma"):
-        assert f'id: "{bg}"' in bgs_js
-    for boot in ("artemis-telemetry", "monolith-slice", "brutalist-bios"):
-        assert f'id: "{boot}"' in boots_js
-    assert "OrosSoundEngine" in effects_js
-    assert "renderOrosTelemetryChart" in effects_js
-    assert "createOrosNotificationEl" in effects_js
+        assert f'data-theme="{pack}"' in tokens_css
+    assert "BACKGROUND_MODES" in bgs_js
+    assert "BOOT_STYLES" in boots_js
+    assert "playSoundCue" in sound_js
 
 
 def test_whisper_anti_hallucination_and_smart_grounding() -> None:
@@ -311,33 +297,20 @@ def test_dashboard_summary_and_backend_caches(tmp_path: Path, monkeypatch) -> No
 def test_frontend_bugfixes_and_performance_contracts() -> None:
     root = Path(__file__).resolve().parent.parent
     html = (root / "frontend" / "index.html").read_text(encoding="utf-8")
-    css = (root / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
-    js = (root / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    shell_js = (root / "frontend" / "js" / "shell.js").read_text(encoding="utf-8")
+    knowledge_js = (root / "frontend" / "js" / "views" / "knowledge.js").read_text(encoding="utf-8")
+    immersion_js = (root / "frontend" / "js" / "views" / "immersion.js").read_text(encoding="utf-8")
+    modules_css = (root / "frontend" / "css" / "modules.css").read_text(encoding="utf-8")
 
     # No undefined triggerImmersiveVoice crash
-    assert "triggerImmersiveVoice" not in js
+    assert "triggerImmersiveVoice" not in shell_js
+    assert "triggerImmersiveVoice" not in immersion_js
 
-    # Persistent topbar sidebar toggle + Home inline reply + Chamber stop audio
-    assert 'id="sidebar-toggle-top"' in html
-    assert 'id="home-reply-tray"' in html
-    assert 'id="home-command-mic"' in html
-    assert 'id="chamber-stop-audio"' in html
-    assert "setSidebarCollapsed" in js
-
-    # Lazy loading of hidden SVG core iframes
-    assert 'id="chamber-oros-core" class="chamber-core-iframe" data-src="/oros-core.svg' in html
-    assert 'id="chat-oros-core" class="chat-oros-core" data-src="/oros-core.svg' in html
-    assert "ensureCoreFrameLoaded" in js
-
-    # Zen mode centering & layout removal of states bar
-    assert ".chamber-shell.zen-mode .chamber-states-bar {\n  display: none;\n}" in css
-    assert ".chamber-shell.zen-mode .chamber-bottom-dock {\n  justify-content: center;\n}" in css
-
-    # Vault scroll fixes & no 80-note truncation
-    assert ".vault-layout { height:100%; min-height:0;" in css
-    assert ".vault-tree { flex:1 1 auto; min-height:0; overflow-y:auto;" in css
-    assert ".note-workspace { min-width:0; min-height:0; height:100%;" in css
-    assert "notes.slice(0, 80)" not in js
+    # Persistent sidebar collapse + immersion zen mode + full vault tree
+    assert 'id="sidebar-collapse-btn"' in html
+    assert 'id="imm-toggle-zen"' in immersion_js
+    assert ".zen-mode" in modules_css
+    assert "notes.slice(0, 80)" not in knowledge_js
 
 
 def test_fast_stt_pronunciation_and_ui_voice_coordination(tmp_path: Path, monkeypatch) -> None:
@@ -424,9 +397,12 @@ def test_fast_stt_pronunciation_and_ui_voice_coordination(tmp_path: Path, monkey
     assert daemon._is_echo_of_last_reply("que horas são agora") is False
 
     # 4. Frontend voice lifecycle & latency contracts
-    js = (Path(__file__).resolve().parent.parent / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
-    for token in ("notifyUiVoiceState", "pauseOnLeave", "pagehide", "SILENCE_MS = 650", "playedAny", "cleaned.length <= 280"):
-        assert token in js
+    rt_js = (Path(__file__).resolve().parent.parent / "frontend" / "js" / "realtime-voice.js").read_text(encoding="utf-8")
+    main_js = (Path(__file__).resolve().parent.parent / "frontend" / "js" / "main.js").read_text(encoding="utf-8")
+    assert "notifyUiVoiceActive" in rt_js
+    assert "stopSpeech" in rt_js
+    assert "voiceQueue" in rt_js
+    assert "pagehide" in main_js
 
 
 def test_user_json_persistence_and_voice_switching(tmp_path: Path, monkeypatch) -> None:
@@ -573,10 +549,10 @@ def test_whisper_gpu_runtime_resolution_and_no_speech_loop_contracts(monkeypatch
     monkeypatch.setattr(voice_mod, "_free_gpu_vram_mib", lambda: 2048)
     assert voice_mod._resolve_whisper_runtime() == ("cuda", "int8_float16")
 
-    # Frontend anti-loop / anti-false-trigger VAD contracts
-    js = (Path(__file__).resolve().parent.parent / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
-    for token in ("hadSpeechInTurn", "manualSendRequested", "IDLE_NO_SPEECH_MS", "MIN_SPEECH_MS = 220", "isFollowUp"):
-        assert token in js
+    # Frontend realtime voice SSE & barge-in contracts
+    rt_js = (Path(__file__).resolve().parent.parent / "frontend" / "js" / "realtime-voice.js").read_text(encoding="utf-8")
+    for token in ("voice.asr_partial", "voice.asr_final", "voice.barge_in", "/api/voice/realtime/session/interrupt"):
+        assert token in rt_js
 
 
 def test_instant_ack_proactive_maintenance_and_no_comma_senhor(monkeypatch) -> None:
@@ -659,18 +635,12 @@ def test_instant_ack_proactive_maintenance_and_no_comma_senhor(monkeypatch) -> N
         assert ", Senhor" not in orch_res["answer"]
         assert "Disco saudável Senhor." in orch_res["answer"]
 
-    js = (Path(__file__).resolve().parent.parent / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
-    for token in (
-        "onAck",
-        "ackSpeakPromise",
-        "keepStateOnEnd",
-        "lastSpeechStoppedByUser",
-        "encodePcmToWavBlob",
-        "preRollChunks",
-        "MAX_SPEECH_MS",
-        "!preferences.voiceContinuous",
-    ):
-        assert token in js
+    chat_js = (Path(__file__).resolve().parent.parent / "frontend" / "js" / "views" / "chat.js").read_text(encoding="utf-8")
+    rt_js = (Path(__file__).resolve().parent.parent / "frontend" / "js" / "realtime-voice.js").read_text(encoding="utf-8")
+    assert 'type === "ack"' in chat_js
+    assert "/api/chat/stream" in chat_js
+    assert "enqueueSpeech" in rt_js
+    assert "stopSpeech" in rt_js
 
 
 def test_visible_floating_terminal_updates_error_diagnosis_and_agy(monkeypatch) -> None:
@@ -807,10 +777,11 @@ def test_visible_floating_terminal_updates_error_diagnosis_and_agy(monkeypatch) 
     assert coding_ack is not None and "terminal flutuante" in coding_ack
 
     root = Path(__file__).resolve().parent.parent
-    js = (root / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
-    css = (root / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
-    for token in ("onPrompt", "enqueueSpeech", "voiceQueue", "oros-prompt-note"):
+    js = (root / "frontend" / "js" / "realtime-voice.js").read_text(encoding="utf-8")
+    css = (root / "frontend" / "css" / "shell.css").read_text(encoding="utf-8")
+    for token in ("onPrompt", "enqueueSpeech", "voiceQueue"):
         assert token in js
+    assert "oros-prompt-note" in (root / "frontend" / "js" / "views" / "chat.js").read_text(encoding="utf-8")
     assert ".oros-prompt-note" in css
 
     # 7. Real PTY runner writes spec/status/output log cleanly end-to-end
@@ -898,10 +869,12 @@ def test_stt_spelling_dotfiles_and_model_switch(monkeypatch, tmp_path: Path) -> 
     # 6. Frontend UI controls & API wiring contracts
     root = Path(__file__).resolve().parent.parent
     html = (root / "frontend" / "index.html").read_text(encoding="utf-8")
-    js = (root / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    rt_js = (root / "frontend" / "js" / "realtime-voice.js").read_text(encoding="utf-8")
+    store_js = (root / "frontend" / "js" / "store.js").read_text(encoding="utf-8")
     assert "stt-model-select" in html
-    for token in ("stt-model-select", "sttModel", "stt_model"):
-        assert token in js
+    assert "stt-model-select" in rt_js
+    assert "stt_model" in rt_js
+    assert "sttModel" in store_js
 
 
 def test_william_hd_default_and_edge_resilience(monkeypatch, tmp_path: Path) -> None:
@@ -919,14 +892,14 @@ def test_william_hd_default_and_edge_resilience(monkeypatch, tmp_path: Path) -> 
     assert voice_mod.load_voice_config()["voice"] == expected
     assert prefs_mod.DEFAULT_USER_PREFS["voice"] == expected
 
-    html = (root / "frontend" / "index.html").read_text(encoding="utf-8")
-    js = (root / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
+    rt_js = (root / "frontend" / "js" / "realtime-voice.js").read_text(encoding="utf-8")
+    store_js = (root / "frontend" / "js" / "store.js").read_text(encoding="utf-8")
     start_sh = (root / "scripts" / "start-oros.sh").read_text(encoding="utf-8")
     wake_sh = (root / "scripts" / "start-wake-daemon.sh").read_text(encoding="utf-8")
-    assert f'<option value="{expected}" selected>' in html
     assert f"OROS_TTS_VOICE:-{expected}" in start_sh
     assert f"OROS_TTS_VOICE:-{expected}" in wake_sh
-    assert "opts.voice || preferences.voice || $(\"#voice-select\")?.value" in js
+    assert expected in rt_js
+    assert expected in store_js
 
     # 2. Single transient Edge failure falls back cleanly WITHOUT locking out William HD on the next phrase
     with voice_mod._TTS_CACHE_LOCK:

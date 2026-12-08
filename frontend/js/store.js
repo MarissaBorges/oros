@@ -1,7 +1,8 @@
-/* O.R.O.S. v2 Decoupled Reactive Store + Authentic Seed Dataset + Future Backend Adapter Contract */
+/* O.R.O.S. v2 Official Reactive Store + Live Django Backend Adapter */
 
-const STORAGE_KEY = "oros_v2_test_state_v1";
-export const WELCOME_SEEN_KEY = "oros_v2_test_welcome_seen_v1";
+const STORAGE_KEY = "oros_v2_state_v1";
+const LEGACY_STORAGE_KEY = "oros_v2_test_state_v1";
+export const WELCOME_SEEN_KEY = "oros_v2_welcome_seen_v1";
 
 export const MODULES = [
   { id: "dashboard", label: "Dashboard", icon: "space_dashboard", subtitle: "VISÃO GERAL OPERACIONAL · O.R.O.S. RUNTIME" },
@@ -196,7 +197,7 @@ function createSeedState() {
           { label: "Voice Runtime Full-Duplex (F00 a F10)", done: true },
           { label: "Validação UI v2 Desacoplada", done: false },
         ],
-        files: ["backend/core/event_bus.py", "backend/speech/realtime/session.py", "frontend-v2-test/index.html"],
+        files: ["backend/core/event_bus.py", "backend/speech/realtime/session.py", "frontend/index.html"],
       },
       {
         id: "spector-engine",
@@ -493,7 +494,7 @@ Relacionado: [[Benchmark-GTX1650-Qwen.md]].`,
       { id: "m1", tier: "Semântica", kind: "PREFERÊNCIA", confidence: 99, title: "Tratamento formal como 'Senhor'", body: "O.R.O.S. dirige-se sempre ao operador como 'Senhor', em tom direto, competente e conciso (1 a 2 frases curtas no modo voz).", source: "PRODUCT.md · Persona", pinned: true },
       { id: "m2", tier: "Semântica", kind: "FATO TÉCNICO", confidence: 98, title: "Limite físico GTX 1650 (4 GB VRAM)", body: "Orquestrador residente qwen2.5:3b (num_ctx=4096) via Ollama CUDA; InferenceManager coordena fila com Faster-Whisper.", source: "ADR-0003 · Hardware", pinned: true },
       { id: "m3", tier: "Episódica", kind: "REGRA GUARDIAN", confidence: 100, title: "Conclusão de Task exige Evidence", body: "ExecutionPolicy proíbe autopermsissão do modelo e exige ao menos um registro de Evidence antes de concluir qualquer Task.", source: "etapa_1_oros.md §22", pinned: false },
-      { id: "m4", tier: "Trabalho", kind: "CONTEXTO ATIVO", confidence: 94, title: "Validação da UI v2 em pasta isolada", body: "Interface Stitch analisada e reconstruída em frontend-v2-test/ sem alterar frontend/ ou backend/.", source: "Sessão atual", pinned: false },
+      { id: "m4", tier: "Trabalho", kind: "CONTEXTO ATIVO", confidence: 94, title: "Frontend v2 Oficial Integrado", body: "Interface modular v2 promovida para frontend/ e conectada aos endpoints Django, Vault Bridge e Spector.", source: "Sessão atual", pinned: false },
     ],
     automations: [
       { id: "auto-vault", name: "Indexação Incremental FTS5", status: "active", trigger: "vault.file.saved", kind: "Watcher Local", lastRun: "há 18 min", desc: "Reindexa notas alteradas em /home/borges/minha-mente mantendo .trash protegido.", output: "128 notas verificadas em 6.2 ms. Zero inconsistências." },
@@ -562,7 +563,7 @@ class OrosStore {
 
   _load() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         const seed = createSeedState();

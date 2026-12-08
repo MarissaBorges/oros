@@ -1,7 +1,7 @@
 # Project Context
 
 > Maintained by Session Manager. Confirm facts against the repository.
-> Last verified: 2026-12-07
+> Last verified: 2026-12-08
 
 ## 1. Project overview
 - Name: O.R.O.S. (Operational Reasoning and Orchestration System)
@@ -44,8 +44,8 @@
 | `backend/spector/` | Spector module: governed agents and inference, 12 typed commercial records, service catalog, bounded Discovery/Research, problem assessments, matching/qualification, sales strategy, campaign panel, interactive dossier, send approvals, channel adapter/outbox, conversation manager, human handoff, outreach policies, analytics/tracing, and operator RBAC/SSRF/LGPD security |
 | `backend/observability/` | Structured JSONL logger with secret redaction, execution span tracer, 11 baseline §14.3 metrics, 15+ realtime voice telemetry metrics, and `EvidenceAuditor` |
 | `backend/speech/` | Realtime Full-Duplex Voice Runtime (`speech/realtime/`: `VoiceRuntimeManager`, `RealtimeVoiceSession`, `ContinuousAudioCapture`, `StreamingVad`, `WindowedStreamingAsrEngine`, `VoiceTurnManager`, `IncrementalTextChunker`, `PiperIncrementalTtsEngine`, `ContinuousAudioPlayback`, `SoftwareEchoCanceller`, `BargeInController`, `VoiceProfileManager`, `InteractiveVoiceRunner`) + modular ASR/VAD/correction |
-| `backend/views.py`, `backend/urls.py` | Existing Django API/SSE routes + `/api/foundation/health`, `/api/runtime/*`, and `/api/voice/realtime/{status,session/*,profile,devices,events,frame}` |
-| `frontend/` | SPA command deck, SVG synaptic core UI & `#rt-voice-hud` realtime SSE voice controls |
+| `backend/views.py`, `backend/vault_bridge.py`, `backend/urls.py` | Existing Django API/SSE routes, integrated Obsidian Vault Bridge (`/api/vault/{info,tree,note,asset,templates,books,bases,canvas,git/*}`), `/api/foundation/health`, `/api/runtime/*`, `/api/voice/realtime/*`, and `/api/spector/*` |
+| `frontend/` | Official modular v2 SPA command deck (14 views, 13 OKLCH themes, `#rt-voice-hud` SSE controls, `js/automations/` theme-synchronized plugin hub with Spector custom UI) |
 | `docs/voice/` | Complete 14-doc (§15) Voice Runtime technical documentation, phase reports `F00`–`F10`, and benchmark JSON reports (`docs/voice/README.md`) |
 | `tests/` | Unit & integration tests (`tests/unit/`, `tests/integration/`, `tests/test_*.py`) |
 | `etapa_1_oros.md` | Authoritative Engineering Specification for Etapa 1 (v2.0) |

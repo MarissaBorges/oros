@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from django.http import FileResponse, HttpResponse, JsonResponse, StreamingHttpResponse
-from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 
 from .browser import find_chrome_debug_sessions, navigate_existing_browser
 from .coder import agy_status, get_agy_job, list_agy_jobs, run_antigravity_task, submit_agy_job
@@ -138,6 +138,16 @@ def _json(request):
         return {}
 
 
+_ASSET_MIME_OVERRIDES = {
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".json": "application/json; charset=utf-8",
+}
+
+
+@ensure_csrf_cookie
 def frontend(request):
     html = (FRONTEND / "index.html").read_text(encoding="utf-8")
     boot_prefs_json = json.dumps(render_boot_prefs_payload(), ensure_ascii=False).replace("</", "<\\/")
@@ -153,7 +163,7 @@ def frontend_asset(request, asset):
     path = (FRONTEND / asset).resolve()
     if FRONTEND not in path.parents or not path.is_file():
         return HttpResponse(status=404)
-    content_type = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+    content_type = _ASSET_MIME_OVERRIDES.get(path.suffix.lower()) or mimetypes.guess_type(str(path))[0] or "application/octet-stream"
     response = FileResponse(open(path, "rb"), content_type=content_type)
     response["Cache-Control"] = "no-cache"
     return response

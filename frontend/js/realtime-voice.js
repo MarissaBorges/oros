@@ -19,6 +19,7 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
 
   const profileSelect = document.getElementById("voice-profile-select");
   const langSelect = document.getElementById("voice-language-select");
+  const sttSelect = document.getElementById("stt-model-select");
   const inputSelect = document.getElementById("voice-input-device");
   const outputSelect = document.getElementById("voice-output-device");
 
@@ -326,6 +327,12 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
       profile: profileSelect.value,
       reason: "ui_settings_select",
     });
+  });
+
+  sttSelect?.addEventListener("change", async () => {
+    const sttModel = sttSelect.value;
+    store?.updatePrefs?.({ sttModel });
+    await apiPost("/api/voice/config", { stt_model: sttModel }).catch(() => {});
   });
 
   // Warmup STT/TTS em segundo plano ao carregar

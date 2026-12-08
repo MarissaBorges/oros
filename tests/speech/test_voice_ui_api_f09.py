@@ -250,8 +250,8 @@ def test_voice_realtime_sse_snapshot_and_live_event(tmp_path: Path) -> None:
 
 def test_frontend_contains_realtime_voice_hud_and_sse_wiring() -> None:
     html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
-    js = (ROOT / "frontend" / "js" / "app.js").read_text(encoding="utf-8")
-    css = (ROOT / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
+    js = (ROOT / "frontend" / "js" / "realtime-voice.js").read_text(encoding="utf-8")
+    css = (ROOT / "frontend" / "css" / "shell.css").read_text(encoding="utf-8")
 
     for dom_id in (
         'id="rt-voice-hud"',
@@ -284,7 +284,7 @@ def test_frontend_contains_realtime_voice_hud_and_sse_wiring() -> None:
         'd.direction === "input"',
         'd.direction === "output"',
     ):
-        assert js_token in js, f"Missing {js_token} in frontend/js/app.js"
+        assert js_token in js, f"Missing {js_token} in frontend/js/realtime-voice.js"
 
     assert ".rt-voice-hud" in css
     assert ".rt-voice-state-pill" in css

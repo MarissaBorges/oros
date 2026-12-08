@@ -1,4 +1,4 @@
-/* O.R.O.S. v2 Decoupled Test SPA Bootstrapper (Boot Sequence + Tela de Boas-Vindas) */
+/* O.R.O.S. v2 Official SPA Bootstrapper (Boot Sequence + Tela de Boas-Vindas + Realtime Voice) */
 
 import { store, WELCOME_SEEN_KEY } from "./store.js";
 import { OrosLifeStateEngine } from "./life-state.js";
@@ -22,7 +22,7 @@ import { render as renderChat } from "./views/chat.js";
 import { render as renderSystem } from "./views/system.js";
 import { render as renderConfig } from "./views/config.js";
 
-const BOOT_SESSION_KEY = "oros_v2_test_booted";
+const BOOT_SESSION_KEY = "oros_v2_booted";
 
 async function boot() {
   const bgCanvas = document.getElementById("bg-canvas");
