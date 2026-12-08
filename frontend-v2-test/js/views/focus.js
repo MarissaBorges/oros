@@ -1,5 +1,7 @@
 /* Module 06: Focus & Deep Work (Interactive Countdown + Objectives + Cognitive Shield + WebAudio Ambient) */
 
+import { updateFlipClock } from "../motion.js";
+
 function formatTimer(sec) {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
@@ -84,7 +86,7 @@ export function render(container, { store, shell, esc }) {
     const f = store.state.focus;
     const disp = container.querySelector("#focus-clock");
     const arc = container.querySelector("#focus-arc");
-    if (disp) disp.textContent = formatTimer(f.remainingSec);
+    if (disp) updateFlipClock(disp, formatTimer(f.remainingSec), store);
     if (arc) {
       const total = Math.max(1, f.durationMin * 60);
       const pct = f.remainingSec / total;
@@ -109,13 +111,13 @@ export function render(container, { store, shell, esc }) {
             <span class="badge">${esc(activeObj?.project || "oros")}</span>
           </div>
 
-          <div class="focus-ring-wrap">
+          <div class="focus-ring-wrap ${f.running ? "focus-running" : ""}">
             <svg viewBox="0 0 220 220" style="position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);">
               <circle cx="110" cy="110" r="96" fill="none" stroke="var(--surface-high)" stroke-width="8"></circle>
               <circle id="focus-arc" cx="110" cy="110" r="96" fill="none" stroke="var(--accent-hex)" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(circ * pct).toFixed(1)} ${circ.toFixed(1)}"></circle>
             </svg>
             <div class="focus-time-readout">
-              <div id="focus-clock" class="mono tabular" style="font-size:2.4rem;font-weight:700;">${formatTimer(f.remainingSec)}</div>
+              <div id="focus-clock" class="flip-clock mono tabular" style="font-size:2.4rem;font-weight:700;">${formatTimer(f.remainingSec)}</div>
               <span class="kicker">${f.durationMin} MIN BLOCO</span>
             </div>
           </div>

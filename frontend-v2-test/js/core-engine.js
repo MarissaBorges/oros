@@ -178,7 +178,7 @@ function rotate3D(x, y, z, ax, ay, az = 0) {
 }
 
 export function mountOrosCore(svgEl, options = {}) {
-  if (!svgEl) return { setState() {}, setPreset() {}, refreshColors() {}, ping() {}, destroy() {} };
+  if (!svgEl) return { setState() {}, setPreset() {}, refreshColors() {}, ping() {}, burst() {}, destroy() {} };
 
   const uid = "oros_" + Math.random().toString(36).slice(2, 8);
   svgEl.setAttribute("viewBox", options.viewBox || "-315 -315 630 630");
@@ -1018,9 +1018,30 @@ export function mountOrosCore(svgEl, options = {}) {
       firePing();
       stepFrame(performance.now());
     },
+    burst(intensity = 1) {
+      if (destroyed) return;
+      const power = Math.max(0.4, Math.min(2.0, Number(intensity || 1)));
+      sim.cam.velY += 0.045 * power;
+      sim.cam.velX += 0.015 * power;
+      firePing();
+      stepFrame(performance.now());
+      this._burstTimers = this._burstTimers || [];
+      [120, 240].forEach((ms) => {
+        const id = setTimeout(() => {
+          if (destroyed) return;
+          firePing();
+          stepFrame(performance.now());
+        }, ms);
+        this._burstTimers.push(id);
+      });
+    },
     destroy() {
       destroyed = true;
       if (rafId) cancelAnimationFrame(rafId);
+      if (Array.isArray(this._burstTimers)) {
+        this._burstTimers.forEach((id) => clearTimeout(id));
+        this._burstTimers = [];
+      }
       svgEl.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);

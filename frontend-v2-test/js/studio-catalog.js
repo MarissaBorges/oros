@@ -690,47 +690,126 @@ export function wireframeForUiStyle(id) {
 }
 
 export function previewForBg(id) {
+  let cls = "bg-mini-grid";
+  let inner = "";
   switch (id) {
     case "orbital-blueprint":
-      return `<svg viewBox="0 0 120 42" style="width:100%;height:42px;"><ellipse cx="60" cy="21" rx="34" ry="13" fill="none" stroke="var(--accent)" stroke-dasharray="4 4"/><ellipse cx="60" cy="21" rx="22" ry="9" fill="none" stroke="var(--secondary)"/></svg>`;
+      cls = "bg-mini-orbital";
+      inner = `<svg viewBox="0 0 120 42"><ellipse cx="60" cy="21" rx="34" ry="13" fill="none" stroke="var(--accent)" stroke-dasharray="4 4"/><ellipse cx="60" cy="21" rx="22" ry="9" fill="none" stroke="var(--secondary)"/></svg>`;
+      break;
     case "brutalist-grid":
-      return `<svg viewBox="0 0 120 42" style="width:100%;height:42px;"><line x1="20" y1="22" x2="100" y2="22" stroke="var(--accent)" stroke-width="2"/><line x1="40" y1="8" x2="40" y2="34" stroke="var(--border-strong)"/><line x1="80" y1="8" x2="80" y2="34" stroke="var(--border-strong)"/></svg>`;
+      cls = "bg-mini-scan";
+      inner = `<svg viewBox="0 0 120 42"><line x1="20" y1="22" x2="100" y2="22" stroke="var(--accent)" stroke-width="2"/><line x1="40" y1="8" x2="40" y2="34" stroke="var(--border-strong)"/><line x1="80" y1="8" x2="80" y2="34" stroke="var(--border-strong)"/></svg>`;
+      break;
     case "aurora-plasma":
     case "aurora-mesh":
     case "aurora":
-      return `<svg viewBox="0 0 120 42" style="width:100%;height:42px;"><ellipse cx="42" cy="21" rx="28" ry="13" fill="var(--accent)" opacity="0.28"/><ellipse cx="78" cy="23" rx="26" ry="12" fill="var(--secondary)" opacity="0.32"/></svg>`;
+      cls = "bg-mini-aurora";
+      inner = `<svg viewBox="0 0 120 42"><ellipse cx="42" cy="21" rx="28" ry="13" fill="var(--accent)" opacity="0.28"/><ellipse cx="78" cy="23" rx="26" ry="12" fill="var(--secondary)" opacity="0.32"/></svg>`;
+      break;
     case "warp":
     case "starfield-warp":
-      return `<svg viewBox="0 0 120 42" style="width:100%;height:42px;"><line x1="60" y1="21" x2="18" y2="8" stroke="var(--accent)"/><line x1="60" y1="21" x2="102" y2="9" stroke="var(--secondary)"/><line x1="60" y1="21" x2="22" y2="35" stroke="var(--secondary)"/><line x1="60" y1="21" x2="98" y2="34" stroke="var(--accent)"/></svg>`;
+      cls = id === "warp" ? "bg-mini-warp" : "bg-mini-stars";
+      inner = `<svg viewBox="0 0 120 42"><line x1="60" y1="21" x2="18" y2="8" stroke="var(--accent)"/><line x1="60" y1="21" x2="102" y2="9" stroke="var(--secondary)"/><line x1="60" y1="21" x2="22" y2="35" stroke="var(--secondary)"/><line x1="60" y1="21" x2="98" y2="34" stroke="var(--accent)"/></svg>`;
+      break;
     case "lorenz":
-      return `<svg viewBox="0 0 120 42" style="width:100%;height:42px;"><ellipse cx="44" cy="21" rx="18" ry="12" fill="none" stroke="var(--accent)" stroke-width="1.3"/><ellipse cx="76" cy="21" rx="18" ry="12" fill="none" stroke="var(--secondary)" stroke-width="1.3"/></svg>`;
+      cls = "bg-mini-lorenz";
+      inner = `<svg viewBox="0 0 120 42"><ellipse cx="44" cy="21" rx="18" ry="12" fill="none" stroke="var(--accent)" stroke-width="1.3"/><ellipse cx="76" cy="21" rx="18" ry="12" fill="none" stroke="var(--secondary)" stroke-width="1.3"/></svg>`;
+      break;
     case "biolum":
     case "fireflies":
-      return `<svg viewBox="0 0 120 42" style="width:100%;height:42px;"><circle cx="32" cy="20" r="9" fill="var(--accent)" opacity="0.26"/><circle cx="72" cy="24" r="11" fill="var(--secondary)" opacity="0.26"/><circle cx="32" cy="20" r="2.2" fill="var(--accent)"/><circle cx="72" cy="24" r="2.2" fill="var(--secondary)"/></svg>`;
+      cls = "bg-mini-particles";
+      inner = `<svg viewBox="0 0 120 42"><circle cx="32" cy="20" r="9" fill="var(--accent)" opacity="0.26"/><circle cx="72" cy="24" r="11" fill="var(--secondary)" opacity="0.26"/><circle cx="32" cy="20" r="2.2" fill="var(--accent)"/><circle cx="72" cy="24" r="2.2" fill="var(--secondary)"/></svg>`;
+      break;
     case "matrix":
     case "neural-matrix":
-      return `<svg viewBox="0 0 120 42" style="width:100%;height:42px;"><line x1="22" y1="4" x2="22" y2="34" stroke="var(--accent)" stroke-width="1.6"/><line x1="46" y1="10" x2="46" y2="38" stroke="var(--secondary)" stroke-width="1.6"/><line x1="72" y1="6" x2="72" y2="28" stroke="var(--accent)" stroke-width="1.6"/><line x1="96" y1="12" x2="96" y2="38" stroke="var(--secondary)" stroke-width="1.6"/></svg>`;
+      cls = "bg-mini-matrix";
+      inner = `<svg viewBox="0 0 120 42"><line x1="22" y1="4" x2="22" y2="34" stroke="var(--accent)" stroke-width="1.6"/><line x1="46" y1="10" x2="46" y2="38" stroke="var(--secondary)" stroke-width="1.6"/><line x1="72" y1="6" x2="72" y2="28" stroke="var(--accent)" stroke-width="1.6"/><line x1="96" y1="12" x2="96" y2="38" stroke="var(--secondary)" stroke-width="1.6"/></svg>`;
+      break;
     case "caustics":
     case "zen":
-      return `<svg viewBox="0 0 120 42" style="width:100%;height:42px;"><path d="M4 16 Q35 6 65 16 T116 16" fill="none" stroke="var(--accent)" stroke-width="1.2"/><circle cx="84" cy="24" r="10" fill="none" stroke="var(--secondary)"/></svg>`;
+      cls = "bg-mini-zen";
+      inner = `<svg viewBox="0 0 120 42"><path d="M4 16 Q35 6 65 16 T116 16" fill="none" stroke="var(--accent)" stroke-width="1.2"/><circle cx="84" cy="24" r="10" fill="none" stroke="var(--secondary)"/></svg>`;
+      break;
     case "jarvis-arcs":
-      return `<svg viewBox="0 0 120 42" style="width:100%;height:42px;"><circle cx="60" cy="21" r="16" fill="none" stroke="var(--accent)" stroke-width="1.4" stroke-dasharray="14 6"/><circle cx="60" cy="21" r="10" fill="none" stroke="var(--secondary)" stroke-width="1.2" stroke-dasharray="8 4"/></svg>`;
+      cls = "bg-mini-orbital";
+      inner = `<svg viewBox="0 0 120 42"><circle cx="60" cy="21" r="16" fill="none" stroke="var(--accent)" stroke-width="1.4" stroke-dasharray="14 6"/><circle cx="60" cy="21" r="10" fill="none" stroke="var(--secondary)" stroke-width="1.2" stroke-dasharray="8 4"/></svg>`;
+      break;
     case "hex-hive":
-      return `<svg viewBox="0 0 120 42" style="width:100%;height:42px;"><polygon points="36,8 46,14 46,26 36,32 26,26 26,14" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2"/><polygon points="58,8 68,14 68,26 58,32 48,26 48,14" fill="none" stroke="var(--secondary)" stroke-width="1"/><polygon points="80,8 90,14 90,26 80,32 70,26 70,14" fill="none" stroke="var(--border-strong)" stroke-width="1"/></svg>`;
+      cls = "bg-mini-particles";
+      inner = `<svg viewBox="0 0 120 42"><polygon points="36,8 46,14 46,26 36,32 26,26 26,14" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2"/><polygon points="58,8 68,14 68,26 58,32 48,26 48,14" fill="none" stroke="var(--secondary)" stroke-width="1"/><polygon points="80,8 90,14 90,26 80,32 70,26 70,14" fill="none" stroke="var(--border-strong)" stroke-width="1"/></svg>`;
+      break;
     case "radar":
-      return `<svg viewBox="0 0 120 42" style="width:100%;height:42px;"><circle cx="60" cy="21" r="16" fill="none" stroke="var(--secondary)" stroke-width="1"/><circle cx="60" cy="21" r="9" fill="none" stroke="var(--secondary)" stroke-width="0.8"/><line x1="60" y1="21" x2="74" y2="11" stroke="var(--accent)" stroke-width="1.6"/></svg>`;
+      cls = "bg-mini-radar";
+      inner = `<svg viewBox="0 0 120 42"><circle cx="60" cy="21" r="16" fill="none" stroke="var(--secondary)" stroke-width="1"/><circle cx="60" cy="21" r="9" fill="none" stroke="var(--secondary)" stroke-width="0.8"/><line x1="60" y1="21" x2="74" y2="11" stroke="var(--accent)" stroke-width="1.6"/></svg>`;
+      break;
     case "cyber-horizon":
-      return `<svg viewBox="0 0 120 42" style="width:100%;height:42px;"><line x1="6" y1="20" x2="114" y2="20" stroke="var(--accent)" stroke-width="1.3"/><line x1="60" y1="20" x2="14" y2="40" stroke="var(--secondary)"/><line x1="60" y1="20" x2="60" y2="40" stroke="var(--secondary)"/><line x1="60" y1="20" x2="106" y2="40" stroke="var(--secondary)"/></svg>`;
+      cls = "bg-mini-grid";
+      inner = `<svg viewBox="0 0 120 42"><line x1="6" y1="20" x2="114" y2="20" stroke="var(--accent)" stroke-width="1.3"/><line x1="60" y1="20" x2="14" y2="40" stroke="var(--secondary)"/><line x1="60" y1="20" x2="60" y2="40" stroke="var(--secondary)"/><line x1="60" y1="20" x2="106" y2="40" stroke="var(--secondary)"/></svg>`;
+      break;
     case "topography":
-      return `<svg viewBox="0 0 120 42" style="width:100%;height:42px;"><path d="M4 14 Q35 4 65 14 T116 14" fill="none" stroke="var(--accent)" stroke-width="1.2"/><path d="M4 26 Q35 16 65 26 T116 26" fill="none" stroke="var(--secondary)" stroke-width="1.2"/></svg>`;
+      cls = "bg-mini-topography";
+      inner = `<svg viewBox="0 0 120 42"><path d="M4 14 Q35 4 65 14 T116 14" fill="none" stroke="var(--accent)" stroke-width="1.2"/><path d="M4 26 Q35 16 65 26 T116 26" fill="none" stroke="var(--secondary)" stroke-width="1.2"/></svg>`;
+      break;
     case "swiss-dots":
-      return `<svg viewBox="0 0 120 42" style="width:100%;height:42px;"><circle cx="24" cy="14" r="2" fill="var(--secondary)"/><circle cx="48" cy="14" r="2.8" fill="var(--accent)"/><circle cx="72" cy="14" r="2" fill="var(--secondary)"/><circle cx="96" cy="14" r="2" fill="var(--secondary)"/><circle cx="48" cy="28" r="2" fill="var(--secondary)"/><circle cx="72" cy="28" r="2.6" fill="var(--accent)"/></svg>`;
+      cls = "bg-mini-stars";
+      inner = `<svg viewBox="0 0 120 42"><circle cx="24" cy="14" r="2" fill="var(--secondary)"/><circle cx="48" cy="14" r="2.8" fill="var(--accent)"/><circle cx="72" cy="14" r="2" fill="var(--secondary)"/><circle cx="96" cy="14" r="2" fill="var(--secondary)"/><circle cx="48" cy="28" r="2" fill="var(--secondary)"/><circle cx="72" cy="28" r="2.6" fill="var(--accent)"/></svg>`;
+      break;
     case "constellation":
     case "particles":
-      return `<svg viewBox="0 0 120 42" style="width:100%;height:42px;">${id === "constellation" ? `<line x1="25" y1="28" x2="56" y2="12" stroke="var(--accent)" opacity="0.5"/><line x1="56" y1="12" x2="92" y2="26" stroke="var(--secondary)" opacity="0.5"/>` : ""}<circle cx="25" cy="28" r="3" fill="var(--accent)"/><circle cx="56" cy="12" r="3" fill="var(--secondary)"/><circle cx="92" cy="26" r="3" fill="var(--accent)"/></svg>`;
+      cls = "bg-mini-particles";
+      inner = `<svg viewBox="0 0 120 42">${id === "constellation" ? `<line x1="25" y1="28" x2="56" y2="12" stroke="var(--accent)" opacity="0.5"/><line x1="56" y1="12" x2="92" y2="26" stroke="var(--secondary)" opacity="0.5"/>` : ""}<circle cx="25" cy="28" r="3" fill="var(--accent)"/><circle cx="56" cy="12" r="3" fill="var(--secondary)"/><circle cx="92" cy="26" r="3" fill="var(--accent)"/></svg>`;
+      break;
     case "solid":
-      return `<svg viewBox="0 0 120 42" style="width:100%;height:42px;"><rect x="10" y="8" width="100" height="26" rx="4" fill="var(--surface)" stroke="var(--border)"/></svg>`;
+      cls = "bg-mini-solid";
+      inner = `<svg viewBox="0 0 120 42"><rect x="10" y="8" width="100" height="26" rx="4" fill="var(--surface)" stroke="var(--border)"/></svg>`;
+      break;
+    case "flow-field":
+      cls = "bg-mini-flow";
+      inner = `<svg viewBox="0 0 120 42"><path d="M8 26 Q35 8 62 24 T112 18" fill="none" stroke="var(--accent)" stroke-width="1.6"/><path d="M12 34 Q42 16 70 30 T114 26" fill="none" stroke="var(--secondary)" stroke-width="1.3"/></svg>`;
+      break;
+    case "ferrofluid":
+      cls = "bg-mini-ferro";
+      inner = `<svg viewBox="0 0 120 42"><path d="M36 21 L44 10 L52 17 L60 7 L68 17 L76 10 L84 21 L76 32 L68 25 L60 35 L52 25 L44 32 Z" fill="none" stroke="var(--accent)" stroke-width="1.5"/></svg>`;
+      break;
+    case "gravity-orbits":
+      cls = "bg-mini-gravity";
+      inner = `<svg viewBox="0 0 120 42"><ellipse cx="60" cy="21" rx="40" ry="12" fill="none" stroke="var(--secondary)" stroke-width="1"/><ellipse cx="60" cy="21" rx="24" ry="8" fill="none" stroke="var(--accent)" stroke-width="1.2"/><circle cx="84" cy="21" r="2.6" fill="var(--accent)"/><circle cx="28" cy="14" r="2.2" fill="var(--secondary)"/></svg>`;
+      break;
+    case "boids-flock":
+      cls = "bg-mini-boids";
+      inner = `<svg viewBox="0 0 120 42"><polygon points="34,16 24,12 27,20" fill="var(--accent)"/><polygon points="62,12 52,8 55,16" fill="var(--secondary)"/><polygon points="88,24 78,20 81,28" fill="var(--accent)"/></svg>`;
+      break;
+    case "metaballs":
+      cls = "bg-mini-meta";
+      inner = `<svg viewBox="0 0 120 42"><circle cx="44" cy="21" r="13" fill="var(--accent)" opacity="0.35"/><circle cx="70" cy="21" r="14" fill="var(--secondary)" opacity="0.35"/></svg>`;
+      break;
+    case "hypercube-4d":
+      cls = "bg-mini-hyper";
+      inner = `<svg viewBox="0 0 120 42"><rect x="42" y="9" width="36" height="24" fill="none" stroke="var(--accent)" stroke-width="1.2"/><rect x="50" y="14" width="20" height="14" fill="none" stroke="var(--secondary)" stroke-width="1.1"/><line x1="42" y1="9" x2="50" y2="14" stroke="var(--accent)" opacity="0.6"/><line x1="78" y1="9" x2="70" y2="14" stroke="var(--accent)" opacity="0.6"/></svg>`;
+      break;
+    case "cymatic-grid":
+      cls = "bg-mini-cymatic";
+      inner = `<svg viewBox="0 0 120 42"><circle cx="46" cy="21" r="14" fill="none" stroke="var(--accent)" stroke-dasharray="2 3"/><circle cx="74" cy="21" r="14" fill="none" stroke="var(--secondary)" stroke-dasharray="2 3"/></svg>`;
+      break;
+    case "sakura-embers":
+      cls = "bg-mini-embers";
+      inner = `<svg viewBox="0 0 120 42"><ellipse cx="28" cy="14" rx="4" ry="2" fill="var(--accent)" transform="rotate(-25 28 14)"/><ellipse cx="64" cy="26" rx="4.5" ry="2.2" fill="var(--secondary)" transform="rotate(20 64 26)"/><ellipse cx="92" cy="16" rx="3.5" ry="1.8" fill="var(--accent)" transform="rotate(-15 92 16)"/></svg>`;
+      break;
     default:
-      return `<svg viewBox="0 0 120 42" style="width:100%;height:42px;"><line x1="30" y1="4" x2="30" y2="38" stroke="var(--accent)" opacity="0.4"/><line x1="60" y1="4" x2="60" y2="38" stroke="var(--accent)" opacity="0.4"/><line x1="90" y1="4" x2="90" y2="38" stroke="var(--accent)" opacity="0.4"/><line x1="8" y1="21" x2="112" y2="21" stroke="var(--secondary)" opacity="0.5"/></svg>`;
+      cls = "bg-mini-grid";
+      inner = `<svg viewBox="0 0 120 42"><line x1="30" y1="4" x2="30" y2="38" stroke="var(--accent)" opacity="0.4"/><line x1="60" y1="4" x2="60" y2="38" stroke="var(--accent)" opacity="0.4"/><line x1="90" y1="4" x2="90" y2="38" stroke="var(--accent)" opacity="0.4"/><line x1="8" y1="21" x2="112" y2="21" stroke="var(--secondary)" opacity="0.5"/></svg>`;
+      break;
   }
+  return `<div class="bg-mini-stage ${cls}">${inner}</div>`;
+}
+
+export function themePreviewFxClass(theme) {
+  const bg = theme?.pack?.bgMode || "";
+  if (bg === "orbital-blueprint" || bg === "jarvis-arcs" || bg === "gravity-orbits") return "tc-fx-orbital";
+  if (bg === "aurora" || bg === "aurora-mesh" || bg === "aurora-plasma" || bg === "metaballs") return "tc-fx-aurora";
+  if (bg === "matrix" || bg === "neural-matrix" || bg === "flow-field") return "tc-fx-matrix";
+  if (bg === "warp" || bg === "starfield-warp" || bg === "sakura-embers") return "tc-fx-stars";
+  if (bg === "brutalist-grid" || bg === "radar" || bg === "hypercube-4d") return "tc-fx-scan";
+  return "tc-fx-grid";
 }

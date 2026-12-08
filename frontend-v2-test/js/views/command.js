@@ -1,5 +1,7 @@
 /* Module 10: Command & Terminal (Interactive Sandbox Shell + ExecutionGateway P0-P3 Guard) */
 
+import { triggerShake } from "../motion.js";
+
 export function render(container, { store, lifeState, shell, esc }) {
   let cmdIndex = store.state.commandHistory.length;
 
@@ -63,6 +65,9 @@ export function render(container, { store, lifeState, shell, esc }) {
     store.emitEvent("TERMINAL", "command.executed", { cmd, ok }, 7.5);
     store.save();
     draw();
+    if (!ok) {
+      triggerShake(container.querySelector(".terminal-shell"), store);
+    }
   }
 
   function draw() {

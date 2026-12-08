@@ -1,5 +1,7 @@
 /* Module 07: Tasks & Execution (List + Kanban + Guardian P0-P4 Approvals + Evidence Enforcement) */
 
+import { triggerShake } from "../motion.js";
+
 const STATE_LABELS = {
   running: "EM EXECUÇÃO",
   awaiting_approval: "AGUARDANDO APROVAÇÃO",
@@ -251,7 +253,12 @@ export function render(container, { store, lifeState, shell, esc }) {
           statusLabel: "Bloqueado",
           level: "warning",
         });
-        evInput?.focus();
+        if (evInput) {
+          evInput.classList.add("input-error");
+          triggerShake(evInput, store);
+          evInput.focus();
+          setTimeout(() => evInput.classList.remove("input-error"), 900);
+        }
         return;
       }
       selected.evidence = ev;

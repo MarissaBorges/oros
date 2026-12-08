@@ -1,5 +1,7 @@
 /* Module 12: Chat & Threads (Authentic O.R.O.S. Butler Persona Addressing "Senhor") */
 
+import { animateElementPop } from "../motion.js";
+
 function generateOrosReply(prompt, store) {
   const low = prompt.toLowerCase();
   const pending = store.state.tasks.filter((t) => t.state === "awaiting_approval").length;
@@ -22,6 +24,7 @@ export function render(container, { store, lifeState, shell, esc }) {
   let activeId = store.state.threads[0]?.id || null;
   let showNewForm = false;
   let replyTimer = null;
+  let isTypingReply = false;
 
   function draw() {
     const threads = store.state.threads;
@@ -94,6 +97,14 @@ export function render(container, { store, lifeState, shell, esc }) {
                     </div>`
                     )
                     .join("")}
+                  ${
+                    isTypingReply
+                      ? `<div class="chat-bubble oros chat-typing-bubble" aria-label="O.R.O.S. elaborando resposta">
+                           <span class="mono" style="font-size:10px;color:var(--accent);display:block;margin-bottom:4px;">O.R.O.S.</span>
+                           <div class="chat-typing-dots"><span></span><span></span><span></span></div>
+                         </div>`
+                      : ""
+                  }
                 </div>
 
                 <form id="chat-composer" class="terminal-input-row">
@@ -107,7 +118,10 @@ export function render(container, { store, lifeState, shell, esc }) {
     `;
 
     const scroll = container.querySelector("#chat-scroll");
-    if (scroll) scroll.scrollTop = scroll.scrollHeight;
+    if (scroll) {
+      scroll.scrollTop = scroll.scrollHeight;
+      if (scroll.lastElementChild) animateElementPop(scroll.lastElementChild, store);
+    }
 
     container.querySelector("#chat-new-btn")?.addEventListener("click", () => { showNewForm = !showNewForm; draw(); });
     container.querySelector("#chat-new-cancel")?.addEventListener("click", () => { showNewForm = false; draw(); });
@@ -153,12 +167,14 @@ export function render(container, { store, lifeState, shell, esc }) {
       const now = new Date().toTimeString().slice(0, 5);
       active.messages.push({ role: "user", time: now, text });
       active.updated = "agora";
+      isTypingReply = true;
       lifeState.set("thinking", { source: "ORCHESTRATOR", reason: "Gerando resposta ao Senhor" });
       store.save();
       draw();
 
       clearTimeout(replyTimer);
       replyTimer = setTimeout(() => {
+        isTypingReply = false;
         const reply = generateOrosReply(text, store);
         active.messages.push({ role: "oros", time: new Date().toTimeString().slice(0, 5), text: reply });
         lifeState.set("communicating", { source: "ORCHESTRATOR", reason: "Resposta entregue", durationMs: 1200 });

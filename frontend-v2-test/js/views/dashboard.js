@@ -2,7 +2,7 @@
 
 import { mountOrosCore } from "../core-engine.js";
 import { LIFE_STATES } from "../life-state.js";
-import { animateViewEntrance } from "../motion.js";
+import { animateViewEntrance, updateFlipClock } from "../motion.js";
 import { typewriteOnce, typeCycle, scrambleReveal, countUpNumber } from "../text-fx.js";
 
 function greetingForNow(dc) {
@@ -66,7 +66,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         const spanCls = layout === "balanced" ? "col-span-6" : layout === "core-hero" ? "col-span-12" : "col-span-7";
         const variantCls = `welcome-card-${welcomeStyle}`;
         return `
-          <article class="panel corner-tick ${spanCls} dash-welcome-panel presence-card ${variantCls}">
+          <article class="panel corner-tick ${spanCls} dash-welcome-panel presence-card ${variantCls} no-tilt">
             ${
               dc.showCoreInWelcome !== false
                 ? `<div class="mini-core-frame" title="Arraste para girar 3D · Clique para Ping Sináptico">
@@ -79,7 +79,7 @@ export function render(container, { store, lifeState, shell, esc }) {
               <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
                 <span id="dash-hud-state" class="mono" style="font-size:var(--text-2xs);${colorStyle}">${esc(lifeMeta.hud)}</span>
                 <div class="chip-row">
-                  ${dc.showClock !== false ? `<span id="dash-live-clock" class="dash-clock-pill tabular">${formatClock()}</span>` : ""}
+                  ${dc.showClock !== false ? `<span id="dash-live-clock" class="dash-clock-pill flip-clock tabular">${formatClock()}</span>` : ""}
                   <span id="dash-tele-line" class="mono" style="font-size:var(--text-2xs);color:var(--text-muted);">SINAPSES 14/48 · 14.8 Hz</span>
                 </div>
               </div>
@@ -442,9 +442,11 @@ export function render(container, { store, lifeState, shell, esc }) {
     }
 
     if (dc.showClock !== false) {
+      const initClockEl = container.querySelector("#dash-live-clock");
+      if (initClockEl) updateFlipClock(initClockEl, formatClock(), store);
       clockTimer = setInterval(() => {
         const el = container.querySelector("#dash-live-clock");
-        if (el) el.textContent = formatClock();
+        if (el) updateFlipClock(el, formatClock(), store);
       }, 1000);
     }
 
@@ -477,7 +479,7 @@ export function render(container, { store, lifeState, shell, esc }) {
 
     container.querySelector("#dash-open-welcome")?.addEventListener("click", () => shell.openWelcome());
     container.querySelector("#dash-replay-anim")?.addEventListener("click", () => {
-      animateViewEntrance(container, 280, 1.1);
+      animateViewEntrance(container, 280, 1.1, store);
       triggerDashboardTextFx();
     });
     container.querySelector("#dash-customize-studio")?.addEventListener("click", () => {

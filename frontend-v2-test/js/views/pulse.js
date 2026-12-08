@@ -1,5 +1,7 @@
 /* Module 08: Pulse & Telemetry (Live SVG Oscilloscope + Reactive Event Stream + JSON Inspector) */
 
+import { animateElementPop } from "../motion.js";
+
 export function render(container, { store, esc }) {
   let live = true;
   let sourceFilter = "ALL";
@@ -66,10 +68,10 @@ export function render(container, { store, esc }) {
             <button type="button" id="pulse-live-toggle" class="btn btn-sm ${live ? "btn-primary" : ""}">${live ? "Ao Vivo" : "Pausado"}</button>
           </div>
         </header>
-        <svg viewBox="0 0 760 140" style="width:100%;height:140px;background:var(--surface-lowest);border:1px solid var(--border);border-radius:var(--radius);">
+        <svg class="pulse-svg-stage" viewBox="0 0 760 140" style="width:100%;height:140px;background:var(--surface-lowest);border:1px solid var(--border);border-radius:var(--radius);">
           <line x1="0" y1="70" x2="760" y2="70" stroke="var(--border)" stroke-dasharray="4 4" />
-          <path id="pulse-line-1" d="${buildPath(26, 0.022, 0)}" fill="none" stroke="var(--accent-hex)" stroke-width="2" />
-          <path id="pulse-line-2" d="${buildPath(16, 0.031, 1.4)}" fill="none" stroke="var(--secondary-hex)" stroke-width="1.6" stroke-opacity="0.88" />
+          <path id="pulse-line-1" class="pulse-wave-glow" d="${buildPath(26, 0.022, 0)}" fill="none" stroke="var(--accent-hex)" stroke-width="2" />
+          <path id="pulse-line-2" class="pulse-wave-glow" d="${buildPath(16, 0.031, 1.4)}" fill="none" stroke="var(--secondary-hex)" stroke-width="1.6" stroke-opacity="0.88" />
         </svg>
       </section>
 
@@ -126,6 +128,8 @@ export function render(container, { store, esc }) {
     container.querySelector("#pulse-emit-test")?.addEventListener("click", () => {
       store.emitEvent("CORE", "core.diagnostic_pulse", { operator: "Senhor", ok: true }, 1.3);
       draw();
+      const firstEv = container.querySelector("[data-ev-id]");
+      if (firstEv) animateElementPop(firstEv, store);
     });
     container.querySelectorAll("[data-pulse-src]").forEach((btn) => {
       btn.addEventListener("click", () => {

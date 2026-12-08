@@ -1,9 +1,9 @@
-/* O.R.O.S. Living Environment Background Engine (24 Motores Canvas 2D: 13 v2 + 11 Portados do OROS Atual) */
+/* O.R.O.S. Living Environment Background Engine (32 Motores Canvas 2D: 13 v2 + 11 OROS Atual + 8 Generativos) */
 
 export { playOrganicBoot } from "./boot-welcome.js";
 
 export const BACKGROUND_MODES = [
-  // HUD (6)
+  // HUD (7)
   { id: "grid", name: "Grade Orbital (Artemis)", cat: "HUD", desc: "Malha técnica com aura secundária reativa ao ponteiro." },
   { id: "orbital-blueprint", name: "Orbital Blueprint", cat: "HUD", desc: "Esquemático aeroespacial giratório com arcos de telemetria e estrelas sutis." },
   { id: "jarvis-arcs", name: "Arcos Holográficos JARVIS", cat: "HUD", desc: "Anéis concêntricos contra-rotativos com retículos de precisão." },
@@ -11,8 +11,9 @@ export const BACKGROUND_MODES = [
   { id: "brutalist-grid", name: "IND.GRID Scanner", cat: "HUD", desc: "Grade arquitetônica 1px com cruzes táticas e feixe de varredura contínuo." },
   { id: "radar", name: "Radar Sintético (SAR)", cat: "HUD", desc: "Varredura polar aeroespacial com anéis telemétricos." },
   { id: "matrix", name: "Cascata Quântica", cat: "HUD", desc: "Fluxo de glifos táticos e telemetria com lente de foco no cursor." },
+  { id: "cymatic-grid", name: "Interferência Cimática", cat: "HUD", desc: "Duas fontes de ondas estacionárias (centro + cursor) criando padrões de interferência." },
 
-  // Orgânico (8)
+  // Orgânico (11)
   { id: "constellation", name: "Constelação Sináptica 3D", cat: "Orgânico", desc: "Rede viva com magnetismo no cursor e pulsos ao clicar." },
   { id: "particles", name: "Partículas Bioluminescentes", cat: "Orgânico", desc: "Enxame flutuante dual-tone orgânico." },
   { id: "neural-matrix", name: "Fluxo Sináptico Vertical", cat: "Orgânico", desc: "Feixes verticais sutis de telemetria descendente." },
@@ -21,15 +22,22 @@ export const BACKGROUND_MODES = [
   { id: "biolum", name: "Bioluminescência Abissal", cat: "Orgânico", desc: "Filamentos luminosos que reagem e florescem ao clique." },
   { id: "fireflies", name: "Vaga-lumes & Névoa", cat: "Orgânico", desc: "Enxame suave de luzes flutuantes com halos bokeh que seguem você." },
   { id: "caustics", name: "Cáusticas Ópticas", cat: "Orgânico", desc: "Refração luminosa aquática em malha interferométrica dinâmica." },
+  { id: "ferrofluid", name: "Ferrofluido Magnético", cat: "Orgânico", desc: "Contornos orgânicos com picos harmônicos que se moldam magneticamente ao ponteiro." },
+  { id: "boids-flock", name: "Enxame Sináptico Boids", cat: "Orgânico", desc: "Algoritmo de bando inteligente com drones geométricos que desviam e perseguem cliques." },
+  { id: "sakura-embers", name: "Brasas & Pétalas 3D", cat: "Orgânico", desc: "Fragmentos luminosos em queda lenta com rotação 3D e corrente ascendente no cursor." },
 
-  // Espacial (4)
+  // Espacial (6)
   { id: "cyber-horizon", name: "Cyber Grid Horizon", cat: "Espacial", desc: "Malha de perspectiva 3D retro-futurista em movimento contínuo." },
   { id: "aurora-plasma", name: "Aurora Plasma (Arc)", cat: "Espacial", desc: "Orbes de luz líquida flutuantes e gradientes espaciais estilo Arc." },
   { id: "warp", name: "Motor de Dobra Warp", cat: "Espacial", desc: "Túnel hiperespacial que curva para o ponteiro e acelera no clique." },
   { id: "starfield-warp", name: "Campo Estelar Profundo", cat: "Espacial", desc: "Estrelas em 3 camadas de profundidade com paralaxe no cursor." },
+  { id: "gravity-orbits", name: "Órbitas Gravitacionais", cat: "Espacial", desc: "Satélites com rastros luminosos orbitando o centro e o poço gravitacional do cursor." },
+  { id: "metaballs", name: "Plasma Metaballs", cat: "Espacial", desc: "Esferas de luz líquida com fusão aditiva suave e atração magnética." },
 
-  // Física (1)
+  // Física (3)
   { id: "lorenz", name: "Atrator de Lorenz 3D", cat: "Física", desc: "Equação do caos em rotação 3D com pulsos energéticos contínuos." },
+  { id: "flow-field", name: "Campo de Fluxo Perlin", cat: "Física", desc: "Filamentos luminosos fluindo em campo vetorial contínuo que redemoinha no cursor." },
+  { id: "hypercube-4d", name: "Hipercubo Tesseract 4D", cat: "Física", desc: "Projeção real de um hipercubo 4D girando nos planos XW, YZ e ZW ao vivo." },
 
   // Minimal (4)
   { id: "topography", name: "Relevo Topográfico", cat: "Minimal", desc: "Isolinhas altimétricas vivas que se elevam sob o cursor." },
@@ -59,6 +67,11 @@ export class OrosBackgroundEngine {
     this.warpStars = [];
     this.fireflies = [];
     this.lorenzPts = [];
+    this.flowAgents = [];
+    this.orbiters = [];
+    this.boids = [];
+    this.metaballs = [];
+    this.embers = [];
 
     this._onResize = () => {
       this.resize();
@@ -164,6 +177,58 @@ export class OrosBackgroundEngine {
       lz += dz * dt;
       this.lorenzPts.push({ x: lx, y: ly, z: lz });
     }
+
+    this.flowAgents = Array.from({ length: 120 }, (_, i) => ({
+      x: Math.random() * this.width,
+      y: Math.random() * this.height,
+      px: 0,
+      py: 0,
+      spd: 0.7 + (i % 5) * 0.25,
+      sec: i % 3 === 0,
+    }));
+    this.flowAgents.forEach((a) => {
+      a.px = a.x;
+      a.py = a.y;
+    });
+
+    this.orbiters = Array.from({ length: 26 }, (_, i) => ({
+      r: 70 + (i % 10) * 34,
+      ang: (i / 26) * Math.PI * 2,
+      spd: (i % 2 === 0 ? 1 : -1) * (0.25 + (i % 6) * 0.08),
+      tilt: 0.45 + (i % 4) * 0.12,
+      sz: 1.6 + (i % 3) * 0.9,
+      sec: i % 3 === 0,
+    }));
+
+    this.boids = Array.from({ length: 42 }, (_, i) => {
+      const ang = Math.random() * Math.PI * 2;
+      return {
+        x: Math.random() * this.width,
+        y: Math.random() * this.height,
+        vx: Math.cos(ang) * 1.4,
+        vy: Math.sin(ang) * 1.4,
+        sec: i % 3 === 0,
+      };
+    });
+
+    this.metaballs = Array.from({ length: 9 }, (_, i) => ({
+      x: Math.random() * this.width,
+      y: Math.random() * this.height,
+      vx: (Math.random() - 0.5) * 0.9,
+      vy: (Math.random() - 0.5) * 0.9,
+      r: 70 + (i % 4) * 36,
+      sec: i % 2 === 1,
+    }));
+
+    this.embers = Array.from({ length: 46 }, (_, i) => ({
+      x: Math.random() * this.width,
+      y: Math.random() * this.height,
+      vy: 0.35 + (i % 5) * 0.16,
+      vx: (Math.random() - 0.5) * 0.35,
+      phase: Math.random() * Math.PI * 2,
+      sz: 3 + (i % 4) * 1.4,
+      sec: i % 3 === 0,
+    }));
   }
 
   setConfig(mode, intensityPct, speedMult) {
@@ -841,6 +906,291 @@ export class OrosBackgroundEngine {
         ctx.lineTo(w, y);
       }
       ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    if (this.mode === "flow-field") {
+      const stateMul = this.lifeState === "thinking" || this.lifeState === "executing" ? 1.65 : this.lifeState === "offline" ? 0.12 : 1.0;
+      ctx.lineCap = "round";
+      for (let i = 0; i < this.flowAgents.length; i++) {
+        const f = this.flowAgents[i];
+        f.px = f.x;
+        f.py = f.y;
+        if (!reduced) {
+          let ang = Math.sin(f.x * 0.0042 + t * 0.35) * Math.PI + Math.cos(f.y * 0.0042 - t * 0.28) * Math.PI;
+          const dxp = f.x - this.pointer.x;
+          const dyp = f.y - this.pointer.y;
+          const dp = Math.hypot(dxp, dyp);
+          if (dp < 210 && dp > 1) {
+            const swirl = Math.atan2(dyp, dxp) + Math.PI * 0.5;
+            ang = ang * 0.45 + swirl * 0.55;
+          }
+          const step = f.spd * 2.1 * this.speed * stateMul;
+          f.x += Math.cos(ang) * step;
+          f.y += Math.sin(ang) * step;
+          if (f.x < 0 || f.x > w || f.y < 0 || f.y > h) {
+            f.x = Math.random() * w;
+            f.y = Math.random() * h;
+            f.px = f.x;
+            f.py = f.y;
+          }
+        }
+        ctx.beginPath();
+        ctx.moveTo(f.px, f.py);
+        ctx.lineTo(f.x + 0.5, f.y + 0.5);
+        ctx.strokeStyle = f.sec ? secondary : accent;
+        ctx.globalAlpha = 0.42 * alpha;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (this.mode === "ferrofluid") {
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const pullAng = Math.atan2(this.pointer.y - cy, this.pointer.x - cx);
+      const pullDist = Math.min(1, Math.hypot(this.pointer.x - cx, this.pointer.y - cy) / (Math.max(w, h) * 0.45));
+      for (let layer = 0; layer < 4; layer++) {
+        ctx.beginPath();
+        const rBase = Math.min(w, h) * (0.14 + layer * 0.065);
+        for (let i = 0; i <= 140; i++) {
+          const a = (i / 140) * Math.PI * 2;
+          const align = Math.pow(Math.max(0, Math.cos(a - pullAng)), 3) * (36 * pullDist);
+          const spike = Math.sin(a * (7 + layer * 2) + t * (1.6 - layer * 0.2)) * (14 + layer * 3);
+          const r = rBase + spike + align;
+          const px = cx + Math.cos(a) * r;
+          const py = cy + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.strokeStyle = layer % 2 === 0 ? accent : secondary;
+        ctx.globalAlpha = (0.36 - layer * 0.06) * alpha;
+        ctx.lineWidth = 1.8 - layer * 0.25;
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (this.mode === "gravity-orbits") {
+      const cx = w * 0.5 + (this.pointer.x - w * 0.5) * 0.16;
+      const cy = h * 0.5 + (this.pointer.y - h * 0.5) * 0.16;
+      const dir = this.lifeState === "listening" ? -1 : 1;
+      for (let i = 0; i < this.orbiters.length; i++) {
+        const o = this.orbiters[i];
+        if (!reduced) o.ang += dir * o.spd * dt * this.speed * (this.lifeState === "thinking" ? 1.8 : 1);
+        const rx = Math.min(w, h) * 0.09 + o.r;
+        const ry = rx * o.tilt;
+        ctx.strokeStyle = o.sec ? secondary : accent;
+        ctx.globalAlpha = 0.08 * alpha;
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        const px = cx + Math.cos(o.ang) * rx;
+        const py = cy + Math.sin(o.ang) * ry;
+        const tx = cx + Math.cos(o.ang - dir * 0.22) * rx;
+        const ty = cy + Math.sin(o.ang - dir * 0.22) * ry;
+        ctx.beginPath();
+        ctx.moveTo(tx, ty);
+        ctx.lineTo(px, py);
+        ctx.strokeStyle = o.sec ? secondary : accent;
+        ctx.globalAlpha = 0.45 * alpha;
+        ctx.lineWidth = o.sz;
+        ctx.stroke();
+
+        ctx.fillStyle = o.sec ? secondary : accent;
+        ctx.globalAlpha = 0.72 * alpha;
+        ctx.beginPath();
+        ctx.arc(px, py, o.sz, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (this.mode === "boids-flock") {
+      const boids = this.boids;
+      for (let i = 0; i < boids.length; i++) {
+        const b = boids[i];
+        if (!reduced) {
+          let ax = 0;
+          let ay = 0;
+          let count = 0;
+          for (let j = 0; j < boids.length; j++) {
+            if (i === j) continue;
+            const o = boids[j];
+            const d = Math.hypot(o.x - b.x, o.y - b.y);
+            if (d < 85 && d > 0.1) {
+              ax += o.vx * 0.04 + (o.x - b.x) * 0.002;
+              ay += o.vy * 0.04 + (o.y - b.y) * 0.002;
+              if (d < 26) {
+                ax -= ((o.x - b.x) / d) * 0.25;
+                ay -= ((o.y - b.y) / d) * 0.25;
+              }
+              count++;
+            }
+          }
+          if (count > 0) {
+            b.vx += ax / count;
+            b.vy += ay / count;
+          }
+          const pdx = b.x - this.pointer.x;
+          const pdy = b.y - this.pointer.y;
+          const pd = Math.hypot(pdx, pdy);
+          if (pd < 170 && pd > 1) {
+            b.vx += (pdx / pd) * 0.18;
+            b.vy += (pdy / pd) * 0.18;
+          }
+          const mag = Math.hypot(b.vx, b.vy) || 1;
+          const maxSpd = 2.2 * this.speed;
+          b.vx = (b.vx / mag) * Math.min(maxSpd, Math.max(0.9, mag));
+          b.vy = (b.vy / mag) * Math.min(maxSpd, Math.max(0.9, mag));
+          b.x = (b.x + b.vx + w) % w;
+          b.y = (b.y + b.vy + h) % h;
+        }
+        const heading = Math.atan2(b.vy, b.vx);
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.rotate(heading);
+        ctx.beginPath();
+        ctx.moveTo(7, 0);
+        ctx.lineTo(-4, 3.5);
+        ctx.lineTo(-2, 0);
+        ctx.lineTo(-4, -3.5);
+        ctx.closePath();
+        ctx.fillStyle = b.sec ? secondary : accent;
+        ctx.globalAlpha = 0.56 * alpha;
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (this.mode === "metaballs") {
+      ctx.globalCompositeOperation = light ? "multiply" : "lighter";
+      for (let i = 0; i < this.metaballs.length; i++) {
+        const m = this.metaballs[i];
+        if (!reduced) {
+          m.x += m.vx * this.speed * 1.4;
+          m.y += m.vy * this.speed * 1.4;
+          const dx = this.pointer.x - m.x;
+          const dy = this.pointer.y - m.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 260 && dist > 1) {
+            m.x += (dx / dist) * 0.55;
+            m.y += (dy / dist) * 0.55;
+          }
+          if (m.x < -40 || m.x > w + 40) m.vx *= -1;
+          if (m.y < -40 || m.y > h + 40) m.vy *= -1;
+        }
+        const g = ctx.createRadialGradient(m.x, m.y, 4, m.x, m.y, m.r * 1.45);
+        g.addColorStop(0, m.sec ? secondary : accent);
+        g.addColorStop(0.55, m.sec ? secondary : accent);
+        g.addColorStop(1, "transparent");
+        ctx.fillStyle = g;
+        ctx.globalAlpha = 0.24 * alpha;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.r * 1.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (this.mode === "hypercube-4d") {
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const verts = [];
+      for (let i = 0; i < 16; i++) verts.push([i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1, i & 8 ? 1 : -1]);
+      const a1 = t * 0.42 + (this.pointer.x / Math.max(1, w) - 0.5) * 0.9;
+      const a2 = t * 0.29 + (this.pointer.y / Math.max(1, h) - 0.5) * 0.7;
+      const proj = verts.map(([x, y, z, ww]) => {
+        const nx = x * Math.cos(a1) - ww * Math.sin(a1);
+        const nw = x * Math.sin(a1) + ww * Math.cos(a1);
+        const ny = y * Math.cos(a2) - z * Math.sin(a2);
+        const nz = y * Math.sin(a2) + z * Math.cos(a2);
+        const d4 = 2.4 / (3.3 - nw);
+        const d3 = Math.min(w, h) * 0.36 / (3.6 - nz * d4);
+        return [cx + nx * d4 * d3, cy + ny * d4 * d3];
+      });
+      for (let i = 0; i < 16; i++) {
+        for (let b = 0; b < 4; b++) {
+          const j = i ^ (1 << b);
+          if (i < j) {
+            ctx.beginPath();
+            ctx.moveTo(proj[i][0], proj[i][1]);
+            ctx.lineTo(proj[j][0], proj[j][1]);
+            ctx.strokeStyle = b === 3 ? secondary : accent;
+            ctx.globalAlpha = 0.34 * alpha;
+            ctx.lineWidth = b === 3 ? 1.5 : 1.1;
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (this.mode === "cymatic-grid") {
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const step = 34;
+      for (let y = step * 0.5; y < h; y += step) {
+        for (let x = step * 0.5; x < w; x += step) {
+          const d1 = Math.hypot(x - cx, y - cy);
+          const d2 = Math.hypot(x - this.pointer.x, y - this.pointer.y);
+          const v = Math.sin(d1 * 0.045 - t * 2.2) + Math.sin(d2 * 0.055 - t * 2.6);
+          const norm = (v + 2) * 0.25;
+          ctx.fillStyle = v > 0 ? accent : secondary;
+          ctx.globalAlpha = (0.08 + norm * 0.36) * alpha;
+          ctx.beginPath();
+          ctx.arc(x, y, 1.2 + norm * 3.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (this.mode === "sakura-embers") {
+      for (let i = 0; i < this.embers.length; i++) {
+        const em = this.embers[i];
+        if (!reduced) {
+          em.y += em.vy * this.speed;
+          em.x += em.vx * this.speed + Math.sin(t + em.phase) * 0.35;
+          const dx = em.x - this.pointer.x;
+          const dy = em.y - this.pointer.y;
+          const dp = Math.hypot(dx, dy);
+          if (dp < 150 && dp > 1) {
+            em.y -= (1 - dp / 150) * 1.4;
+            em.x += (dx / dp) * 0.65;
+          }
+          if (em.y > h + 20) {
+            em.y = -15;
+            em.x = Math.random() * w;
+          }
+          if (em.x < -20) em.x = w + 15;
+          if (em.x > w + 20) em.x = -15;
+        }
+        const spin = Math.cos(t * 1.8 + em.phase);
+        ctx.save();
+        ctx.translate(em.x, em.y);
+        ctx.rotate(t * 0.7 + em.phase);
+        ctx.scale(1, 0.35 + Math.abs(spin) * 0.65);
+        ctx.fillStyle = em.sec ? secondary : accent;
+        ctx.globalAlpha = 0.45 * alpha;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, em.sz, em.sz * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
       ctx.restore();
       return;
     }

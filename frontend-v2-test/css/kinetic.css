@@ -1,0 +1,1771 @@
+/* ============================================================================
+   O.R.O.S. v2 Kinetic Motion System
+   Inspired by examples/near.html & elevated with orbital-synaptic physics
+   ============================================================================ */
+
+:root {
+  --spd: 1;
+  --fx-blur: 14px;
+  --fx-saturate: 145%;
+  --fx-surface-alpha: 78%;
+  --fx-chrome-alpha: 74%;
+  --fx-glow: 0.55;
+  --fx-glow-px: 19px;
+  --fx-glow-alpha: 26%;
+  --fx-glow-soft-alpha: 13%;
+  --fx-glow-color: var(--accent);
+  --fx-glow-color2: var(--secondary);
+}
+
+/* ---------- Smooth Theme Morph & Circular View Transition ---------- */
+.theme-anim,
+.theme-anim *,
+.theme-anim *::before,
+.theme-anim *::after {
+  transition: background-color 360ms ease, border-color 360ms ease, color 260ms ease, fill 360ms ease, stroke 360ms ease !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* ---------- Top Route Progress Laser Bar ---------- */
+.route-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 2.5px;
+  width: 0%;
+  z-index: 500;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(90deg, var(--secondary), var(--accent));
+  box-shadow: 0 0 12px var(--accent), 0 0 4px var(--secondary);
+}
+
+.route-bar::after {
+  content: "";
+  position: absolute;
+  right: -2px;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text);
+  box-shadow: 0 0 10px 2px var(--accent);
+}
+
+.route-bar.run {
+  opacity: 1;
+  width: 78%;
+  transition: width calc(1.4s * var(--spd)) cubic-bezier(0.16, 1, 0.3, 1), opacity 120ms ease;
+}
+
+.route-bar.done {
+  opacity: 0;
+  width: 100%;
+  transition: width 180ms ease, opacity 280ms ease 140ms;
+}
+
+/* ---------- Global Ambient Cursor Aura ---------- */
+.cursor-light {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 560px;
+  height: 560px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+  background: radial-gradient(
+    circle,
+    color-mix(in oklch, var(--accent) 13%, transparent) 0%,
+    color-mix(in oklch, var(--secondary) 6%, transparent) 36%,
+    transparent 66%
+  );
+  mix-blend-mode: screen;
+  transition: opacity 380ms ease;
+  will-change: transform;
+}
+
+.cursor-light.on {
+  opacity: 1;
+}
+
+html[data-scheme="light"] .cursor-light {
+  mix-blend-mode: multiply;
+  opacity: 0;
+}
+
+html[data-scheme="light"] .cursor-light.on {
+  opacity: 0.45;
+}
+
+html[data-cursor-aura="off"] .cursor-light {
+  display: none !important;
+}
+
+/* ---------- Sidebar Glide Pill, Active Beacon & Collapsed Tooltips ---------- */
+.sidebar-nav {
+  position: relative;
+}
+
+.sb-hover {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+  border-radius: var(--radius);
+  background: color-mix(in oklch, var(--surface-high) 76%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--accent) 26%, transparent);
+  transition:
+    transform calc(240ms * var(--spd)) cubic-bezier(0.16, 1, 0.3, 1),
+    width calc(240ms * var(--spd)) cubic-bezier(0.16, 1, 0.3, 1),
+    height calc(240ms * var(--spd)) cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 160ms ease;
+  will-change: transform, width, height;
+}
+
+.sb-hover.on {
+  opacity: 1;
+}
+
+.sb-hover.jump {
+  transition: opacity 140ms ease;
+}
+
+.sb-active-bar {
+  position: absolute;
+  left: -4px;
+  top: 0;
+  width: 3.5px;
+  height: 18px;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  border-radius: 0 4px 4px 0;
+  background: linear-gradient(180deg, var(--accent), var(--secondary));
+  box-shadow: 0 0 10px color-mix(in oklch, var(--accent) 65%, transparent);
+  transition:
+    transform calc(280ms * var(--spd)) cubic-bezier(0.16, 1, 0.3, 1),
+    height calc(240ms * var(--spd)) cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 180ms ease;
+}
+
+.sb-active-bar.on {
+  opacity: 1;
+}
+
+html[data-sidebar-side="right"] .sb-active-bar {
+  left: auto;
+  right: -4px;
+  border-radius: 4px 0 0 4px;
+}
+
+.sidebar-nav .nav-item {
+  position: relative;
+  z-index: 1;
+}
+
+.sidebar-nav .nav-item:hover {
+  background: transparent;
+}
+
+.sidebar-nav .nav-item .material-symbols-outlined {
+  transition: transform calc(220ms * var(--spd)) cubic-bezier(0.16, 1, 0.3, 1), color 150ms ease;
+}
+
+.sidebar-nav .nav-item:hover .material-symbols-outlined {
+  transform: scale(1.14) rotate(-5deg);
+  color: var(--accent);
+}
+
+.brand-core-link:hover .brand-mini-core {
+  transform: rotate(90deg) scale(1.06);
+}
+
+.brand-mini-core {
+  transition: transform calc(480ms * var(--spd)) cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Collapsed sidebar directional tooltip */
+.sb-tip {
+  position: fixed;
+  z-index: 600;
+  transform: translateY(-50%);
+  pointer-events: none;
+  background: var(--surface-highest);
+  color: var(--text);
+  border: 1px solid color-mix(in oklch, var(--accent) 45%, var(--border-strong));
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  white-space: nowrap;
+  animation: sbTipIn 130ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sb-tip::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  background: var(--surface-highest);
+  border-left: 1px solid color-mix(in oklch, var(--accent) 45%, var(--border-strong));
+  border-bottom: 1px solid color-mix(in oklch, var(--accent) 45%, var(--border-strong));
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.sb-tip.sb-tip-right {
+  animation-name: sbTipInRight;
+}
+
+.sb-tip.sb-tip-right::before {
+  left: auto;
+  right: -4px;
+  transform: translateY(-50%) rotate(-135deg);
+}
+
+@keyframes sbTipIn {
+  from {
+    opacity: 0;
+    transform: translate(-6px, -50%);
+  }
+}
+
+@keyframes sbTipInRight {
+  from {
+    opacity: 0;
+    transform: translate(6px, -50%);
+  }
+}
+
+/* ---------- Atmospheric Background Stage (Boot & Welcome) ---------- */
+.kinetic-bg-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.kinetic-grid {
+  position: absolute;
+  inset: -64px;
+  background-image:
+    linear-gradient(color-mix(in oklch, var(--accent) 12%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in oklch, var(--secondary) 12%, transparent) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 72% 62% at 50% 45%, #000 28%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 72% 62% at 50% 45%, #000 28%, transparent 78%);
+  animation: kineticGridMove calc(18s * var(--spd)) linear infinite;
+}
+
+@keyframes kineticGridMove {
+  to {
+    transform: translate(48px, 48px);
+  }
+}
+
+.kinetic-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(74px);
+  opacity: 0.38;
+  will-change: transform;
+}
+
+.kinetic-orb.o1 {
+  width: 440px;
+  height: 440px;
+  background: var(--accent);
+  top: -140px;
+  left: -120px;
+  animation: kineticOrbDrift calc(16s * var(--spd)) ease-in-out infinite alternate;
+}
+
+.kinetic-orb.o2 {
+  width: 400px;
+  height: 400px;
+  background: var(--secondary);
+  bottom: -150px;
+  right: -110px;
+  animation: kineticOrbDrift calc(19s * var(--spd)) ease-in-out infinite alternate-reverse;
+}
+
+.kinetic-orb.o3 {
+  width: 240px;
+  height: 240px;
+  background: var(--state-listening);
+  top: 52%;
+  left: 60%;
+  opacity: 0.16;
+  animation: kineticOrbDrift calc(23s * var(--spd)) ease-in-out infinite alternate;
+}
+
+html[data-scheme="light"] .kinetic-orb {
+  opacity: 0.18;
+}
+
+html[data-scheme="light"] .kinetic-orb.o3 {
+  opacity: 0.08;
+}
+
+@keyframes kineticOrbDrift {
+  0% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(54px, 34px) scale(1.1);
+  }
+  100% {
+    transform: translate(-28px, 60px) scale(0.95);
+  }
+}
+
+/* ---------- Signature Kinetic O.R.O.S. Brand Emblem ---------- */
+.oros-brand-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.oros-brand-anim {
+  --s: 48px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.04em;
+  font-family: var(--font-display);
+  font-size: var(--s);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  user-select: none;
+  cursor: pointer;
+  padding: 6px 8px;
+}
+
+.oros-brand-anim.lg {
+  --s: clamp(44px, 8vw, 76px);
+}
+
+.oros-brand-anim.sm {
+  --s: 28px;
+}
+
+/* Glowing floor rail on which the leading 'O' rolls */
+.oros-brand-anim::after {
+  content: "";
+  position: absolute;
+  left: -8%;
+  right: -8%;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), var(--secondary), transparent);
+  opacity: 0;
+  transform: scaleX(0.2);
+}
+
+.oros-brand-anim.oba-js::after {
+  animation: obaFloor calc(1.75s * var(--spd)) ease both;
+}
+
+@keyframes obaFloor {
+  0% {
+    opacity: 0;
+    transform: scaleX(0.2);
+  }
+  30% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+}
+
+.oba-o {
+  position: relative;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.02em;
+  height: 1.02em;
+  transform-origin: 50% 54%;
+  will-change: transform;
+}
+
+.oba-o-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 0 12px color-mix(in oklch, var(--accent) 55%, transparent));
+}
+
+.oba-halo {
+  fill: none;
+  stroke: color-mix(in oklch, var(--secondary) 55%, transparent);
+  stroke-width: 1.4;
+  stroke-dasharray: 4 4;
+  transform-origin: 0 0;
+}
+
+.oba-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 4.4;
+}
+
+.oba-inner {
+  fill: none;
+  stroke: color-mix(in oklch, var(--accent) 42%, transparent);
+  stroke-width: 1.3;
+}
+
+.oba-sat-a {
+  fill: var(--secondary);
+}
+
+.oba-sat-b {
+  fill: var(--accent);
+}
+
+.oba-nucleus {
+  fill: var(--accent);
+}
+
+.oba-done .oba-halo {
+  animation: hudSpinCW calc(16s * var(--spd)) linear infinite;
+}
+
+.oba-done .oba-o {
+  animation: obaGlow calc(2.8s * var(--spd)) ease-in-out 0.3s infinite;
+}
+
+@keyframes obaGlow {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 10px color-mix(in oklch, var(--accent) 42%, transparent));
+  }
+  50% {
+    filter: drop-shadow(0 0 22px color-mix(in oklch, var(--accent) 80%, transparent));
+  }
+}
+
+.oba-rest {
+  display: inline-flex;
+  align-items: baseline;
+  position: relative;
+  z-index: 2;
+}
+
+.oba-rest span {
+  display: inline-block;
+  color: var(--text);
+}
+
+.oba-rest .oba-dot {
+  color: var(--accent);
+  margin: 0 0.015em;
+}
+
+.oba-rest .oba-second-o {
+  color: var(--secondary);
+}
+
+.oros-brand-anim.oba-js .oba-rest span {
+  opacity: 0;
+}
+
+.oros-brand-anim.oba-js:not(.oba-scan-mode) .oba-rest span.oba-pop,
+.oros-brand-anim.oba-done .oba-rest span.oba-pop {
+  animation: obaDrop calc(520ms * var(--spd)) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes obaDrop {
+  0% {
+    opacity: 0;
+    transform: translateY(-0.52em) scale(0.35) rotate(-32deg);
+    filter: blur(4px);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(0.05em) scale(1.08) rotate(3deg);
+    filter: blur(0px);
+    color: var(--accent);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+    filter: blur(0px);
+  }
+}
+
+/* Expanding shockwave ring on impact */
+.oba-shockwave {
+  position: absolute;
+  left: 0.56em;
+  top: 50%;
+  width: 0.9em;
+  height: 0.9em;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  transform: translate(-50%, -50%) scale(0.4);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.oros-brand-anim.oba-impact .oba-shockwave {
+  animation: obaShockwave 650ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes obaShockwave {
+  0% {
+    opacity: 0.9;
+    transform: translate(-50%, -50%) scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.6);
+  }
+}
+
+/* Luminous synaptic arc linking the two 'O's upon lock-in */
+.oba-bridge {
+  position: absolute;
+  top: 8%;
+  height: 12px;
+  border-top: 1.5px solid var(--accent);
+  border-radius: 50% 50% 0 0;
+  opacity: 0;
+  pointer-events: none;
+  filter: drop-shadow(0 0 6px var(--accent));
+}
+
+.oros-brand-anim.oba-impact .oba-bridge {
+  animation: obaBridgePulse 820ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes obaBridgePulse {
+  0% {
+    opacity: 0;
+    transform: scaleX(0.2);
+  }
+  35% {
+    opacity: 0.9;
+    transform: scaleX(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1.06);
+  }
+}
+
+/* Quantum laser scan head */
+.oba-scan-head {
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  left: 0;
+  width: 3px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, transparent, var(--accent), #ffffff, var(--secondary), transparent);
+  box-shadow: 0 0 14px var(--accent), 0 0 6px var(--secondary);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* Sparks along rolling trail */
+.oba-sparks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.oba-spark {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  animation: obaSparkFly 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes obaSparkFly {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1.2);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--sx, 18px), var(--sy, -18px)) scale(0.1);
+  }
+}
+
+.oba-subtitle {
+  font-size: var(--text-2xs);
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+/* ---------- Kinetic Boot Splash Stage ---------- */
+.kinetic-splash-stage {
+  position: relative;
+  z-index: 2;
+  zoom: var(--ui-scale, 1);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  text-align: center;
+  max-width: 680px;
+  width: 100%;
+}
+
+.kinetic-splash-bar {
+  position: relative;
+  width: 220px;
+  height: 3.5px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: var(--surface-high);
+  border: 1px solid var(--border);
+}
+
+.kinetic-splash-bar span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 42%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--secondary), var(--accent));
+  box-shadow: 0 0 10px var(--accent);
+  animation: kineticBarSlide 1.05s ease-in-out infinite;
+}
+
+@keyframes kineticBarSlide {
+  0% {
+    left: -44%;
+  }
+  100% {
+    left: 104%;
+  }
+}
+
+.kinetic-splash-text {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-soft);
+  letter-spacing: 0.1em;
+}
+
+.boot-overlay {
+  transition: opacity 420ms ease, transform 440ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.boot-overlay.out {
+  opacity: 0;
+  transform: scale(1.04);
+  pointer-events: none;
+}
+
+.boot-overlay.splash-quick {
+  transition-duration: 240ms;
+}
+
+/* Welcome Cockpit Brand Row */
+.welcome-brand-row {
+  display: flex;
+  justify-content: center;
+}
+
+.welcome-stage-wall .welcome-brand-row {
+  justify-content: flex-start;
+}
+
+/* ---------- 3D Flip-Digit Clock ---------- */
+.flip-clock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 500px;
+}
+
+.flip-digit,
+.flip-sep {
+  display: inline-block;
+  transform-origin: center center;
+}
+
+.flip-digit.flip-tick {
+  animation: flipDigit calc(360ms * var(--spd)) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes flipDigit {
+  0% {
+    opacity: 0.25;
+    transform: rotateX(78deg) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: rotateX(0deg) translateY(0px);
+  }
+}
+
+/* ---------- Card Hover Physics & Specular Glare ---------- */
+.panel,
+.studio-card,
+.kpi-tile,
+.welcome-stat-tile {
+  transition:
+    transform calc(220ms * var(--spd)) cubic-bezier(0.16, 1, 0.3, 1),
+    border-color calc(180ms * var(--spd)) ease,
+    box-shadow calc(240ms * var(--spd)) ease,
+    background-color calc(180ms * var(--spd)) ease;
+}
+
+html[data-card-hover="tilt-3d"] :is(.panel, .studio-card, .kpi-tile, .welcome-stat-tile).is-tilting {
+  transform: perspective(920px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateZ(var(--tz, 3px));
+  border-color: color-mix(in oklch, var(--accent) 46%, var(--border-strong));
+  box-shadow: 0 18px 40px -18px color-mix(in oklch, var(--accent) 45%, transparent), var(--shadow-sm);
+}
+
+html[data-card-hover="holo-glare"] :is(.panel, .studio-card, .kpi-tile, .welcome-stat-tile) {
+  background-image:
+    radial-gradient(280px circle at var(--mx, -400px) var(--my, -400px), color-mix(in oklch, var(--accent) 18%, transparent), transparent 64%),
+    linear-gradient(125deg, color-mix(in oklch, var(--secondary) 6%, transparent) 0%, transparent 45%);
+}
+
+html[data-card-hover="holo-glare"] :is(.panel, .studio-card, .kpi-tile, .welcome-stat-tile):hover {
+  border-color: color-mix(in oklch, var(--accent) 55%, var(--border-strong));
+  box-shadow: 0 12px 30px -14px color-mix(in oklch, var(--accent) 40%, transparent);
+}
+
+html[data-card-hover="lift"] :is(.panel-selectable, .studio-card, .kpi-tile, .welcome-stat-tile):hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in oklch, var(--accent) 45%, var(--border-strong));
+  box-shadow: 0 14px 32px -16px color-mix(in oklch, var(--accent) 42%, transparent);
+}
+
+html[data-card-hover="glow"] :is(.panel, .studio-card, .kpi-tile, .welcome-stat-tile):hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--accent) 55%, transparent), 0 0 26px -6px color-mix(in oklch, var(--accent) 45%, transparent);
+}
+
+/* ---------- Magnetic Primary Buttons & Click Shockwave Ripple ---------- */
+.btn,
+.kv-pill-btn,
+.studio-subtab {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-primary,
+.brand-core-slot {
+  transform: translate3d(var(--mag-x, 0px), var(--mag-y, 0px), 0);
+}
+
+.oros-ripple {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, color-mix(in oklch, #ffffff 42%, var(--accent)) 0%, transparent 72%);
+  transform: scale(0);
+  opacity: 0.55;
+  animation: orosRipple 480ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes orosRipple {
+  to {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+/* ---------- Meter Fill Shimmer ---------- */
+.meter-fill {
+  position: relative;
+  overflow: hidden;
+  transform-origin: left center;
+}
+
+.meter-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  transform: translateX(-100%);
+  animation: meterSheen 2.4s ease-in-out infinite;
+}
+
+@keyframes meterSheen {
+  0% {
+    transform: translateX(-100%);
+  }
+  50%,
+  100% {
+    transform: translateX(120%);
+  }
+}
+
+/* ---------- Bell Ring, Popover Spring & Command Palette Exit ---------- */
+#notif-bell-btn.ring .material-symbols-outlined {
+  animation: bellRing 850ms ease;
+  transform-origin: 50% 15%;
+}
+
+@keyframes bellRing {
+  0%,
+  100% {
+    transform: none;
+  }
+  15% {
+    transform: rotate(16deg);
+  }
+  30% {
+    transform: rotate(-14deg);
+  }
+  45% {
+    transform: rotate(10deg);
+  }
+  60% {
+    transform: rotate(-6deg);
+  }
+  75% {
+    transform: rotate(3deg);
+  }
+}
+
+.icon-dot-count.pop {
+  animation: badgePop 340ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes badgePop {
+  0% {
+    transform: scale(0.5);
+  }
+  65% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.popover-menu.pop-open {
+  transform-origin: top right;
+  animation: popOpen calc(200ms * var(--spd)) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes popOpen {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(-6px);
+  }
+}
+
+.cmd-backdrop {
+  animation: cmdFadeIn 150ms ease-out both;
+}
+
+.cmd-dialog {
+  animation: cmdDialogIn calc(220ms * var(--spd)) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cmd-backdrop.closing {
+  animation: cmdFadeOut 150ms ease both;
+  pointer-events: none;
+}
+
+.cmd-backdrop.closing .cmd-dialog {
+  animation: cmdDialogOut 150ms ease both;
+}
+
+.cmd-item {
+  position: relative;
+}
+
+.cmd-item.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--accent), var(--secondary));
+}
+
+@keyframes cmdFadeIn {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes cmdFadeOut {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes cmdDialogIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.975);
+  }
+}
+
+@keyframes cmdDialogOut {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.975);
+  }
+}
+
+/* ---------- Tactile Rejection Shake Feedback ---------- */
+.oros-shake {
+  animation: orosShake 440ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both !important;
+  border-color: var(--state-danger) !important;
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--state-danger) 24%, transparent) !important;
+}
+
+.field.input-error {
+  border-color: var(--state-danger) !important;
+}
+
+@keyframes orosShake {
+  10%,
+  90% {
+    transform: translateX(-2px);
+  }
+  20%,
+  80% {
+    transform: translateX(4px);
+  }
+  30%,
+  50%,
+  70% {
+    transform: translateX(-6px);
+  }
+  40%,
+  60% {
+    transform: translateX(6px);
+  }
+}
+
+/* ---------- Motion Studio Preview Stage & Boot Preview ---------- */
+.motion-studio-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.9fr) minmax(0, 1.3fr);
+  gap: var(--space-4);
+  align-items: center;
+}
+
+@media (max-width: 900px) {
+  .motion-studio-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.motion-brand-stage {
+  min-height: 158px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background:
+    radial-gradient(circle at 50% 50%, color-mix(in oklch, var(--accent) 11%, transparent), transparent 68%),
+    var(--surface-lowest);
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  overflow: hidden;
+  position: relative;
+}
+
+.kinetic-boot-preview {
+  position: relative;
+  gap: 8px;
+  background:
+    radial-gradient(circle at 30% 50%, color-mix(in oklch, var(--accent) 18%, transparent), transparent 60%),
+    var(--surface-lowest);
+}
+
+.kbp-ring {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2.5px solid var(--accent);
+  box-shadow: 0 0 10px var(--accent);
+  animation: kbpSpin 3.4s linear infinite;
+}
+
+.kbp-txt {
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  color: var(--text);
+}
+
+@keyframes kbpSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- Animated Studio Mini-Previews for 24 Backgrounds ---------- */
+.bg-mini-stage {
+  position: relative;
+  width: 100%;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--surface-lowest);
+}
+
+.bg-mini-stage svg {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 42px;
+}
+
+.bg-mini-stage::before {
+  content: "";
+  position: absolute;
+  inset: -16px;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.55;
+}
+
+.bg-mini-grid::before {
+  background-image:
+    linear-gradient(color-mix(in oklch, var(--accent) 32%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in oklch, var(--secondary) 32%, transparent) 1px, transparent 1px);
+  background-size: 14px 14px;
+  animation: bmDrift calc(4s * var(--spd)) linear infinite;
+}
+
+.bg-mini-orbital svg {
+  animation: bmSpin calc(14s * var(--spd)) linear infinite;
+}
+
+.bg-mini-radar svg {
+  animation: bmSpin calc(5s * var(--spd)) linear infinite;
+}
+
+.bg-mini-aurora::before {
+  background:
+    radial-gradient(45% 50% at 30% 45%, color-mix(in oklch, var(--accent) 45%, transparent), transparent 72%),
+    radial-gradient(45% 50% at 72% 55%, color-mix(in oklch, var(--secondary) 45%, transparent), transparent 72%);
+  filter: blur(8px);
+  animation: bmFloat calc(4.5s * var(--spd)) ease-in-out infinite alternate;
+}
+
+.bg-mini-warp::before {
+  background: radial-gradient(circle, transparent 15%, color-mix(in oklch, var(--accent) 28%, transparent) 55%, transparent 72%);
+  animation: bmZoom calc(1.8s * var(--spd)) linear infinite;
+}
+
+.bg-mini-stars::before {
+  background-image:
+    radial-gradient(1.5px 1.5px at 15% 25%, var(--accent), transparent),
+    radial-gradient(1.5px 1.5px at 45% 75%, var(--secondary), transparent),
+    radial-gradient(1.5px 1.5px at 78% 32%, var(--text), transparent),
+    radial-gradient(1.5px 1.5px at 88% 72%, var(--accent), transparent);
+  background-size: 64px 44px;
+  animation: bmDrift calc(7s * var(--spd)) linear infinite;
+}
+
+.bg-mini-matrix::before {
+  background-image: linear-gradient(180deg, transparent, color-mix(in oklch, var(--accent) 32%, transparent), transparent);
+  animation: bmRain calc(2s * var(--spd)) linear infinite;
+}
+
+.bg-mini-scan::before {
+  background: linear-gradient(90deg, transparent, color-mix(in oklch, var(--accent) 36%, transparent), transparent);
+  width: 45%;
+  animation: bmScan calc(2.2s * var(--spd)) ease-in-out infinite alternate;
+}
+
+.bg-mini-particles::before {
+  background-image:
+    radial-gradient(2px 2px at 22% 35%, var(--accent), transparent),
+    radial-gradient(2px 2px at 56% 68%, var(--secondary), transparent),
+    radial-gradient(2px 2px at 82% 28%, var(--accent), transparent);
+  animation: bmFloat calc(5s * var(--spd)) ease-in-out infinite alternate;
+}
+
+.bg-mini-lorenz svg,
+.bg-mini-zen svg,
+.bg-mini-topography svg {
+  animation: bmFloat calc(4s * var(--spd)) ease-in-out infinite alternate;
+}
+
+@keyframes bmDrift {
+  to {
+    transform: translate(-14px, -14px);
+  }
+}
+
+@keyframes bmSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes bmZoom {
+  from {
+    transform: scale(0.5);
+    opacity: 0.25;
+  }
+  to {
+    transform: scale(1.9);
+    opacity: 0.85;
+  }
+}
+
+@keyframes bmRain {
+  from {
+    transform: translateY(-40%);
+  }
+  to {
+    transform: translateY(40%);
+  }
+}
+
+@keyframes bmScan {
+  from {
+    transform: translateX(-60%);
+  }
+  to {
+    transform: translateX(180%);
+  }
+}
+
+@keyframes bmFloat {
+  from {
+    transform: translate(-4px, -2px);
+  }
+  to {
+    transform: translate(4px, 2px);
+  }
+}
+
+/* ---------- New Card Hover Modes: Aurora Border & Magnetic Float ---------- */
+html[data-card-hover="aurora-border"] :is(.panel, .studio-card, .kpi-tile, .welcome-stat-tile):hover {
+  border-color: color-mix(in oklch, var(--accent) 70%, var(--secondary));
+  box-shadow:
+    0 0 0 1px color-mix(in oklch, var(--accent) 55%, transparent),
+    0 0 28px -8px color-mix(in oklch, var(--secondary) 55%, transparent),
+    inset 0 1px 0 color-mix(in oklch, var(--accent) 35%, transparent);
+}
+
+html[data-card-hover="magnetic-float"] :is(.panel, .studio-card, .kpi-tile, .welcome-stat-tile).is-magnetic {
+  transform: translate3d(var(--tx, 0px), var(--ty, 0px), 0);
+  border-color: color-mix(in oklch, var(--accent) 42%, var(--border-strong));
+}
+
+/* ---------- Cursor FX Layers (Comet Sparks Canvas & Tactical Reticle) ---------- */
+.cursor-fx-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  pointer-events: none;
+  z-index: 65;
+  display: none;
+}
+
+html[data-cursor-fx="comet-sparks"] .cursor-fx-canvas {
+  display: block;
+}
+
+.cursor-reticle {
+  position: fixed;
+  top: -18px;
+  left: -18px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1.5px dashed color-mix(in oklch, var(--accent) 72%, transparent);
+  pointer-events: none;
+  z-index: 66;
+  opacity: 0;
+  transition: opacity 180ms ease, width 180ms cubic-bezier(0.16, 1, 0.3, 1), height 180ms cubic-bezier(0.16, 1, 0.3, 1), top 180ms ease, left 180ms ease, border-color 180ms ease;
+  will-change: transform;
+}
+
+.cursor-reticle::before {
+  content: "";
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.7;
+}
+
+.cursor-reticle.on {
+  opacity: 0.88;
+}
+
+.cursor-reticle.snapped {
+  width: 48px;
+  height: 48px;
+  top: -24px;
+  left: -24px;
+  border-style: solid;
+  border-color: var(--secondary);
+  box-shadow: 0 0 14px color-mix(in oklch, var(--accent) 45%, transparent);
+}
+
+/* ---------- Ambient Window Overlays ---------- */
+.ambient-fx-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 320ms ease;
+}
+
+html[data-ambient-fx="vignette-cinema"] .ambient-fx-layer {
+  opacity: 1;
+  background: radial-gradient(ellipse 84% 78% at 50% 48%, transparent 56%, oklch(2% 0.01 240 / 0.56) 100%);
+}
+
+html[data-ambient-fx="holo-grid"] .ambient-fx-layer {
+  opacity: 0.32;
+  background-image:
+    linear-gradient(color-mix(in oklch, var(--accent) 9%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in oklch, var(--secondary) 9%, transparent) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+
+html[data-ambient-fx="breathing-border"] .ambient-fx-layer {
+  opacity: 1;
+  box-shadow: inset 0 0 42px -12px color-mix(in oklch, var(--life-color, var(--accent)) 45%, transparent);
+  animation: ambientBorderBreath calc(4s * var(--spd)) ease-in-out infinite;
+}
+
+@keyframes ambientBorderBreath {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ---------- Immersion Chamber Holodeck Canvas & Halo ---------- */
+.immersion-stage {
+  position: relative;
+}
+
+.imm-fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  border-radius: var(--radius-lg);
+}
+
+.imm-core-halo {
+  position: absolute;
+  inset: -6%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.imm-halo-ring {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.imm-halo-ring-a {
+  inset: 4%;
+  border: 1px dashed color-mix(in oklch, var(--life-color, var(--accent)) 45%, transparent);
+  animation: hudSpinCW calc(24s * var(--spd)) linear infinite;
+}
+
+.imm-halo-ring-b {
+  inset: 11%;
+  border: 1.5px solid color-mix(in oklch, var(--secondary) 36%, transparent);
+  border-left-color: transparent;
+  border-right-color: transparent;
+  animation: hudSpinCCW calc(16s * var(--spd)) linear infinite;
+}
+
+.imm-core-halo[data-imm-mode="zen-breath"] .imm-halo-ring-a {
+  border-style: solid;
+  border-color: color-mix(in oklch, var(--life-color, var(--accent)) 24%, transparent);
+  animation: ambientBorderBreath calc(4.2s * var(--spd)) ease-in-out infinite;
+}
+
+.imm-core-halo[data-imm-mode="zen-breath"] .imm-halo-ring-b {
+  opacity: 0.2;
+}
+
+.imm-halo-crosshair span {
+  position: absolute;
+  background: color-mix(in oklch, var(--life-color, var(--accent)) 42%, transparent);
+}
+
+.imm-halo-crosshair span:nth-child(1) { top: 0; left: 50%; width: 1px; height: 14px; }
+.imm-halo-crosshair span:nth-child(2) { bottom: 0; left: 50%; width: 1px; height: 14px; }
+.imm-halo-crosshair span:nth-child(3) { left: 0; top: 50%; height: 1px; width: 14px; }
+.imm-halo-crosshair span:nth-child(4) { right: 0; top: 50%; height: 1px; width: 14px; }
+
+.imm-fx-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  margin-top: 2px;
+}
+
+/* ---------- Live Animated Theme Swatch Scenes ---------- */
+.theme-swatch-stage {
+  position: relative;
+  overflow: hidden;
+}
+
+.theme-swatch-stage::before {
+  content: "";
+  position: absolute;
+  inset: -24px;
+  pointer-events: none;
+  opacity: 0.36;
+}
+
+.theme-swatch-stage.tc-fx-orbital::before {
+  background: radial-gradient(circle at 50% 50%, transparent 24%, var(--tc-p, var(--accent)) 25%, transparent 27%, transparent 45%, var(--tc-s, var(--secondary)) 46%, transparent 48%);
+  animation: bmSpin calc(18s * var(--spd)) linear infinite;
+}
+
+.theme-swatch-stage.tc-fx-aurora::before {
+  background: radial-gradient(45% 40% at 30% 40%, var(--tc-p, var(--accent)), transparent 70%), radial-gradient(45% 40% at 75% 65%, var(--tc-s, var(--secondary)), transparent 70%);
+  filter: blur(10px);
+  animation: bmFloat calc(6s * var(--spd)) ease-in-out infinite alternate;
+}
+
+.theme-swatch-stage.tc-fx-grid::before {
+  background-image: linear-gradient(var(--tc-p, var(--accent)) 1px, transparent 1px), linear-gradient(90deg, var(--tc-s, var(--secondary)) 1px, transparent 1px);
+  background-size: 16px 16px;
+  opacity: 0.14;
+  animation: bmDrift calc(8s * var(--spd)) linear infinite;
+}
+
+.theme-swatch-stage.tc-fx-matrix::before {
+  background-image: linear-gradient(180deg, transparent, var(--tc-p, var(--accent)), transparent);
+  opacity: 0.18;
+  animation: bmRain calc(3.2s * var(--spd)) linear infinite;
+}
+
+.theme-swatch-stage.tc-fx-stars::before {
+  background-image:
+    radial-gradient(1.5px 1.5px at 20% 25%, var(--tc-p, #fff), transparent),
+    radial-gradient(1.5px 1.5px at 65% 70%, var(--tc-s, #fff), transparent),
+    radial-gradient(1.5px 1.5px at 85% 30%, #fff, transparent);
+  background-size: 64px 48px;
+  animation: bmDrift calc(9s * var(--spd)) linear infinite;
+}
+
+.theme-swatch-stage.tc-fx-scan::before {
+  background: linear-gradient(90deg, transparent, var(--tc-p, var(--accent)), transparent);
+  width: 40%;
+  opacity: 0.24;
+  animation: bmScan calc(2.6s * var(--spd)) ease-in-out infinite alternate;
+}
+
+/* ---------- 8 New Background Animated Mini-Previews + Boot Thumbnails ---------- */
+.bg-mini-flow svg,
+.bg-mini-boids svg,
+.bg-mini-meta svg {
+  animation: bmFloat calc(3.2s * var(--spd)) ease-in-out infinite alternate;
+}
+
+.bg-mini-gravity svg,
+.bg-mini-hyper svg {
+  animation: bmSpin calc(11s * var(--spd)) linear infinite;
+}
+
+.bg-mini-ferro svg,
+.bg-mini-cymatic svg {
+  animation: bmZoom calc(3.2s * var(--spd)) ease-in-out infinite alternate;
+}
+
+.bg-mini-embers svg {
+  animation: bmRain calc(3.6s * var(--spd)) linear infinite;
+}
+
+.kbp-neural-prism .kbp-ring {
+  border-radius: 6px;
+  border-color: var(--secondary);
+}
+
+.kbp-cymatic-ignition .kbp-ring {
+  border-style: dashed;
+  box-shadow: 0 0 14px var(--secondary);
+}
+
+/* ---------- Motion Vault Preset Grid ---------- */
+.kinetic-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+/* ---------- Focus, Chat & Pulse Delight Touches ---------- */
+.focus-ring-wrap.focus-running {
+  filter: drop-shadow(0 0 16px color-mix(in oklch, var(--accent) 42%, transparent));
+  animation: focusBreathe calc(3.6s * var(--spd)) ease-in-out infinite;
+}
+
+@keyframes focusBreathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.02);
+  }
+}
+
+.chat-typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 0;
+}
+
+.chat-typing-dots span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: chatDotPulse 1.1s ease-in-out infinite;
+}
+
+.chat-typing-dots span:nth-child(2) {
+  animation-delay: 160ms;
+  background: var(--secondary);
+}
+
+.chat-typing-dots span:nth-child(3) {
+  animation-delay: 320ms;
+}
+
+@keyframes chatDotPulse {
+  0%,
+  80%,
+  100% {
+    transform: scale(0.55);
+    opacity: 0.4;
+  }
+  40% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+}
+
+.pulse-wave-glow {
+  filter: drop-shadow(0 0 6px color-mix(in oklch, var(--accent) 52%, transparent));
+}
+
+/* ============================================================================
+   Theme-Independent Surface Blur, Glass & Glow Optics
+   ============================================================================ */
+
+/* Chrome Targets: Sidebar, Header, Dock, Dialogs, Popovers, Notifications */
+html:not([data-reduce-transparency="on"]):is([data-blur-targets="all"], [data-blur-targets="chrome"])
+  :is(.global-sidebar, .global-header, .vault-dock.open, .cmd-dialog, .popover-menu, .oros-notif-card, .knowledge-floating-pill, .prompt-dock) {
+  background-color: color-mix(in oklch, var(--surface-low) var(--fx-chrome-alpha), transparent);
+  backdrop-filter: blur(var(--fx-blur)) saturate(var(--fx-saturate));
+  -webkit-backdrop-filter: blur(var(--fx-blur)) saturate(var(--fx-saturate));
+}
+
+html:not([data-reduce-transparency="on"]):is([data-blur-targets="all"], [data-blur-targets="chrome"]) .cmd-backdrop {
+  backdrop-filter: blur(calc(var(--fx-blur) * 0.45));
+  -webkit-backdrop-filter: blur(calc(var(--fx-blur) * 0.45));
+}
+
+/* Panel & Card Targets */
+html:not([data-reduce-transparency="on"]):is([data-blur-targets="all"], [data-blur-targets="panels"])
+  :is(.panel-quiet, .kpi-tile, .welcome-stat-tile, .terminal-shell, .chat-stage, .vault-explorer, .vault-stage, .kanban-col, .studio-preview-bar) {
+  background-color: color-mix(in oklch, var(--surface-low) var(--fx-surface-alpha), transparent);
+  backdrop-filter: blur(var(--fx-blur)) saturate(var(--fx-saturate));
+  -webkit-backdrop-filter: blur(var(--fx-blur)) saturate(var(--fx-saturate));
+}
+
+html:not([data-reduce-transparency="on"]):is([data-blur-targets="all"], [data-blur-targets="panels"]) .panel {
+  background:
+    radial-gradient(320px circle at var(--mx, -400px) var(--my, -400px), color-mix(in oklch, var(--accent) 13%, var(--secondary) 9%), transparent 68%),
+    color-mix(in oklch, var(--surface-low) var(--fx-surface-alpha), transparent);
+  backdrop-filter: blur(var(--fx-blur)) saturate(var(--fx-saturate));
+  -webkit-backdrop-filter: blur(var(--fx-blur)) saturate(var(--fx-saturate));
+}
+
+html[data-pointer-light="off"]:not([data-reduce-transparency="on"]):is([data-blur-targets="all"], [data-blur-targets="panels"]) .panel {
+  background: color-mix(in oklch, var(--surface-low) var(--fx-surface-alpha), transparent);
+}
+
+/* Explicit Blur Off overrides any uiStyle default backdrop-filter */
+html[data-blur-targets="off"] :is(.global-sidebar, .global-header, .vault-dock, .panel, .panel-quiet, .cmd-backdrop, .cmd-dialog, .popover-menu, .oros-notif-card) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* ---------- Independent System Glow (accent | dual | ambient | neon | off) ---------- */
+html[data-glow-style="accent"] :is(.panel, .terminal-shell, .chat-stage, .cmd-dialog, .popover-menu, .oros-notif-card) {
+  box-shadow:
+    inset 0 1px 0 oklch(100% 0 0 / 0.08),
+    0 0 var(--fx-glow-px) -6px color-mix(in oklch, var(--fx-glow-color) var(--fx-glow-alpha), transparent),
+    var(--shadow-sm);
+}
+
+html[data-glow-style="dual"] :is(.panel, .terminal-shell, .chat-stage, .cmd-dialog, .popover-menu, .oros-notif-card) {
+  box-shadow:
+    inset 0 1px 0 oklch(100% 0 0 / 0.08),
+    calc(var(--fx-glow-px) * -0.25) calc(var(--fx-glow-px) * -0.2) var(--fx-glow-px) -8px color-mix(in oklch, var(--fx-glow-color) var(--fx-glow-alpha), transparent),
+    calc(var(--fx-glow-px) * 0.25) calc(var(--fx-glow-px) * 0.2) var(--fx-glow-px) -8px color-mix(in oklch, var(--fx-glow-color2) var(--fx-glow-alpha), transparent),
+    var(--shadow-sm);
+}
+
+html[data-glow-style="ambient"] :is(.panel, .terminal-shell, .chat-stage, .cmd-dialog, .popover-menu, .oros-notif-card) {
+  box-shadow:
+    inset 0 1px 0 oklch(100% 0 0 / 0.1),
+    0 10px calc(var(--fx-glow-px) * 1.4) -8px color-mix(in oklch, var(--fx-glow-color) var(--fx-glow-soft-alpha), transparent),
+    var(--shadow-sm);
+}
+
+html[data-glow-style="neon"] :is(.panel, .terminal-shell, .chat-stage, .cmd-dialog, .popover-menu, .oros-notif-card) {
+  border-color: color-mix(in oklch, var(--fx-glow-color) 48%, var(--border-strong));
+  box-shadow:
+    inset 0 0 calc(var(--fx-glow-px) * 0.55) -4px color-mix(in oklch, var(--fx-glow-color) var(--fx-glow-soft-alpha), transparent),
+    0 0 calc(var(--fx-glow-px) * 1.15) -4px color-mix(in oklch, var(--fx-glow-color) var(--fx-glow-alpha), transparent),
+    0 0 calc(var(--fx-glow-px) * 0.8) -6px color-mix(in oklch, var(--fx-glow-color2) var(--fx-glow-soft-alpha), transparent);
+}
+
+html[data-scheme="light"]:not([data-glow-style="off"]) :is(.panel, .terminal-shell, .chat-stage, .cmd-dialog, .popover-menu, .oros-notif-card) {
+  box-shadow:
+    inset 0 1px 0 oklch(100% 0 0 / 0.55),
+    0 6px var(--fx-glow-px) -6px color-mix(in oklch, var(--fx-glow-color) var(--fx-glow-soft-alpha), transparent),
+    var(--shadow-sm);
+}
+
+/* Interactive System Elements Glow */
+html:not([data-glow-style="off"]) .btn-primary {
+  box-shadow: 0 0 calc(var(--fx-glow-px) * 0.9) -2px color-mix(in oklch, var(--fx-glow-color) var(--fx-glow-alpha), transparent);
+}
+
+html:not([data-glow-style="off"]) .btn-primary:hover:not(:disabled) {
+  box-shadow: 0 0 calc(var(--fx-glow-px) * 1.2) 0px color-mix(in oklch, var(--fx-glow-color) var(--fx-glow-alpha), transparent);
+}
+
+html:not([data-glow-style="off"]) .btn-secondary {
+  box-shadow: 0 0 calc(var(--fx-glow-px) * 0.7) -3px color-mix(in oklch, var(--fx-glow-color2) var(--fx-glow-soft-alpha), transparent);
+}
+
+html:not([data-glow-style="off"]) .nav-item[aria-current="page"] {
+  box-shadow:
+    inset 0 0 calc(var(--fx-glow-px) * 0.65) color-mix(in oklch, var(--fx-glow-color) var(--fx-glow-soft-alpha), transparent),
+    0 0 calc(var(--fx-glow-px) * 0.6) -4px color-mix(in oklch, var(--fx-glow-color) var(--fx-glow-soft-alpha), transparent);
+}
+
+html:not([data-glow-style="off"]) :is(.badge-accent, .header-life-pill, .dash-clock-pill) {
+  box-shadow: 0 0 calc(var(--fx-glow-px) * 0.55) -3px color-mix(in oklch, var(--fx-glow-color) var(--fx-glow-soft-alpha), transparent);
+}
+
+html:not([data-glow-style="off"]) .badge-secondary {
+  box-shadow: 0 0 calc(var(--fx-glow-px) * 0.55) -3px color-mix(in oklch, var(--fx-glow-color2) var(--fx-glow-soft-alpha), transparent);
+}
+
+html:not([data-glow-style="off"]) .meter-fill {
+  box-shadow: 0 0 calc(var(--fx-glow-px) * 0.5) color-mix(in oklch, var(--fx-glow-color) var(--fx-glow-alpha), transparent);
+}
+
+html:not([data-glow-style="off"]) .dot-live {
+  box-shadow: 0 0 calc(var(--fx-glow-px) * 0.45) currentColor;
+}
+
+html:not([data-glow-style="off"]) :is(.welcome-clock, .kpi-value) {
+  text-shadow: 0 0 calc(var(--fx-glow-px) * 0.8) color-mix(in oklch, var(--fx-glow-color) var(--fx-glow-soft-alpha), transparent);
+}
+
+html[data-glow-style="off"] :is(.btn-primary, .btn-secondary, .nav-item[aria-current="page"], .badge-accent, .badge-secondary, .meter-fill, .welcome-clock, .kpi-value) {
+  box-shadow: none;
+  text-shadow: none;
+}
+
+/* ---------- Live Optics Preview Stage (Config Studio) ---------- */
+.optics-preview-stage {
+  position: relative;
+  min-height: 154px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-lowest);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+}
+
+.optics-preview-orbs {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.optics-preview-orbs span {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(18px);
+  opacity: 0.78;
+}
+
+.optics-preview-orbs span:nth-child(1) {
+  width: 110px;
+  height: 110px;
+  background: var(--accent);
+  left: 14%;
+  top: 10%;
+  animation: kineticOrbDrift calc(9s * var(--spd)) ease-in-out infinite alternate;
+}
+
+.optics-preview-orbs span:nth-child(2) {
+  width: 120px;
+  height: 120px;
+  background: var(--secondary);
+  right: 14%;
+  bottom: 8%;
+  animation: kineticOrbDrift calc(11s * var(--spd)) ease-in-out infinite alternate-reverse;
+}
+
+.optics-preview-orbs span:nth-child(3) {
+  width: 72px;
+  height: 72px;
+  background: var(--state-listening);
+  left: 46%;
+  top: 32%;
+  opacity: 0.55;
+}
+
+.optics-preview-card {
+  position: relative;
+  z-index: 2;
+  width: min(100%, 340px);
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in oklch, var(--fx-glow-color) 36%, var(--border-strong));
+  background: color-mix(in oklch, var(--surface-low) var(--fx-surface-alpha), transparent);
+  backdrop-filter: blur(var(--fx-blur)) saturate(var(--fx-saturate));
+  -webkit-backdrop-filter: blur(var(--fx-blur)) saturate(var(--fx-saturate));
+  box-shadow:
+    inset 0 1px 0 oklch(100% 0 0 / 0.14),
+    0 0 var(--fx-glow-px) -3px color-mix(in oklch, var(--fx-glow-color) var(--fx-glow-alpha), transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Reduced Transparency accessibility override always wins */
+html[data-reduce-transparency="on"] :is(.global-sidebar, .global-header, .vault-dock, .panel, .panel-quiet, .cmd-backdrop, .cmd-dialog, .popover-menu, .oros-notif-card, .optics-preview-card) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* ---------- Reduced Motion & Motion Off Safety ---------- */
+html[data-reduced-motion="on"] .kinetic-grid,
+html[data-reduced-motion="on"] .kinetic-orb,
+html[data-reduced-motion="on"] .oba-halo,
+html[data-reduced-motion="on"] .oba-o,
+html[data-reduced-motion="on"] .meter-fill::after,
+html[data-reduced-motion="on"] .bg-mini-stage::before,
+html[data-reduced-motion="on"] .bg-mini-stage svg,
+html[data-reduced-motion="on"] .kbp-ring,
+html[data-reduced-motion="on"] .theme-swatch-stage::before,
+html[data-reduced-motion="on"] .imm-halo-ring-a,
+html[data-reduced-motion="on"] .imm-halo-ring-b,
+html[data-reduced-motion="on"] .focus-ring-wrap.focus-running,
+html[data-reduced-motion="on"] .ambient-fx-layer,
+html[data-anim-level="off"] .kinetic-grid,
+html[data-anim-level="off"] .kinetic-orb,
+html[data-anim-level="off"] .oba-halo,
+html[data-anim-level="off"] .oba-o,
+html[data-anim-level="off"] .meter-fill::after,
+html[data-anim-level="off"] .bg-mini-stage::before,
+html[data-anim-level="off"] .bg-mini-stage svg,
+html[data-anim-level="off"] .kbp-ring,
+html[data-anim-level="off"] .theme-swatch-stage::before,
+html[data-anim-level="off"] .imm-halo-ring-a,
+html[data-anim-level="off"] .imm-halo-ring-b,
+html[data-anim-level="off"] .focus-ring-wrap.focus-running,
+html[data-anim-level="off"] .ambient-fx-layer {
+  animation: none !important;
+}
+
+html[data-reduced-motion="on"] .cursor-light,
+html[data-anim-level="off"] .cursor-light,
+html[data-reduced-motion="on"] .cursor-fx-canvas,
+html[data-anim-level="off"] .cursor-fx-canvas,
+html[data-reduced-motion="on"] .cursor-reticle,
+html[data-anim-level="off"] .cursor-reticle,
+html[data-reduced-motion="on"] .route-bar,
+html[data-anim-level="off"] .route-bar {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kinetic-grid,
+  .kinetic-orb,
+  .oba-halo,
+  .oba-o,
+  .meter-fill::after,
+  .bg-mini-stage::before,
+  .bg-mini-stage svg,
+  .kbp-ring,
+  .theme-swatch-stage::before,
+  .imm-halo-ring-a,
+  .imm-halo-ring-b,
+  .focus-ring-wrap.focus-running,
+  .ambient-fx-layer {
+    animation: none !important;
+  }
+  .cursor-light,
+  .cursor-fx-canvas,
+  .cursor-reticle,
+  .route-bar {
+    display: none !important;
+  }
+}

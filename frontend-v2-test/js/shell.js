@@ -7,7 +7,19 @@ import { BACKGROUND_MODES } from "./backgrounds.js";
 import { THEMES, FONT_GOOGLE_URLS, getThemePackPatch } from "./studio-catalog.js";
 import { playSoundCue } from "./sound.js";
 import { scrambleReveal } from "./text-fx.js";
-import { transitionView, animateToastExit, attachSubtlePointerLight } from "./motion.js";
+import { IMMERSION_FX_MODES } from "./immersion-fx.js";
+import {
+  isMotionDisabled,
+  transitionView,
+  animateToastExit,
+  attachCardPhysics,
+  attachCursorFx,
+  attachSidebarChoreography,
+  attachInteractiveMicroFx,
+  triggerRouteBar,
+  KINETIC_PRESETS,
+  OPTICS_PRESETS,
+} from "./motion.js";
 
 export function esc(str) {
   return String(str ?? "")
@@ -61,8 +73,26 @@ export class OrosShell {
     this.elCmdInput = document.getElementById("cmd-input");
     this.elCmdResults = document.getElementById("cmd-results");
     this.elPresenceLabel = document.getElementById("sidebar-presence-label");
+    this.elNav = document.getElementById("global-nav");
+    this.elRouteBar = document.getElementById("route-progress-bar");
+    this.elCursorLight = document.getElementById("cursor-light");
+    this.elCursorCanvas = document.getElementById("cursor-fx-canvas");
+    this.elCursorReticle = document.getElementById("cursor-reticle");
+    this.elAmbientLayer = document.getElementById("ambient-fx-layer");
+    this.elBellBtn = document.getElementById("notif-bell-btn");
+    this._cmdActiveIdx = 0;
+    this._cmdFiltered = [];
+    this._cmdCloseTimer = null;
 
-    this._detachPointerLight = attachSubtlePointerLight(this.elViewRoot, this.store);
+    this._detachPointerLight = attachCardPhysics(document.body, this.store);
+    this._detachCursorAura = attachCursorFx({
+      auraEl: this.elCursorLight,
+      canvasEl: this.elCursorCanvas,
+      reticleEl: this.elCursorReticle,
+      store: this.store,
+    });
+    this._sidebarChoreo = attachSidebarChoreography(this.elNav, this.elSidebar, this.store);
+    this._detachMicroFx = attachInteractiveMicroFx(document.body, this.store);
     this._bindEvents();
     this.applyPreferences();
     this.syncShellIndicators();
@@ -108,12 +138,15 @@ export class OrosShell {
     });
 
     // Notifications Popover
-    const bellBtn = document.getElementById("notif-bell-btn");
+    const bellBtn = this.elBellBtn || document.getElementById("notif-bell-btn");
     bellBtn?.addEventListener("click", (e) => {
       e.stopPropagation();
       const willOpen = this.elNotifPopover.classList.contains("hidden");
       this.elNotifPopover.classList.toggle("hidden", !willOpen);
       if (willOpen) {
+        this.elNotifPopover.classList.remove("pop-open");
+        void this.elNotifPopover.offsetWidth;
+        this.elNotifPopover.classList.add("pop-open");
         this.lifeState.pulseAttention("Central de notificações");
         this._renderNotifPopover();
       }
@@ -165,7 +198,29 @@ export class OrosShell {
     this.elCmdBackdrop?.addEventListener("click", (e) => {
       if (e.target === this.elCmdBackdrop) this.closeCommandPalette();
     });
-    this.elCmdInput?.addEventListener("input", () => this._renderCommandResults(this.elCmdInput.value));
+    this.elCmdInput?.addEventListener("input", () => {
+      this._cmdActiveIdx = 0;
+      this._renderCommandResults(this.elCmdInput.value);
+    });
+    this.elCmdInput?.addEventListener("keydown", (e) => {
+      if (!this._cmdFiltered.length) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        this._cmdActiveIdx = (this._cmdActiveIdx + 1) % this._cmdFiltered.length;
+        this._syncCmdActive();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        this._cmdActiveIdx = (this._cmdActiveIdx - 1 + this._cmdFiltered.length) % this._cmdFiltered.length;
+        this._syncCmdActive();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        const chosen = this._cmdFiltered[this._cmdActiveIdx];
+        if (chosen) {
+          this.closeCommandPalette();
+          chosen.action?.();
+        }
+      }
+    });
 
     // Global Keyboard Shortcuts (sem Alt+1..4 para troca artificial de estados)
     document.addEventListener("keydown", (e) => {
@@ -208,6 +263,7 @@ export class OrosShell {
   _syncSidebarCompact() {
     const shouldCompact = this.currentRoute === "knowledge" ? !this.sidebarKnowledgeExpanded : this.sidebarManualCompact;
     this.elSidebar.classList.toggle("compact", shouldCompact);
+    requestAnimationFrame(() => this._sidebarChoreo?.syncActiveBar());
   }
 
   _bindResizeHandles() {
@@ -300,6 +356,43 @@ export class OrosShell {
     root.setAttribute("data-large-targets", p.largeTargets ? "on" : "off");
     root.setAttribute("data-colorblind", p.colorblindMode || "none");
     root.setAttribute("data-anim-level", p.animLevel || "normal");
+    root.setAttribute("data-card-hover", p.cardHoverFx || "tilt-3d");
+    root.setAttribute("data-view-entrance", p.viewEntrance || "orbital-wave");
+    const effectiveCursorFx =
+      (p.cursorFx || "aura") === "aura" && p.ambientCursorAura === false ? "none" : p.cursorFx || "aura";
+    root.setAttribute("data-cursor-fx", effectiveCursorFx);
+    root.setAttribute("data-cursor-aura", effectiveCursorFx === "none" ? "off" : "on");
+    root.setAttribute("data-ambient-fx", p.ambientFx || "none");
+    root.setAttribute("data-theme-transition", p.themeTransition || "radial-wave");
+    root.setAttribute("data-immersion-fx", p.immersionFx || "holodeck-halo");
+
+    const themeMeta = THEMES.find((t) => t.id === p.theme);
+    root.setAttribute("data-scheme", themeMeta?.mode === "light" ? "light" : "dark");
+
+    const animSpeed = Math.max(0.5, Math.min(2.0, Number(p.animSpeed || 1)));
+    root.style.setProperty("--spd", (1 / animSpeed).toFixed(3));
+
+    // Theme-independent Blur, Glass & Glow Optics
+    const blurPx = Math.max(0, Math.min(36, Number(p.surfaceBlur ?? 14)));
+    const surfAlpha = Math.max(35, Math.min(100, Number(p.surfaceOpacity ?? 78)));
+    const chromeAlpha = Math.max(30, Math.min(100, surfAlpha - 4));
+    const satPct = Math.max(100, Math.min(220, Number(p.surfaceSaturate ?? 145)));
+    const glowPct = Math.max(0, Math.min(100, Number(p.glowIntensity ?? 55)));
+    const blurTargets = blurPx <= 0 ? "off" : p.blurTargets || "all";
+    const glowStyle = glowPct <= 0 ? "off" : p.glowStyle || "dual";
+
+    root.setAttribute("data-blur-targets", blurTargets);
+    root.setAttribute("data-glow-style", glowStyle);
+    root.style.setProperty("--fx-blur", `${blurPx}px`);
+    root.style.setProperty("--fx-saturate", `${satPct}%`);
+    root.style.setProperty("--fx-surface-alpha", `${surfAlpha}%`);
+    root.style.setProperty("--fx-chrome-alpha", `${chromeAlpha}%`);
+    root.style.setProperty("--fx-glow", (glowPct / 100).toFixed(2));
+    root.style.setProperty("--fx-glow-px", `${Math.round((glowPct / 100) * 34)}px`);
+    root.style.setProperty("--fx-glow-alpha", `${Math.round(glowPct * 0.48)}%`);
+    root.style.setProperty("--fx-glow-soft-alpha", `${Math.round(glowPct * 0.24)}%`);
+    root.style.setProperty("--fx-glow-color", p.glowColorOverride || "var(--accent)");
+    root.style.setProperty("--fx-glow-color2", p.glowColorOverride || "var(--secondary)");
 
     const scaleNum = Math.max(0.8, Math.min(1.3, Number(p.uiScale || 100) / 100));
     root.style.setProperty("--ui-scale", String(scaleNum));
@@ -465,16 +558,109 @@ export class OrosShell {
     this.elDockBody.value = active.content;
   }
 
+  applyThemePatch(patch, originEvent = null) {
+    if (!patch || typeof patch !== "object") return;
+    if (isMotionDisabled(this.store)) {
+      this.store.updatePrefs(patch);
+      return;
+    }
+
+    const root = document.documentElement;
+    const mode = this.store.state.prefs.themeTransition || "radial-wave";
+    if (mode !== "smooth-fade" && typeof document.startViewTransition === "function" && typeof root.animate === "function") {
+      const w = window.innerWidth || 1280;
+      const h = window.innerHeight || 720;
+      const x = Number.isFinite(originEvent?.clientX) ? originEvent.clientX : w / 2;
+      const y = Number.isFinite(originEvent?.clientY) ? originEvent.clientY : h / 2;
+      const endRadius = Math.hypot(Math.max(x, w - x), Math.max(y, h - y));
+
+      let keyframes = {
+        clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${endRadius.toFixed(1)}px at ${x}px ${y}px)`],
+      };
+      let dur = 460;
+      if (mode === "orbital-iris") {
+        const cx = Math.round(w / 2);
+        const cy = Math.round(h / 2);
+        const r = Math.hypot(cx, cy);
+        keyframes = {
+          clipPath: [`circle(0px at ${cx}px ${cy}px)`, `circle(${r.toFixed(1)}px at ${cx}px ${cy}px)`],
+        };
+      } else if (mode === "curtain-wipe") {
+        keyframes = {
+          clipPath: ["inset(0 100% 0 0)", "inset(0 0% 0 0)"],
+        };
+        dur = 420;
+      } else if (mode === "shutter-split") {
+        keyframes = {
+          clipPath: ["inset(50% 0 50% 0)", "inset(0% 0 0% 0)"],
+        };
+        dur = 400;
+      } else if (mode === "prism-blur") {
+        keyframes = [
+          { opacity: 0.15, filter: "blur(10px) saturate(1.6)" },
+          { opacity: 1, filter: "blur(0px) saturate(1)" },
+        ];
+        dur = 420;
+      }
+
+      try {
+        const vt = document.startViewTransition(() => {
+          this.store.updatePrefs(patch);
+        });
+        vt.ready
+          .then(() => {
+            root.animate(keyframes, {
+              duration: dur,
+              easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+              pseudoElement: "::view-transition-new(root)",
+            });
+          })
+          .catch(() => {});
+        return;
+      } catch {
+        // Fallback to class transition below
+      }
+    }
+
+    root.classList.add("theme-anim");
+    this.store.updatePrefs(patch);
+    clearTimeout(this._themeAnimTimer);
+    this._themeAnimTimer = setTimeout(() => root.classList.remove("theme-anim"), 420);
+  }
+
   openCommandPalette() {
+    clearTimeout(this._cmdCloseTimer);
+    this.elCmdBackdrop.classList.remove("closing");
     this.lifeState.pulseAttention("Paleta Ctrl+K");
     this.elCmdBackdrop.classList.remove("hidden");
     this.elCmdInput.value = "";
+    this._cmdActiveIdx = 0;
     this._renderCommandResults("");
     requestAnimationFrame(() => this.elCmdInput.focus());
   }
 
   closeCommandPalette() {
-    this.elCmdBackdrop.classList.add("hidden");
+    if (this.elCmdBackdrop.classList.contains("hidden")) return;
+    if (isMotionDisabled(this.store)) {
+      this.elCmdBackdrop.classList.add("hidden");
+      this.elCmdBackdrop.classList.remove("closing");
+      return;
+    }
+    this.elCmdBackdrop.classList.add("closing");
+    clearTimeout(this._cmdCloseTimer);
+    this._cmdCloseTimer = setTimeout(() => {
+      this.elCmdBackdrop.classList.add("hidden");
+      this.elCmdBackdrop.classList.remove("closing");
+    }, 160);
+  }
+
+  _syncCmdActive() {
+    const btns = this.elCmdResults?.querySelectorAll("[data-cmd-idx]") || [];
+    btns.forEach((btn, idx) => {
+      const on = idx === this._cmdActiveIdx;
+      btn.classList.toggle("active", on);
+      if (on) btn.scrollIntoView({ block: "nearest" });
+    });
   }
 
   _renderCommandResults(query) {
@@ -541,10 +727,39 @@ export class OrosShell {
         action: () => this.store.updatePrefs({ bgMode: b.id }),
       });
     });
+    KINETIC_PRESETS.forEach((kp) => {
+      items.push({
+        group: "CINÉTICO",
+        label: `Preset Cinético: ${kp.name}`,
+        hint: kp.desc,
+        action: () => this.applyThemePatch(kp.patch),
+      });
+    });
+    IMMERSION_FX_MODES.forEach((im) => {
+      items.push({
+        group: "CINÉTICO",
+        label: `Imersão FX: ${im.name}`,
+        hint: im.desc,
+        action: () => {
+          this.store.updatePrefs({ immersionFx: im.id });
+          this.navigate("immersion");
+        },
+      });
+    });
+    OPTICS_PRESETS.forEach((op) => {
+      items.push({
+        group: "ÓPTICA",
+        label: `Vidro & Glow: ${op.name}`,
+        hint: op.desc,
+        action: () => this.store.updatePrefs(op.patch),
+      });
+    });
 
     const filtered = q
       ? items.filter((it) => it.label.toLowerCase().includes(q) || it.hint.toLowerCase().includes(q) || it.group.toLowerCase().includes(q))
       : items.slice(0, 14);
+    this._cmdFiltered = filtered;
+    this._cmdActiveIdx = Math.min(this._cmdActiveIdx, Math.max(0, filtered.length - 1));
 
     if (!filtered.length) {
       this.elCmdResults.innerHTML = `<p style="padding:16px;text-align:center;color:var(--text-muted);font-size:var(--text-xs);">Nenhum resultado para "${esc(query)}".</p>`;
@@ -600,6 +815,17 @@ export class OrosShell {
       module: moduleName,
       statusLabel,
     });
+
+    if (this.elBellBtn && !isMotionDisabled(this.store)) {
+      this.elBellBtn.classList.remove("ring");
+      void this.elBellBtn.offsetWidth;
+      this.elBellBtn.classList.add("ring");
+    }
+    if (this.elNotifBadge && !isMotionDisabled(this.store)) {
+      this.elNotifBadge.classList.remove("pop");
+      void this.elNotifBadge.offsetWidth;
+      this.elNotifBadge.classList.add("pop");
+    }
 
     playSoundCue(`notif-${level}`, prefs);
 
@@ -772,6 +998,7 @@ export class OrosShell {
     }
     this.currentRoute = mod.id;
     this._syncSidebarCompact();
+    triggerRouteBar(this.elRouteBar, this.store);
     playSoundCue("nav", this.store.state.prefs);
 
     document.title = `O.R.O.S. v2 : ${mod.label}`;
@@ -786,6 +1013,7 @@ export class OrosShell {
       if (active) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     });
+    requestAnimationFrame(() => this._sidebarChoreo?.syncActiveBar());
 
     const renderer = this.views[mod.id];
     transitionView(

@@ -1,11 +1,16 @@
-/* O.R.O.S. v2 Boot Sequence Engine (19 Sequências: 5 Core/DOM v2 + 13 Canvas HD OROS Atual + Instantâneo) & Welcome Cockpit */
+/* O.R.O.S. v2 Boot Sequence Engine (22 Sequências: 3 Signature Cinéticas + 5 Core/DOM v2 + 13 Canvas HD + Instantâneo) & Welcome Cockpit */
 
 import { mountOrosCore } from "./core-engine.js";
 import { playSoundCue } from "./sound.js";
 import { typewriteOnce, typeCycle, scrambleReveal, countUpNumber } from "./text-fx.js";
+import { createOrosBrandMarkup, runOrosBrand } from "./brand-kinetic.js";
+import { updateFlipClock } from "./motion.js";
 
 export const BOOT_STYLES = [
-  // v2 Core & DOM (5)
+  // v2 Core & DOM (8)
+  { id: "orbital-kinetic", name: "Ignição Cinética O.R.O.S.", cat: "JARVIS / Core", tag: "SIGNATURE", desc: "Logo O.R.O.S. entra com física orbital real, grade luminosa, faíscas e laser de boot." },
+  { id: "neural-prism", name: "Prisma Neural Holográfico", cat: "JARVIS / Core", tag: "PRISMA", desc: "Túnel hexagonal 3D em Canvas envolvendo a montagem cinética do logotipo O.R.O.S." },
+  { id: "cymatic-ignition", name: "Ignição Cimática 14.8 Hz", cat: "JARVIS / Core", tag: "RESSONÂNCIA", desc: "Ondas estacionárias cimáticas expandem do núcleo enquanto O.R.O.S. coalesce no centro." },
   { id: "jarvis-hud", name: "JARVIS · Arc Ignition", cat: "JARVIS / Core", tag: "v2 COCKPIT", desc: "Anéis HUD contra-rotativos ao redor do Núcleo 3D com barra de ignição." },
   { id: "synaptic-pulse", name: "Despertar Sináptico (Core)", cat: "JARVIS / Core", tag: "ORGÂNICO", desc: "Núcleo 3D oficial pulsante com checklist sereno de inicialização." },
   { id: "bios-terminal", name: "Arch / Systemd Console", cat: "Terminal", tag: "TTY1", desc: "Console estruturado de kernel [ OK ] com barra de progresso." },
@@ -524,8 +529,298 @@ function playCanvasBootSequence({ overlayEl, bootStyle, speed, store, fast, task
   });
 }
 
-export function playBootSequence({ overlayEl, bootStyle = "jarvis-hud", speed = "balanced", store = null, fast = false, tasks = [] }) {
-  const style = bootStyle || "jarvis-hud";
+function playKineticSplashBoot({ overlayEl, speed, store, fast, tasks }) {
+  overlayEl.classList.remove("out");
+  overlayEl.classList.toggle("splash-quick", Boolean(fast));
+  overlayEl.innerHTML = `
+    <div class="kinetic-bg-stage" aria-hidden="true">
+      <div class="kinetic-grid"></div>
+      <div class="kinetic-orb o1"></div>
+      <div class="kinetic-orb o2"></div>
+      <div class="kinetic-orb o3"></div>
+    </div>
+    <div class="kinetic-splash-stage">
+      ${createOrosBrandMarkup({ size: "lg", interactive: true, subtitle: "ORBITAL REASONING & OPERATING SYSTEM · v2" })}
+      <div class="kinetic-splash-bar" aria-hidden="true"><span></span></div>
+      <p id="kinetic-splash-caption" class="kinetic-splash-text">SINCRONIZANDO NÚCLEO SINÁPTICO...</p>
+      <button id="boot-skip-btn" type="button" class="btn btn-sm">Pular [ESC]</button>
+    </div>
+  `;
+
+  const brandEl = overlayEl.querySelector(".oros-brand-anim");
+  const captionEl = overlayEl.querySelector("#kinetic-splash-caption");
+  const skipBtn = overlayEl.querySelector("#boot-skip-btn");
+
+  const speedMul = fast ? 0.52 : speed === "cinematic" ? 1.25 : speed === "fast" ? 0.65 : 1.0;
+  const userSpd = Math.max(0.5, Math.min(2.0, Number(store?.state?.prefs?.animSpeed || 1)));
+  const brandCtrl = runOrosBrand(brandEl, {
+    style: store?.state?.prefs?.brandKineticStyle || "orbital-roll",
+    speed: userSpd / speedMul,
+    force: !fast && !isBootReduced(store),
+    store,
+  });
+
+  const captions = [
+    "SINCRONIZANDO NÚCLEO SINÁPTICO...",
+    "CALIBRANDO TOKENS OKLCH & FTS5...",
+    "ARMANDO PIPEWIRE & GTX 1650...",
+    "SISTEMAS NOMINAIS · PRONTO, SENHOR.",
+  ];
+
+  const timers = [];
+  const ranTasks = new Set();
+  const runTask = (i) => {
+    if (ranTasks.has(i)) return;
+    ranTasks.add(i);
+    try {
+      tasks[i]?.();
+    } catch {
+      // Non-fatal init task
+    }
+  };
+
+  let stopScramble = null;
+  let finished = false;
+
+  const onBrandReplay = () => {
+    if (finished) return;
+    playSoundCue("click", store?.state?.prefs);
+    runOrosBrand(brandEl, {
+      style: store?.state?.prefs?.brandKineticStyle || "orbital-roll",
+      speed: userSpd,
+      force: true,
+      store,
+    });
+  };
+  brandEl?.addEventListener("click", onBrandReplay);
+
+  const totalWait = isBootReduced(store)
+    ? (fast ? 90 : 220)
+    : Math.max(fast ? 720 : 1450, Math.min(3400, (brandCtrl.durationMs || 1800) + (fast ? 160 : 420)));
+
+  return new Promise((resolve) => {
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      timers.forEach((id) => clearTimeout(id));
+      stopScramble?.();
+      brandCtrl.cancel?.();
+      brandEl?.removeEventListener("click", onBrandReplay);
+      skipBtn?.removeEventListener("click", finish);
+      tasks.forEach((_, idx) => runTask(idx));
+
+      const cleanup = () => {
+        overlayEl.classList.add("hidden");
+        overlayEl.classList.remove("out", "splash-quick");
+        overlayEl.setAttribute("aria-hidden", "true");
+        overlayEl.removeAttribute("data-boot-style");
+        overlayEl.innerHTML = "";
+        resolve();
+      };
+
+      if (isBootReduced(store)) {
+        cleanup();
+        return;
+      }
+      overlayEl.classList.add("out");
+      timers.push(setTimeout(cleanup, 460));
+    };
+
+    skipBtn?.addEventListener("click", finish);
+
+    tasks.forEach((_, idx) => {
+      const at = Math.round((totalWait * 0.72 * idx) / Math.max(1, tasks.length));
+      timers.push(setTimeout(() => runTask(idx), at));
+    });
+
+    captions.forEach((txt, idx) => {
+      const at = Math.round((totalWait * 0.78 * idx) / captions.length);
+      timers.push(
+        setTimeout(() => {
+          if (finished || !captionEl) return;
+          stopScramble?.();
+          stopScramble = scrambleReveal(captionEl, txt, { store, durationMs: 240 });
+        }, at)
+      );
+    });
+
+    timers.push(setTimeout(finish, totalWait));
+  });
+}
+
+function playHybridKineticBoot({ overlayEl, style, speed, store, fast, tasks }) {
+  overlayEl.classList.remove("out");
+  overlayEl.classList.toggle("splash-quick", Boolean(fast));
+  const subtitle =
+    style === "neural-prism"
+      ? "HOLOGRAPHIC PRISM MATRIX // QUANTUM BOOT"
+      : "14.8 Hz CYMATIC HARMONIC LOCK // O.R.O.S. v2";
+  const brandChoreo = style === "neural-prism" ? "quantum-assemble" : "supernova-coalesce";
+
+  overlayEl.innerHTML = `
+    <canvas id="hybrid-boot-canvas" class="boot-canvas" aria-hidden="true"></canvas>
+    <div class="kinetic-splash-stage">
+      ${createOrosBrandMarkup({ size: "lg", interactive: true, subtitle })}
+      <div class="kinetic-splash-bar" aria-hidden="true"><span></span></div>
+      <p id="kinetic-splash-caption" class="kinetic-splash-text">CALIBRANDO RESSONÂNCIA DO NÚCLEO...</p>
+      <button id="boot-skip-btn" type="button" class="btn btn-sm">Pular [ESC]</button>
+    </div>
+  `;
+
+  const canvas = overlayEl.querySelector("#hybrid-boot-canvas");
+  const ctx = canvas?.getContext?.("2d");
+  const brandEl = overlayEl.querySelector(".oros-brand-anim");
+  const captionEl = overlayEl.querySelector("#kinetic-splash-caption");
+  const skipBtn = overlayEl.querySelector("#boot-skip-btn");
+
+  const w = (typeof window !== "undefined" ? window.innerWidth : 1280) || 1280;
+  const h = (typeof window !== "undefined" ? window.innerHeight : 720) || 720;
+  if (canvas && ctx) {
+    const ratio = Math.min(typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1, 2);
+    canvas.width = Math.floor(w * ratio);
+    canvas.height = Math.floor(h * ratio);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  }
+
+  const cs = getComputedStyle(document.documentElement);
+  const accent = cs.getPropertyValue("--accent-hex").trim() || "#00f0ff";
+  const accent2 = cs.getPropertyValue("--secondary-hex").trim() || "#0077ff";
+
+  const speedMul = fast ? 0.55 : speed === "cinematic" ? 1.25 : speed === "fast" ? 0.65 : 1.0;
+  const userSpd = Math.max(0.5, Math.min(2.0, Number(store?.state?.prefs?.animSpeed || 1)));
+  const brandCtrl = runOrosBrand(brandEl, {
+    style: brandChoreo,
+    speed: userSpd / speedMul,
+    force: !fast && !isBootReduced(store),
+    store,
+  });
+
+  const captions =
+    style === "neural-prism"
+      ? ["PROJETANDO TÚNEL HEXAGONAL 3D...", "ALINHANDO VETORES OKLCH...", "NÚCLEO SINÁPTICO LOCKED · SENHOR."]
+      : ["SINTONIZANDO ONDA CIMÁTICA 14.8 Hz...", "SINCRONIZANDO PIPEWIRE & VAULT...", "RESSONÂNCIA ESTABILIZADA · PRONTO."];
+
+  const timers = [];
+  const ranTasks = new Set();
+  const runTask = (i) => {
+    if (ranTasks.has(i)) return;
+    ranTasks.add(i);
+    try {
+      tasks[i]?.();
+    } catch {
+      // Non-fatal
+    }
+  };
+
+  let finished = false;
+  let rafId = null;
+  let stopScramble = null;
+  const start = performance.now();
+
+  const drawBg = (now) => {
+    if (finished || !ctx) return;
+    const t = (now - start) * 0.001;
+    ctx.clearRect(0, 0, w, h);
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+
+    if (style === "neural-prism") {
+      for (let ring = 0; ring < 9; ring++) {
+        const z = ((ring / 9 + t * 0.35) % 1);
+        const rad = Math.pow(z, 1.55) * Math.max(w, h) * 0.62;
+        const rot = t * (ring % 2 === 0 ? 0.3 : -0.22) + ring * 0.2;
+        ctx.beginPath();
+        for (let s = 0; s <= 6; s++) {
+          const a = (s / 6) * Math.PI * 2 + rot;
+          const x = cx + Math.cos(a) * rad;
+          const y = cy + Math.sin(a) * rad;
+          if (s === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = ring % 2 === 0 ? accent : accent2;
+        ctx.globalAlpha = (1 - z) * 0.48;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+    } else {
+      for (let layer = 0; layer < 5; layer++) {
+        const rBase = 70 + layer * 54;
+        ctx.beginPath();
+        for (let i = 0; i <= 180; i++) {
+          const th = (i / 180) * Math.PI * 2;
+          const r = rBase + Math.sin((6 + layer) * th + t * (1.8 + layer * 0.3)) * (14 + layer * 3);
+          const x = cx + Math.cos(th) * r;
+          const y = cy + Math.sin(th) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.strokeStyle = layer % 2 === 0 ? accent : accent2;
+        ctx.globalAlpha = 0.44 - layer * 0.07;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+    rafId = requestAnimationFrame(drawBg);
+  };
+
+  if (ctx && !isBootReduced(store)) {
+    rafId = requestAnimationFrame(drawBg);
+  }
+
+  const totalWait = isBootReduced(store)
+    ? (fast ? 90 : 220)
+    : Math.max(fast ? 720 : 1450, Math.min(3200, (brandCtrl.durationMs || 1600) + (fast ? 140 : 380)));
+
+  return new Promise((resolve) => {
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      timers.forEach((id) => clearTimeout(id));
+      stopScramble?.();
+      brandCtrl.cancel?.();
+      skipBtn?.removeEventListener("click", finish);
+      tasks.forEach((_, idx) => runTask(idx));
+
+      const cleanup = () => {
+        overlayEl.classList.add("hidden");
+        overlayEl.classList.remove("out", "splash-quick");
+        overlayEl.setAttribute("aria-hidden", "true");
+        overlayEl.removeAttribute("data-boot-style");
+        overlayEl.innerHTML = "";
+        resolve();
+      };
+      if (isBootReduced(store)) {
+        cleanup();
+        return;
+      }
+      overlayEl.classList.add("out");
+      timers.push(setTimeout(cleanup, 440));
+    };
+
+    skipBtn?.addEventListener("click", finish);
+    tasks.forEach((_, idx) => {
+      const at = Math.round((totalWait * 0.72 * idx) / Math.max(1, tasks.length));
+      timers.push(setTimeout(() => runTask(idx), at));
+    });
+    captions.forEach((txt, idx) => {
+      const at = Math.round((totalWait * 0.72 * idx) / captions.length);
+      timers.push(
+        setTimeout(() => {
+          if (finished || !captionEl) return;
+          stopScramble?.();
+          stopScramble = scrambleReveal(captionEl, txt, { store, durationMs: 240 });
+        }, at)
+      );
+    });
+    timers.push(setTimeout(finish, totalWait));
+  });
+}
+
+export function playBootSequence({ overlayEl, bootStyle = "orbital-kinetic", speed = "balanced", store = null, fast = false, tasks = [] }) {
+  const style = bootStyle || "orbital-kinetic";
   if (!overlayEl || style === "none") {
     try {
       tasks.forEach((fn) => fn?.());
@@ -539,6 +834,14 @@ export function playBootSequence({ overlayEl, bootStyle = "jarvis-hud", speed = 
   overlayEl.setAttribute("aria-hidden", "false");
   overlayEl.setAttribute("data-boot-style", style);
   playSoundCue("boot", store?.state?.prefs);
+
+  if (style === "orbital-kinetic") {
+    return playKineticSplashBoot({ overlayEl, speed, store, fast, tasks });
+  }
+
+  if (style === "neural-prism" || style === "cymatic-ignition") {
+    return playHybridKineticBoot({ overlayEl, style, speed, store, fast, tasks });
+  }
 
   if (CANVAS_BOOT_IDS.has(style)) {
     return playCanvasBootSequence({ overlayEl, bootStyle: style, speed, store, fast, tasks });
@@ -810,13 +1113,30 @@ export function openWelcomeScreen({ overlayEl, store, lifeState, onEnter }) {
     </div>
   `;
 
+  const atmosphericBg = `
+    <div class="kinetic-bg-stage" aria-hidden="true">
+      <div class="kinetic-grid"></div>
+      <div class="kinetic-orb o1"></div>
+      <div class="kinetic-orb o2"></div>
+      <div class="kinetic-orb o3"></div>
+    </div>
+  `;
+
+  const brandSignature = `
+    <div class="welcome-brand-row welcome-stagger" style="--w-delay:20ms;">
+      ${createOrosBrandMarkup({ size: "sm", interactive: true })}
+    </div>
+  `;
+
   if (style === "briefing-wall") {
     overlayEl.innerHTML = `
+      ${atmosphericBg}
       <div class="welcome-stage welcome-stage-wall">
         <div class="welcome-wall-left">
+          ${brandSignature}
           ${coreBlock}
           <div class="welcome-stagger" style="--w-delay:120ms;text-align:center;">
-            <div id="welcome-clock" class="welcome-clock mono tabular">${formatClock(now)}</div>
+            <div id="welcome-clock" class="welcome-clock flip-clock mono tabular"></div>
             <div class="mono" style="font-size:var(--text-xs);color:var(--text-muted);">${formatDatePt(now)}</div>
           </div>
         </div>
@@ -836,7 +1156,9 @@ export function openWelcomeScreen({ overlayEl, store, lifeState, onEnter }) {
     `;
   } else {
     overlayEl.innerHTML = `
+      ${atmosphericBg}
       <div class="welcome-stage ${style === "minimal-orb" ? "welcome-stage-minimal" : ""}">
+        ${brandSignature}
         <div class="welcome-top-meta welcome-stagger" style="--w-delay:40ms;">
           <span id="welcome-badge-fx" class="badge badge-accent welcome-top-badge">O.R.O.S. v2 · ONLINE</span>
           <span class="badge badge-secondary">ARCH LINUX · HYPRLAND</span>
@@ -846,7 +1168,7 @@ export function openWelcomeScreen({ overlayEl, store, lifeState, onEnter }) {
         ${coreBlock}
 
         <div class="welcome-copy welcome-stagger" style="--w-delay:140ms;">
-          <div id="welcome-clock" class="welcome-clock mono tabular">${formatClock(now)}</div>
+          <div id="welcome-clock" class="welcome-clock flip-clock mono tabular"></div>
           <div class="mono" style="font-size:var(--text-2xs);color:var(--text-muted);letter-spacing:0.1em;">${formatDatePt(now)}</div>
           <h1 id="welcome-title-fx" class="welcome-title">${escHtml(greeting)}, ${escHtml(operator)}.</h1>
           <p id="welcome-sub-fx" class="welcome-sub fx-typing-line">${escHtml(dc.subtitle || "Contexto operacional sincronizado. Todos os subsistemas prontos.")}</p>
@@ -859,6 +1181,26 @@ export function openWelcomeScreen({ overlayEl, store, lifeState, onEnter }) {
   }
 
   const reduced = isBootReduced(store);
+  const welcomeBrandEl = overlayEl.querySelector(".oros-brand-anim");
+  let brandCtrl = runOrosBrand(welcomeBrandEl, {
+    style: p.brandKineticStyle || "orbital-roll",
+    speed: p.animSpeed || 1.0,
+    store,
+  });
+  const onReplayWelcomeBrand = () => {
+    playSoundCue("click", p);
+    brandCtrl.cancel?.();
+    brandCtrl = runOrosBrand(welcomeBrandEl, {
+      style: p.brandKineticStyle || "orbital-roll",
+      speed: p.animSpeed || 1.0,
+      force: true,
+      store,
+    });
+  };
+  welcomeBrandEl?.addEventListener("click", onReplayWelcomeBrand);
+
+  const welcomeClockEl = overlayEl.querySelector("#welcome-clock");
+  if (welcomeClockEl) updateFlipClock(welcomeClockEl, formatClock(now), store);
   const staggers = overlayEl.querySelectorAll(".welcome-stagger");
   if (!reduced && typeof overlayEl.animate === "function") {
     staggers.forEach((el) => {
@@ -911,6 +1253,8 @@ export function openWelcomeScreen({ overlayEl, store, lifeState, onEnter }) {
     if (exited) return;
     exited = true;
     clearInterval(clockId);
+    brandCtrl.cancel?.();
+    welcomeBrandEl?.removeEventListener("click", onReplayWelcomeBrand);
     fxCleanups.forEach((fn) => fn?.());
     document.removeEventListener("keydown", onKey);
     lifeState?.pulseAttention("Entrada via Tela de Boas-Vindas");
@@ -952,7 +1296,7 @@ export function openWelcomeScreen({ overlayEl, store, lifeState, onEnter }) {
 
   clockId = setInterval(() => {
     const el = overlayEl.querySelector("#welcome-clock");
-    if (el) el.textContent = formatClock(new Date());
+    if (el) updateFlipClock(el, formatClock(new Date()), store);
   }, 1000);
 
   overlayEl.querySelectorAll("[data-welcome-go]").forEach((btn) => {

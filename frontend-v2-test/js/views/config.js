@@ -3,6 +3,20 @@
 import { WELCOME_SEEN_KEY } from "../store.js";
 import { BACKGROUND_MODES } from "../backgrounds.js";
 import { BOOT_STYLES, WELCOME_STYLES } from "../boot-welcome.js";
+import { BRAND_KINETIC_STYLES, createOrosBrandMarkup, runOrosBrand } from "../brand-kinetic.js";
+import { IMMERSION_FX_MODES } from "../immersion-fx.js";
+import {
+  VIEW_ENTRANCE_STYLES,
+  CARD_HOVER_MODES,
+  THEME_TRANSITION_MODES,
+  CURSOR_FX_MODES,
+  AMBIENT_FX_MODES,
+  KINETIC_PRESETS,
+  OPTICS_PRESETS,
+  BLUR_TARGET_MODES,
+  GLOW_STYLE_MODES,
+  animateViewEntrance,
+} from "../motion.js";
 import { playTestSound, playSoundCue } from "../sound.js";
 import {
   THEMES,
@@ -12,6 +26,7 @@ import {
   getThemePackPatch,
   wireframeForUiStyle,
   previewForBg,
+  themePreviewFxClass,
 } from "../studio-catalog.js";
 
 export { THEMES, UI_DESIGNS, NOTIF_STYLES, FONT_PAIRINGS };
@@ -46,6 +61,7 @@ const STUDIO_SECTIONS = [
   { id: "temas", label: "Temas, Pacotes & Cores", icon: "palette" },
   { id: "fundos", label: "Fundos & Atmosfera", icon: "blur_on" },
   { id: "boot", label: "Boot, Boas-Vindas & Núcleo", icon: "rocket_launch" },
+  { id: "animacoes", label: "Acervo de Animações", icon: "auto_awesome" },
   { id: "notificacoes", label: "Notificações", icon: "notifications_active" },
   { id: "dashboard", label: "Dashboard & Card", icon: "dashboard_customize" },
   { id: "acessibilidade", label: "Acessibilidade & Som", icon: "accessibility_new" },
@@ -64,8 +80,11 @@ export function render(container, { store, lifeState, shell, esc }) {
   let bootCat = "Todos";
   let showKey = false;
   let showImportBox = false;
+  let activeBrandCtrl = null;
 
   function draw() {
+    activeBrandCtrl?.cancel?.();
+    activeBrandCtrl = null;
     const p = store.state.prefs;
     const dc = store.state.dashboardConfig;
     const dw = store.state.dashboardWidgets;
@@ -127,6 +146,8 @@ export function render(container, { store, lifeState, shell, esc }) {
         return renderBackgroundsTab(p);
       case "boot":
         return renderBootTab(p);
+      case "animacoes":
+        return renderAnimationsVaultTab(p);
       case "notificacoes":
         return renderNotificationsTab(p);
       case "dashboard":
@@ -296,7 +317,7 @@ export function render(container, { store, lifeState, shell, esc }) {
             .map(
               (t) => `
             <button type="button" data-pick-theme="${esc(t.id)}" class="panel-quiet panel-selectable studio-card ${p.theme === t.id ? "selected" : ""}">
-              <div class="theme-swatch-stage" style="background:radial-gradient(circle at 82% 20%, ${t.p}38, transparent 58%), radial-gradient(circle at 18% 88%, ${t.s}2c, transparent 58%), linear-gradient(145deg, ${t.surface}, ${t.bg});">
+              <div class="theme-swatch-stage ${themePreviewFxClass(t)}" style="--tc-p:${t.p};--tc-s:${t.s};background:radial-gradient(circle at 82% 20%, ${t.p}38, transparent 58%), radial-gradient(circle at 18% 88%, ${t.s}2c, transparent 58%), linear-gradient(145deg, ${t.surface}, ${t.bg});">
                 <div class="swatch-mini-bar">
                   <span class="swatch-dots">
                     <i style="background:${t.p}"></i>
@@ -348,6 +369,123 @@ export function render(container, { store, lifeState, shell, esc }) {
               ).join("")}
               <input id="cfg-sec-picker" type="color" class="color-picker-chip" value="${esc(p.secondary || activeThemeMeta.s)}" title="Cor secundária personalizada">
             </div>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  const GLOW_SWATCHES = ["", "#00f0ff", "#a855f7", "#00ffaa", "#f59e0b", "#ff2e63", "#38bdf8", "#ffffff"];
+
+  function renderOpticsPanel(p) {
+    const blurVal = Number(p.surfaceBlur ?? 14);
+    const opacityVal = Number(p.surfaceOpacity ?? 78);
+    const satVal = Number(p.surfaceSaturate ?? 145);
+    const glowVal = Number(p.glowIntensity ?? 55);
+    const blurTarget = p.blurTargets || "all";
+    const glowStyle = p.glowStyle || "dual";
+    const glowColor = p.glowColorOverride || "";
+
+    return `
+      <section class="panel corner-tick no-tilt">
+        <header class="panel-head">
+          <div>
+            <h3 class="panel-title">Vidro, Desfoque (Blur) &amp; Glow · Independente do Tema</h3>
+            <p class="panel-sub">Aplicado globalmente em barra lateral, header, painéis, botões e popovers — preservado ao trocar de tema</p>
+          </div>
+          <button type="button" id="cfg-reset-optics" class="btn btn-sm btn-ghost">Restaurar Óptica</button>
+        </header>
+
+        <div class="kinetic-preset-grid">
+          ${OPTICS_PRESETS.map(
+            (op) => `
+            <button type="button" class="panel-quiet panel-selectable studio-card" data-apply-optics-preset="${esc(op.id)}">
+              <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+                <strong style="font-size:var(--text-xs);">${esc(op.name)}</strong>
+                <span class="badge badge-accent">${esc(op.tag)}</span>
+              </div>
+              <span style="font-size:11px;color:var(--text-soft);">${esc(op.desc)}</span>
+            </button>`
+          ).join("")}
+        </div>
+
+        <div class="motion-studio-grid">
+          <div class="optics-preview-stage">
+            <div class="optics-preview-orbs" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <div class="optics-preview-card">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong style="font-size:var(--text-xs);">Superfície Óptica O.R.O.S.</strong>
+                <span class="badge badge-accent">LIVE</span>
+              </div>
+              <span class="mono" id="cfg-optics-live-readout" style="font-size:11px;color:var(--text-soft);">BLUR ${blurVal}px · VIDRO ${opacityVal}% · GLOW ${glowVal}%</span>
+              <div class="meter-track"><div class="meter-fill" style="width:72%;"></div></div>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                <span class="kicker">DESFOQUE (BACKDROP BLUR)</span>
+                <span id="cfg-surface-blur-val" class="mono" style="font-size:var(--text-xs);color:var(--accent);">${blurVal}px</span>
+              </div>
+              <input id="cfg-surface-blur" type="range" min="0" max="36" step="1" value="${blurVal}" style="width:100%;">
+            </div>
+
+            <div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                <span class="kicker">TRANSPARÊNCIA / OPACIDADE DO VIDRO</span>
+                <span id="cfg-surface-opacity-val" class="mono" style="font-size:var(--text-xs);color:var(--accent);">${opacityVal}%</span>
+              </div>
+              <input id="cfg-surface-opacity" type="range" min="35" max="100" step="1" value="${opacityVal}" style="width:100%;">
+            </div>
+
+            <div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                <span class="kicker">SATURAÇÃO DO VIDRO</span>
+                <span id="cfg-surface-saturate-val" class="mono" style="font-size:var(--text-xs);color:var(--secondary);">${satVal}%</span>
+              </div>
+              <input id="cfg-surface-saturate" type="range" min="100" max="220" step="5" value="${satVal}" style="width:100%;">
+            </div>
+
+            <div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                <span class="kicker">INTENSIDADE DO GLOW NO SISTEMA</span>
+                <span id="cfg-glow-intensity-val" class="mono" style="font-size:var(--text-xs);color:var(--accent);">${glowVal}%</span>
+              </div>
+              <input id="cfg-glow-intensity" type="range" min="0" max="100" step="2" value="${glowVal}" style="width:100%;">
+            </div>
+          </div>
+        </div>
+
+        <div class="grid-12">
+          <div class="col-span-6">
+            <span class="kicker" style="display:block;margin-bottom:6px;">APLICAR DESFOQUE EM</span>
+            <div class="chip-row">
+              ${BLUR_TARGET_MODES.map(
+                (m) => `<button type="button" class="chip ${blurTarget === m.id ? "active" : ""}" data-pick-blur-target="${esc(m.id)}" title="${esc(m.desc)}">${esc(m.name)}</button>`
+              ).join("")}
+            </div>
+          </div>
+
+          <div class="col-span-6">
+            <span class="kicker" style="display:block;margin-bottom:6px;">ESTILO DO GLOW</span>
+            <div class="chip-row">
+              ${GLOW_STYLE_MODES.map(
+                (g) => `<button type="button" class="chip ${glowStyle === g.id ? "active" : ""}" data-pick-glow-style="${esc(g.id)}" title="${esc(g.desc)}">${esc(g.name)}</button>`
+              ).join("")}
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding-top:4px;">
+          <span class="kicker">COR DO GLOW INDEPENDENTE (${glowColor ? esc(glowColor) : "SEGUE O TEMA ATIVO"})</span>
+          <div class="chip-row">
+            ${GLOW_SWATCHES.map(
+              (col) => `<button type="button" class="swatch-btn ${glowColor === col ? "active" : ""}" data-pick-glow-color="${col}" title="${col || "Seguir cor do tema"}" style="background:${col || "var(--surface-highest)"};"></button>`
+            ).join("")}
+            <input id="cfg-glow-color-picker" type="color" class="color-picker-chip" value="${esc(glowColor || "#00f0ff")}" title="Cor personalizada do glow">
           </div>
         </div>
       </section>
@@ -430,6 +568,8 @@ export function render(container, { store, lifeState, shell, esc }) {
           </label>
         </article>
       </section>
+
+      ${renderOpticsPanel(p)}
     `;
   }
 
@@ -440,7 +580,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         <header class="panel-head">
           <div>
             <h2 class="panel-title">Telas de Carregamento / Boot (${BOOT_STYLES.length} Sequências)</h2>
-            <p class="panel-sub">Todas as 14 sequências do O.R.O.S. atual + 5 sequências v2 com o Núcleo 3D</p>
+            <p class="panel-sub">Ignição Cinética O.R.O.S. + 14 sequências do O.R.O.S. atual + 5 sequências v2 com o Núcleo 3D</p>
           </div>
           <div class="chip-row">
             ${["Todos", "JARVIS / Core", "Canvas Sci-Fi", "Terminal", "Rápido"]
@@ -467,6 +607,14 @@ export function render(container, { store, lifeState, shell, esc }) {
             .map(
               (b) => `
             <div class="panel-quiet panel-selectable studio-card ${p.bootStyle === b.id ? "selected" : ""}" data-pick-boot="${esc(b.id)}">
+              ${
+                b.id === "orbital-kinetic" || b.id === "neural-prism" || b.id === "cymatic-ignition"
+                  ? `<div class="preview-thumb-box kinetic-boot-preview kbp-${esc(b.id)}">
+                       <span class="kbp-ring"></span>
+                       <span class="kbp-txt mono">O.R.O.S.</span>
+                     </div>`
+                  : ""
+              }
               <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
                 <strong style="font-size:var(--text-sm);">${esc(b.name)}</strong>
                 <span class="badge ${p.bootStyle === b.id ? "badge-accent" : ""}">${esc(b.tag)}</span>
@@ -532,6 +680,206 @@ export function render(container, { store, lifeState, shell, esc }) {
               .join("")}
           </div>
         </article>
+      </section>
+    `;
+  }
+
+  function renderAnimationsVaultTab(p) {
+    const newBgIds = ["flow-field", "ferrofluid", "gravity-orbits", "boids-flock", "metaballs", "hypercube-4d", "cymatic-grid", "sakura-embers"];
+    const newBgs = BACKGROUND_MODES.filter((b) => newBgIds.includes(b.id));
+    const sigBoots = BOOT_STYLES.filter((b) => ["orbital-kinetic", "neural-prism", "cymatic-ignition"].includes(b.id));
+
+    return `
+      <section class="panel corner-tick">
+        <header class="panel-head">
+          <div>
+            <h2 class="panel-title">Acervo de Animações &amp; Coreografias (${BRAND_KINETIC_STYLES.length} Logos · ${IMMERSION_FX_MODES.length} Imersão · ${THEME_TRANSITION_MODES.length} Transições · ${BACKGROUND_MODES.length} Fundos)</h2>
+            <p class="panel-sub">Combos 1-clique e laboratório ao vivo para cada dimensão cinética do O.R.O.S.</p>
+          </div>
+          <button type="button" id="cfg-kinetic-surprise" class="btn btn-sm btn-secondary">
+            <span class="material-symbols-outlined" aria-hidden="true">auto_awesome</span>
+            <span>Surpreenda-me Cinético</span>
+          </button>
+        </header>
+
+        <div class="kinetic-preset-grid">
+          ${KINETIC_PRESETS.map(
+            (kp) => `
+            <button type="button" class="panel-quiet panel-selectable studio-card" data-apply-kinetic-preset="${esc(kp.id)}">
+              <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+                <strong style="font-size:var(--text-sm);">${esc(kp.name)}</strong>
+                <span class="badge badge-accent">${esc(kp.tag)}</span>
+              </div>
+              <span style="font-size:var(--text-xs);color:var(--text-soft);">${esc(kp.desc)}</span>
+            </button>`
+          ).join("")}
+        </div>
+      </section>
+
+      ${renderOpticsPanel(p)}
+
+      <section class="panel corner-tick no-tilt">
+        <header class="panel-head">
+          <div>
+            <h3 class="panel-title">Logotipo Cinético O.R.O.S. (${BRAND_KINETIC_STYLES.length} Coreografias Físicas)</h3>
+            <p class="panel-sub">Clique diretamente no emblema ou escolha uma física para testar na hora</p>
+          </div>
+          <button type="button" id="cfg-replay-brand-btn" class="btn btn-sm btn-primary">Reproduzir Logo</button>
+        </header>
+
+        <div class="motion-studio-grid">
+          <div class="motion-brand-stage" id="cfg-brand-stage">
+            ${createOrosBrandMarkup({ size: "md", interactive: true, subtitle: "CLIQUE NO LOGOTIPO PARA REPRODUZIR" })}
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:14px;">
+            <div>
+              <span class="kicker" style="display:block;margin-bottom:6px;">COREOGRAFIA DE ENTRADA DO LOGOTIPO</span>
+              <div class="chip-row">
+                ${BRAND_KINETIC_STYLES.map(
+                  (b) => `<button type="button" class="chip ${(p.brandKineticStyle || "orbital-roll") === b.id ? "active" : ""}" data-pick-brand-style="${esc(b.id)}" title="${esc(b.desc)}">${esc(b.name)}</button>`
+                ).join("")}
+              </div>
+            </div>
+
+            <div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                <span class="kicker">VELOCIDADE GLOBAL DAS ANIMAÇÕES</span>
+                <span id="cfg-anim-spd-val" class="mono" style="font-size:var(--text-xs);color:var(--accent);">${Number(p.animSpeed || 1).toFixed(2)}x</span>
+              </div>
+              <input id="cfg-anim-speed" type="range" min="0.5" max="2.0" step="0.1" value="${p.animSpeed ?? 1.0}" style="width:100%;">
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="grid-12">
+        <article class="panel col-span-6">
+          <header class="panel-head">
+            <div>
+              <h3 class="panel-title">Câmara de Imersão (${IMMERSION_FX_MODES.length} Auras &amp; Holodeck FX)</h3>
+              <p class="panel-sub">Camada viva ao redor do Núcleo 3D na aba Immersion</p>
+            </div>
+            <button type="button" id="cfg-go-immersion-fx" class="btn btn-sm btn-primary">Abrir Imersão</button>
+          </header>
+          <div class="studio-card-grid">
+            ${IMMERSION_FX_MODES.map(
+              (m) => `
+              <button type="button" class="panel-quiet panel-selectable studio-card ${(p.immersionFx || "holodeck-halo") === m.id ? "selected" : ""}" data-pick-imm-fx="${esc(m.id)}">
+                <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+                  <strong style="font-size:var(--text-xs);">${esc(m.name)}</strong>
+                  <span class="badge ${(p.immersionFx || "holodeck-halo") === m.id ? "badge-accent" : ""}">${esc(m.tag)}</span>
+                </div>
+                <span style="font-size:11px;color:var(--text-soft);">${esc(m.desc)}</span>
+              </button>`
+            ).join("")}
+          </div>
+        </article>
+
+        <article class="panel col-span-6">
+          <header class="panel-head">
+            <div>
+              <h3 class="panel-title">Transição de Temas (${THEME_TRANSITION_MODES.length} Efeitos Morph)</h3>
+              <p class="panel-sub">Coreografia usada ao trocar de tema ou pacote de cores</p>
+            </div>
+            <button type="button" id="cfg-test-theme-trans" class="btn btn-sm btn-secondary">Testar Transição</button>
+          </header>
+          <div class="studio-card-grid">
+            ${THEME_TRANSITION_MODES.map(
+              (t) => `
+              <button type="button" class="panel-quiet panel-selectable studio-card ${(p.themeTransition || "radial-wave") === t.id ? "selected" : ""}" data-pick-theme-trans="${esc(t.id)}">
+                <strong style="font-size:var(--text-xs);">${esc(t.name)}</strong>
+                <span style="font-size:11px;color:var(--text-soft);">${esc(t.desc)}</span>
+              </button>`
+            ).join("")}
+          </div>
+        </article>
+      </section>
+
+      <section class="grid-12">
+        <article class="panel col-span-6">
+          <header class="panel-head">
+            <div>
+              <h3 class="panel-title">Entrada das Telas (${VIEW_ENTRANCE_STYLES.length}) &amp; Física de Cards (${CARD_HOVER_MODES.length})</h3>
+              <p class="panel-sub">Como os módulos aterrissam e reagem ao ponteiro</p>
+            </div>
+            <button type="button" id="cfg-test-entrance-btn" class="btn btn-sm">Testar Entrada</button>
+          </header>
+          <div>
+            <span class="kicker" style="display:block;margin-bottom:6px;">ENTRADA DOS MÓDULOS</span>
+            <div class="chip-row">
+              ${VIEW_ENTRANCE_STYLES.map(
+                (v) => `<button type="button" class="chip ${(p.viewEntrance || "orbital-wave") === v.id ? "active" : ""}" data-pick-entrance="${esc(v.id)}" title="${esc(v.desc)}">${esc(v.name)}</button>`
+              ).join("")}
+            </div>
+          </div>
+          <div>
+            <span class="kicker" style="display:block;margin-bottom:6px;">FÍSICA DE HOVER NOS CARDS</span>
+            <div class="chip-row">
+              ${CARD_HOVER_MODES.map(
+                (h) => `<button type="button" class="chip ${(p.cardHoverFx || "tilt-3d") === h.id ? "active" : ""}" data-pick-hover-fx="${esc(h.id)}" title="${esc(h.desc)}">${esc(h.name)}</button>`
+              ).join("")}
+            </div>
+          </div>
+        </article>
+
+        <article class="panel col-span-6">
+          <h3 class="panel-title">Ponteiro &amp; Camadas Atmosféricas</h3>
+          <div>
+            <span class="kicker" style="display:block;margin-bottom:6px;">EFEITO DO PONTEIRO GLOBAL</span>
+            <div class="chip-row">
+              ${CURSOR_FX_MODES.map(
+                (c) => `<button type="button" class="chip ${(p.cursorFx || "aura") === c.id ? "active" : ""}" data-pick-cursor-fx="${esc(c.id)}" title="${esc(c.desc)}">${esc(c.name)}</button>`
+              ).join("")}
+            </div>
+          </div>
+          <div>
+            <span class="kicker" style="display:block;margin-bottom:6px;">ATMOSFERA DA JANELA</span>
+            <div class="chip-row">
+              ${AMBIENT_FX_MODES.map(
+                (a) => `<button type="button" class="chip ${(p.ambientFx || "none") === a.id ? "active" : ""}" data-pick-ambient-fx="${esc(a.id)}" title="${esc(a.desc)}">${esc(a.name)}</button>`
+              ).join("")}
+            </div>
+          </div>
+          <label class="a11y-row" style="cursor:pointer;">
+            <span><strong>Efeitos de Escrita &amp; Decodificação</strong><br><small style="color:var(--text-soft);">Typewriter, Scramble HUD e contagem numérica</small></span>
+            <input id="cfg-text-effects-vault" type="checkbox" ${p.textEffects !== false ? "checked" : ""}>
+          </label>
+        </article>
+      </section>
+
+      <section class="panel">
+        <header class="panel-head">
+          <div>
+            <h3 class="panel-title">Destaques do Acervo: 8 Novos Fundos Generativos &amp; 3 Boots Signature</h3>
+            <p class="panel-sub">Teste instantaneamente sem sair desta tela</p>
+          </div>
+          <button type="button" id="cfg-admire-vault-bg" class="btn btn-sm btn-secondary">Admirar Fundo Atual</button>
+        </header>
+        <div class="studio-card-grid">
+          ${newBgs
+            .map(
+              (b) => `
+            <div data-pick-bg="${esc(b.id)}" class="panel-quiet panel-selectable studio-card ${p.bgMode === b.id ? "selected" : ""}">
+              <div class="preview-thumb-box">${previewForBg(b.id)}</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+                <strong style="font-size:var(--text-xs);">${esc(b.name)}</strong>
+                <span class="badge ${p.bgMode === b.id ? "badge-accent" : ""}">${esc(b.cat.toUpperCase())}</span>
+              </div>
+              <div style="display:flex;justify-content:flex-end;">
+                <button type="button" class="btn btn-sm btn-ghost" data-admire-bg="${esc(b.id)}">Admirar</button>
+              </div>
+            </div>`
+            )
+            .join("")}
+        </div>
+        <div class="chip-row" style="padding-top:4px;">
+          ${sigBoots
+            .map(
+              (b) => `<button type="button" class="btn btn-sm ${p.bootStyle === b.id ? "btn-primary" : ""}" data-run-boot="${esc(b.id)}">Testar Boot: ${esc(b.name)}</button>`
+            )
+            .join("")}
+        </div>
       </section>
     `;
   }
@@ -801,6 +1149,7 @@ export function render(container, { store, lifeState, shell, esc }) {
           <div class="chip-row">
             <button type="button" id="cfg-test-sound-boot" class="btn btn-sm btn-secondary">Testar Som de Boot</button>
             <button type="button" id="cfg-test-sound-notif" class="btn btn-sm">Testar Chime</button>
+            <button type="button" id="cfg-open-anim-vault" class="btn btn-sm btn-primary">Abrir Acervo de Animações</button>
           </div>
         </article>
       </section>
@@ -1016,12 +1365,13 @@ export function render(container, { store, lifeState, shell, esc }) {
       btn.addEventListener("click", () => { themeCat = btn.getAttribute("data-theme-cat"); draw(); });
     });
     container.querySelectorAll("[data-pick-theme]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", (e) => {
         const themeId = btn.getAttribute("data-pick-theme");
         const meta = THEMES.find((t) => t.id === themeId);
         const asPack = store.state.prefs.applyThemeAsPack !== false;
         const patch = asPack ? getThemePackPatch(themeId) : { theme: themeId, accent: "", secondary: "" };
-        store.updatePrefs(patch);
+        if (typeof shell?.applyThemePatch === "function") shell.applyThemePatch(patch, e);
+        else store.updatePrefs(patch);
         shell.notifyUser({
           title: `${asPack ? "Pacote" : "Paleta"} ${meta?.name || themeId}`,
           detail: meta?.desc || "",
@@ -1247,6 +1597,208 @@ export function render(container, { store, lifeState, shell, esc }) {
     container.querySelector("#cfg-test-sound-boot")?.addEventListener("click", () => playTestSound(store.state.prefs, "boot"));
     container.querySelector("#cfg-test-sound-notif")?.addEventListener("click", () => playTestSound(store.state.prefs, "notif-success"));
 
+    // Estúdio de Movimento & Coreografia Cinética
+    const cfgBrandEl = container.querySelector("#cfg-brand-stage .oros-brand-anim");
+    const runCfgBrand = (force = false) => {
+      if (!cfgBrandEl) return;
+      activeBrandCtrl?.cancel?.();
+      activeBrandCtrl = runOrosBrand(cfgBrandEl, {
+        style: store.state.prefs.brandKineticStyle || "orbital-roll",
+        speed: store.state.prefs.animSpeed || 1.0,
+        force,
+        store,
+      });
+    };
+    if (cfgBrandEl) {
+      requestAnimationFrame(() => runCfgBrand(false));
+      cfgBrandEl.addEventListener("click", () => runCfgBrand(true));
+    }
+    container.querySelector("#cfg-replay-brand-btn")?.addEventListener("click", () => runCfgBrand(true));
+    container.querySelector("#cfg-test-entrance-btn")?.addEventListener("click", () => {
+      animateViewEntrance(container, 280, 1.0, store);
+    });
+    container.querySelectorAll("[data-pick-brand-style]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        store.updatePrefs({ brandKineticStyle: btn.getAttribute("data-pick-brand-style") });
+        draw();
+      });
+    });
+    container.querySelector("#cfg-anim-speed")?.addEventListener("input", (e) => {
+      const v = Number(e.target.value);
+      const lbl = container.querySelector("#cfg-anim-spd-val");
+      if (lbl) lbl.textContent = `${v.toFixed(2)}x`;
+      store.updatePrefs({ animSpeed: v });
+    });
+    container.querySelectorAll("[data-pick-entrance]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        store.updatePrefs({ viewEntrance: btn.getAttribute("data-pick-entrance") });
+        draw();
+        animateViewEntrance(container, 280, 1.0, store);
+      });
+    });
+    container.querySelectorAll("[data-pick-hover-fx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        store.updatePrefs({ cardHoverFx: btn.getAttribute("data-pick-hover-fx") });
+        draw();
+      });
+    });
+    container.querySelector("#cfg-open-anim-vault")?.addEventListener("click", () => {
+      activeSection = "animacoes";
+      draw();
+    });
+    container.querySelector("#cfg-kinetic-surprise")?.addEventListener("click", (e) => {
+      const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+      const patch = {
+        brandKineticStyle: pick(BRAND_KINETIC_STYLES).id,
+        immersionFx: pick(IMMERSION_FX_MODES).id,
+        themeTransition: pick(THEME_TRANSITION_MODES).id,
+        viewEntrance: pick(VIEW_ENTRANCE_STYLES.filter((v) => v.id !== "none")).id,
+        cardHoverFx: pick(CARD_HOVER_MODES.filter((h) => h.id !== "none")).id,
+        cursorFx: pick(CURSOR_FX_MODES.filter((c) => c.id !== "none")).id,
+        ambientFx: pick(AMBIENT_FX_MODES).id,
+        bgMode: pick(BACKGROUND_MODES.filter((b) => b.id !== "solid")).id,
+        theme: pick(THEMES).id,
+      };
+      shell.applyThemePatch(patch, e);
+      draw();
+    });
+    container.querySelectorAll("[data-apply-kinetic-preset]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        const preset = KINETIC_PRESETS.find((k) => k.id === btn.getAttribute("data-apply-kinetic-preset"));
+        if (!preset) return;
+        shell.applyThemePatch(preset.patch, e);
+        shell.notifyUser({
+          title: `Preset ${preset.name}`,
+          detail: preset.desc,
+          module: "Acervo",
+          statusLabel: preset.tag,
+          level: "success",
+        });
+        draw();
+      });
+    });
+    container.querySelectorAll("[data-pick-imm-fx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        store.updatePrefs({ immersionFx: btn.getAttribute("data-pick-imm-fx") });
+        draw();
+      });
+    });
+    container.querySelector("#cfg-go-immersion-fx")?.addEventListener("click", () => shell.navigate("immersion"));
+    container.querySelectorAll("[data-pick-theme-trans]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        const tr = btn.getAttribute("data-pick-theme-trans");
+        store.updatePrefs({ themeTransition: tr });
+        draw();
+      });
+    });
+    container.querySelector("#cfg-test-theme-trans")?.addEventListener("click", (e) => {
+      const idx = THEMES.findIndex((t) => t.id === store.state.prefs.theme);
+      const nextTheme = THEMES[(Math.max(0, idx) + 1) % THEMES.length];
+      shell.applyThemePatch({ theme: nextTheme.id, accent: "", secondary: "" }, e);
+      draw();
+    });
+    container.querySelectorAll("[data-pick-cursor-fx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cfx = btn.getAttribute("data-pick-cursor-fx");
+        store.updatePrefs({ cursorFx: cfx, ambientCursorAura: cfx !== "none" });
+        draw();
+      });
+    });
+    container.querySelectorAll("[data-pick-ambient-fx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        store.updatePrefs({ ambientFx: btn.getAttribute("data-pick-ambient-fx") });
+        draw();
+      });
+    });
+    container.querySelector("#cfg-text-effects-vault")?.addEventListener("change", (e) => {
+      store.updatePrefs({ textEffects: e.target.checked });
+    });
+    container.querySelector("#cfg-admire-vault-bg")?.addEventListener("click", () => shell.toggleAdmireBg(true));
+
+    // Óptica Independente (Vidro, Blur & Glow)
+    const syncOpticsReadout = () => {
+      const r = container.querySelector("#cfg-optics-live-readout");
+      if (r) {
+        const sp = store.state.prefs;
+        r.textContent = `BLUR ${sp.surfaceBlur ?? 14}px · VIDRO ${sp.surfaceOpacity ?? 78}% · GLOW ${sp.glowIntensity ?? 55}%`;
+      }
+    };
+    container.querySelector("#cfg-surface-blur")?.addEventListener("input", (e) => {
+      const v = Number(e.target.value);
+      const lbl = container.querySelector("#cfg-surface-blur-val");
+      if (lbl) lbl.textContent = `${v}px`;
+      store.updatePrefs({ surfaceBlur: v });
+      syncOpticsReadout();
+    });
+    container.querySelector("#cfg-surface-opacity")?.addEventListener("input", (e) => {
+      const v = Number(e.target.value);
+      const lbl = container.querySelector("#cfg-surface-opacity-val");
+      if (lbl) lbl.textContent = `${v}%`;
+      store.updatePrefs({ surfaceOpacity: v });
+      syncOpticsReadout();
+    });
+    container.querySelector("#cfg-surface-saturate")?.addEventListener("input", (e) => {
+      const v = Number(e.target.value);
+      const lbl = container.querySelector("#cfg-surface-saturate-val");
+      if (lbl) lbl.textContent = `${v}%`;
+      store.updatePrefs({ surfaceSaturate: v });
+    });
+    container.querySelector("#cfg-glow-intensity")?.addEventListener("input", (e) => {
+      const v = Number(e.target.value);
+      const lbl = container.querySelector("#cfg-glow-intensity-val");
+      if (lbl) lbl.textContent = `${v}%`;
+      store.updatePrefs({ glowIntensity: v });
+      syncOpticsReadout();
+    });
+    container.querySelectorAll("[data-pick-blur-target]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        store.updatePrefs({ blurTargets: btn.getAttribute("data-pick-blur-target") });
+        draw();
+      });
+    });
+    container.querySelectorAll("[data-pick-glow-style]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        store.updatePrefs({ glowStyle: btn.getAttribute("data-pick-glow-style") });
+        draw();
+      });
+    });
+    container.querySelectorAll("[data-pick-glow-color]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        store.updatePrefs({ glowColorOverride: btn.getAttribute("data-pick-glow-color") });
+        draw();
+      });
+    });
+    container.querySelector("#cfg-glow-color-picker")?.addEventListener("input", (e) => {
+      store.updatePrefs({ glowColorOverride: e.target.value });
+    });
+    container.querySelectorAll("[data-apply-optics-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const op = OPTICS_PRESETS.find((x) => x.id === btn.getAttribute("data-apply-optics-preset"));
+        if (!op) return;
+        store.updatePrefs(op.patch);
+        shell.notifyUser({
+          title: `Óptica: ${op.name}`,
+          detail: op.desc,
+          module: "Studio",
+          statusLabel: op.tag,
+          level: "info",
+        });
+        draw();
+      });
+    });
+    container.querySelector("#cfg-reset-optics")?.addEventListener("click", () => {
+      store.updatePrefs({
+        surfaceBlur: 14,
+        surfaceOpacity: 78,
+        surfaceSaturate: 145,
+        blurTargets: "all",
+        glowIntensity: 55,
+        glowStyle: "dual",
+        glowColorOverride: "",
+      });
+      draw();
+    });
+
     // Tab 8: Sistema
     container.querySelector("#cfg-voice-profile")?.addEventListener("change", (e) => store.updatePrefs({ voiceProfile: e.target.value }));
     container.querySelector("#cfg-speech-rate")?.addEventListener("input", (e) => {
@@ -1281,5 +1833,8 @@ export function render(container, { store, lifeState, shell, esc }) {
   }
 
   draw();
-  return () => {};
+  return () => {
+    activeBrandCtrl?.cancel?.();
+    activeBrandCtrl = null;
+  };
 }

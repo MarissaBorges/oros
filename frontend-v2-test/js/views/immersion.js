@@ -3,9 +3,19 @@
 import { mountOrosCore } from "../core-engine.js";
 import { LIFE_STATES } from "../life-state.js";
 import { scrambleReveal, typewriteOnce } from "../text-fx.js";
+import { IMMERSION_FX_MODES, mountImmersionFx } from "../immersion-fx.js";
+import { isMotionDisabled, animateElementPop } from "../motion.js";
+
+const SLOT_OFFSET = {
+  tl: "translate(-24px, -16px) scale(0.95)",
+  tr: "translate(24px, -16px) scale(0.95)",
+  bl: "translate(-24px, 16px) scale(0.95)",
+  br: "translate(24px, 16px) scale(0.95)",
+};
 
 export function render(container, { store, lifeState, shell, esc }) {
   let coreCtrl = null;
+  let immFxCtrl = null;
   let unsubLife = null;
   let unsubStore = null;
   let zenMode = false;
@@ -14,18 +24,38 @@ export function render(container, { store, lifeState, shell, esc }) {
   let lastOrosLine = "Contratos verificados, Senhor. 14 testes unitários passaram e a nota do Vault está pronta no quadrante.";
   let diffApplied = false;
   let voiceTimer = null;
+  let cycleTimers = [];
   let stopOrosFx = null;
   let stopHudFx = null;
+
+  function clearCycleTimers() {
+    cycleTimers.forEach((id) => clearTimeout(id));
+    cycleTimers = [];
+  }
+
+  function animateSlotReveal(el, slotKey) {
+    if (!el || isMotionDisabled(store) || typeof el.animate !== "function") return;
+    el.animate(
+      [
+        { opacity: 0, transform: SLOT_OFFSET[slotKey] || "scale(0.96)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 280, easing: "cubic-bezier(0.16, 1, 0.3, 1)", fill: "backwards" }
+    );
+  }
 
   function draw() {
     const s = store.state;
     const curLife = lifeState.getState();
     const meta = LIFE_STATES[curLife] || LIFE_STATES.idle;
     const isListening = curLife === "listening";
+    const activeImmFx = s.prefs.immersionFx || "holodeck-halo";
 
     container.innerHTML = `
-      <div class="immersion-stage">
-        <div class="module-toolbar">
+      <div class="immersion-stage" id="imm-stage-root">
+        <canvas id="imm-fx-canvas" class="imm-fx-canvas" aria-hidden="true"></canvas>
+
+        <div class="module-toolbar" style="position:relative;z-index:2;">
           <div class="chip-row">
             <span class="badge badge-accent">VOZ FULL-DUPLEX · PIPEWIRE</span>
             <span class="badge">FASTER-WHISPER + PIPER (${esc(s.prefs.voiceProfile)})</span>
@@ -39,7 +69,7 @@ export function render(container, { store, lifeState, shell, esc }) {
           </div>
         </div>
 
-        <div class="immersion-grid ${zenMode ? "zen-mode" : ""}">
+        <div class="immersion-grid ${zenMode ? "zen-mode" : ""}" style="position:relative;z-index:2;">
           <!-- SLOT TL: CODE / DIFF -->
           <article id="imm-slot-tl" class="panel immersion-slot slot-tl ${zenMode || hiddenSlots.has("tl") ? "hidden" : ""}">
             <header class="panel-head">
@@ -67,7 +97,26 @@ export function render(container, { store, lifeState, shell, esc }) {
             </div>
 
             <div id="imm-core-frame" class="immersion-core-frame" title="Clique no Núcleo para alternar captura de voz (Alt+V) · Arraste para girar 3D">
-              <svg id="imm-core-svg" style="width:100%;height:100%;" role="img" aria-label="Núcleo sináptico-orbital centralizado"></svg>
+              <div id="imm-core-halo" class="imm-core-halo" aria-hidden="true"></div>
+              <svg id="imm-core-svg" style="width:100%;height:100%;position:relative;z-index:2;" role="img" aria-label="Núcleo sináptico-orbital centralizado"></svg>
+            </div>
+
+            <div class="imm-fx-controls">
+              <div class="chip-row" style="justify-content:center;">
+                ${IMMERSION_FX_MODES.map(
+                  (m) => `<button type="button" class="chip ${activeImmFx === m.id ? "active" : ""}" data-pick-imm-fx="${esc(m.id)}" title="${esc(m.desc)}">${esc(m.name)}</button>`
+                ).join("")}
+              </div>
+              <div class="chip-row" style="justify-content:center;">
+                <button type="button" id="imm-supernova-btn" class="btn btn-sm btn-secondary">
+                  <span class="material-symbols-outlined" aria-hidden="true">flare</span>
+                  <span>Supernova Ping</span>
+                </button>
+                <button type="button" id="imm-cycle-btn" class="btn btn-sm">
+                  <span class="material-symbols-outlined" aria-hidden="true">cycle</span>
+                  <span>Ciclo Cognitivo</span>
+                </button>
+              </div>
             </div>
 
             <p class="mono" style="margin:0;font-size:var(--text-2xs);color:var(--text-muted);">
@@ -153,26 +202,96 @@ export function render(container, { store, lifeState, shell, esc }) {
       onClick: () => runVoiceCycle(),
     });
 
+    immFxCtrl?.destroy();
+    immFxCtrl = mountImmersionFx({
+      stageEl: container.querySelector("#imm-stage-root"),
+      canvasEl: container.querySelector("#imm-fx-canvas"),
+      haloEl: container.querySelector("#imm-core-halo"),
+      store,
+      lifeState,
+    });
+
+    container.querySelectorAll("[data-pick-imm-fx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const modeId = btn.getAttribute("data-pick-imm-fx");
+        store.updatePrefs({ immersionFx: modeId });
+        immFxCtrl?.setMode(modeId);
+        container.querySelectorAll("[data-pick-imm-fx]").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-pick-imm-fx") === modeId);
+        });
+        immFxCtrl?.pulseBurst();
+      });
+    });
+
+    container.querySelector("#imm-supernova-btn")?.addEventListener("click", () => {
+      coreCtrl?.burst(1.25);
+      immFxCtrl?.pulseBurst();
+      lifeState.pulseAttention("Supernova Ping na Câmara");
+      store.emitEvent("CORE", "core.supernova_ping", { fx: store.state.prefs.immersionFx }, 1.2);
+    });
+
+    container.querySelector("#imm-cycle-btn")?.addEventListener("click", () => {
+      clearCycleTimers();
+      const seq = [
+        { delay: 0, st: "listening", reason: "Ciclo: escuta ativa" },
+        { delay: 1100, st: "thinking", reason: "Ciclo: raciocínio neural" },
+        { delay: 2200, st: "executing", reason: "Ciclo: orquestrando ferramentas" },
+        { delay: 3300, st: "communicating", reason: "Ciclo: síntese vocal Piper" },
+        { delay: 4600, st: "idle", reason: "Ciclo concluído" },
+      ];
+      seq.forEach((step) => {
+        cycleTimers.push(
+          setTimeout(() => {
+            lifeState.set(step.st, { source: "IMMERSION", reason: step.reason });
+            if (step.st === "thinking" || step.st === "communicating") {
+              coreCtrl?.burst(0.75);
+              immFxCtrl?.pulseBurst();
+            }
+          }, step.delay)
+        );
+      });
+    });
+
     container.querySelector("#imm-toggle-zen")?.addEventListener("click", () => {
       zenMode = !zenMode;
       draw();
+      animateElementPop(container.querySelector("#imm-core-frame"), store);
     });
 
     container.querySelector("#imm-show-all")?.addEventListener("click", () => {
       zenMode = false;
       hiddenSlots.clear();
       draw();
+      ["tl", "tr", "bl", "br"].forEach((k) => animateSlotReveal(container.querySelector(`#imm-slot-${k}`), k));
     });
 
     container.querySelectorAll("[data-hide-slot]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        hiddenSlots.add(btn.getAttribute("data-hide-slot"));
+        const key = btn.getAttribute("data-hide-slot");
+        const slotEl = container.querySelector(`#imm-slot-${key}`);
+        if (slotEl && !isMotionDisabled(store) && typeof slotEl.animate === "function") {
+          const anim = slotEl.animate(
+            [
+              { opacity: 1, transform: "none" },
+              { opacity: 0, transform: SLOT_OFFSET[key] || "scale(0.94)" },
+            ],
+            { duration: 180, easing: "cubic-bezier(0.3, 0, 1, 1)", fill: "forwards" }
+          );
+          anim.onfinish = () => {
+            hiddenSlots.add(key);
+            draw();
+          };
+          return;
+        }
+        hiddenSlots.add(key);
         draw();
       });
     });
 
     container.querySelector("#imm-apply-diff")?.addEventListener("click", () => {
       diffApplied = true;
+      coreCtrl?.burst(0.9);
+      immFxCtrl?.pulseBurst();
       lifeState.set("executing", { source: "PROJECTS", reason: "Aplicando diff em event_bus.py", durationMs: 1100 });
       store.emitEvent("PROJECTS", "patch.applied", { file: "backend/core/event_bus.py" }, 8.4);
       shell.notifyUser({
@@ -199,6 +318,8 @@ export function render(container, { store, lifeState, shell, esc }) {
       lastUserLine = text;
       lifeState.set("thinking", { source: "ORCHESTRATOR", reason: `Processando "${text}"` });
       clearTimeout(voiceTimer);
+      coreCtrl?.burst(0.8);
+      immFxCtrl?.pulseBurst();
       voiceTimer = setTimeout(() => {
         lastOrosLine = `Compreendido, Senhor. Artefatos sincronizados para "${text}" sem sair da câmara.`;
         lifeState.set("communicating", { source: "VOICE", reason: "Resposta vocal", durationMs: 1400 });
@@ -250,13 +371,17 @@ export function render(container, { store, lifeState, shell, esc }) {
       coreCtrl?.setPreset(state.prefs.corePreset);
       coreCtrl?.refreshColors();
       coreCtrl?.syncMotion?.();
+      immFxCtrl?.setMode(state.prefs.immersionFx || "holodeck-halo");
+      immFxCtrl?.refresh();
     }
   });
 
   return () => {
     clearTimeout(voiceTimer);
+    clearCycleTimers();
     stopOrosFx?.();
     stopHudFx?.();
+    immFxCtrl?.destroy();
     coreCtrl?.destroy();
     unsubLife?.();
     unsubStore?.();

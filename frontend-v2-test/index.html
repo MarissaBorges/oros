@@ -11,9 +11,15 @@
   <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/shell.css">
   <link rel="stylesheet" href="css/modules.css">
+  <link rel="stylesheet" href="css/kinetic.css">
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
+  <div id="route-progress-bar" class="route-bar" aria-hidden="true"></div>
+  <div id="cursor-light" class="cursor-light" aria-hidden="true"></div>
+  <canvas id="cursor-fx-canvas" class="cursor-fx-canvas" aria-hidden="true"></canvas>
+  <div id="cursor-reticle" class="cursor-reticle" aria-hidden="true"></div>
+  <div id="ambient-fx-layer" class="ambient-fx-layer" aria-hidden="true"></div>
   <!-- Filtros SVG de Daltonismo (Acessibilidade Real) -->
   <svg id="oros-colorblind-defs" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden;" aria-hidden="true">
     <defs>
@@ -81,6 +87,8 @@
         </div>
 
         <nav id="global-nav" class="sidebar-nav" aria-label="Módulos do sistema">
+          <div id="sb-hover-pill" class="sb-hover" aria-hidden="true"></div>
+          <div id="sb-active-bar" class="sb-active-bar" aria-hidden="true"></div>
           <a href="#dashboard" data-route="dashboard" class="nav-item">
             <span class="nav-item-main"><span class="material-symbols-outlined" aria-hidden="true">space_dashboard</span><span class="sidebar-hide-compact">Dashboard</span></span>
           </a>
