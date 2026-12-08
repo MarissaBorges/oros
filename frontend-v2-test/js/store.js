@@ -57,7 +57,7 @@ function createSeedState() {
       bgIntensity: 55,
       bgSpeed: 1.0,
       corePreset: "full",
-      notifStyle: "hud-telemetry",
+      notifStyle: "cosmic-pill",
       notifPosition: "bottom-right",
       notifDurationMs: 5200,
       bootStyle: "orbital-kinetic",
@@ -108,20 +108,33 @@ function createSeedState() {
       pathLogs: "data/logs/oros-20261207.jsonl",
       autonomyLevel: "collaborator",
       confirmVaultWrite: true,
+      knowledgeExplorerOpen: true,
+      knowledgeInspectorOpen: false,
+      knowledgeWidePage: false,
+      knowledgeLastNotePath: "",
     },
     dashboardWidgets: {
       welcome: true,
       overview: true,
+      telemetry_rings: true,
+      weekly_goal: true,
+      quick_actions: true,
+      knowledge_vault: true,
       focus: true,
       projects: true,
       health: true,
       pulse: true,
       suggestion: true,
       notifications: true,
+      quick_terminal: false,
+      recent_chats: false,
     },
     dashboardConfig: {
       layout: "cockpit",
       welcomeStyle: "jarvis-cockpit",
+      blockStyle: "default",
+      coverImage: "",
+      coverHeight: 190,
       greetingMode: "auto",
       customGreeting: "Sistemas operacionais prontos",
       operatorName: "Senhor",
@@ -133,7 +146,22 @@ function createSeedState() {
       showQuickActions: true,
       showSystemBadges: true,
       animateEntrance: true,
-      widgetOrder: ["welcome", "overview", "focus", "projects", "health", "pulse", "suggestion", "notifications"],
+      widgetOrder: [
+        "welcome",
+        "overview",
+        "telemetry_rings",
+        "weekly_goal",
+        "quick_actions",
+        "knowledge_vault",
+        "focus",
+        "projects",
+        "health",
+        "pulse",
+        "suggestion",
+        "notifications",
+        "quick_terminal",
+        "recent_chats",
+      ],
     },
     hardware: {
       os: "Arch Linux · Hyprland Wayland",
@@ -537,6 +565,35 @@ class OrosStore {
         const parsed = JSON.parse(raw);
         const seed = createSeedState();
         const mergedPrefs = { ...seed.prefs, ...(parsed.prefs || {}) };
+        const validThemes = new Set([
+          "synaptic",
+          "aurora-glass",
+          "spatial-vision",
+          "eclipse-void",
+          "solaris-gold",
+          "minimal-edition",
+          "minimal-light",
+          "paper-ink",
+          "cyber-telemetry",
+          "phosphor-crt",
+          "braun-carbon",
+          "ind-grid",
+          "terminal-zsh",
+        ]);
+        const legacyLightThemes = new Set([
+          "notion-light",
+          "vercel-light",
+          "swiss-alabaster",
+          "warm-atelier",
+          "stripe-atlas",
+          "apple-daylight",
+        ]);
+        if (!validThemes.has(mergedPrefs.theme)) {
+          mergedPrefs.theme = legacyLightThemes.has(mergedPrefs.theme) ? "minimal-light" : "synaptic";
+        }
+        if (mergedPrefs.uiStyle === "floating-dock") mergedPrefs.uiStyle = "spatial-glass";
+        if (mergedPrefs.uiStyle === "teenage-op1") mergedPrefs.uiStyle = "braun-rams";
+        if (mergedPrefs.notifStyle === "glass-modern") mergedPrefs.notifStyle = "spatial-glass";
         if (mergedPrefs.notifStyle === "toast-br") mergedPrefs.notifStyle = "hud-telemetry";
         if (mergedPrefs.notifStyle === "pill") mergedPrefs.notifStyle = "dynamic-island";
 

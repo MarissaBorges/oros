@@ -4,7 +4,7 @@ import { MODULES } from "./store.js";
 import { LIFE_STATES } from "./life-state.js";
 import { playBootSequence, openWelcomeScreen } from "./boot-welcome.js";
 import { BACKGROUND_MODES } from "./backgrounds.js";
-import { THEMES, FONT_GOOGLE_URLS, getThemePackPatch } from "./studio-catalog.js";
+import { THEMES, FONT_GOOGLE_URLS, getThemePackPatch, getThemeDashboardPatch } from "./studio-catalog.js";
 import { playSoundCue } from "./sound.js";
 import { scrambleReveal } from "./text-fx.js";
 import { IMMERSION_FX_MODES } from "./immersion-fx.js";
@@ -715,7 +715,12 @@ export class OrosShell {
         label: `Pacote: ${t.name}`,
         hint: `${t.cat} · ${t.desc}`,
         action: () => {
-          this.store.updatePrefs(this.store.state.prefs.applyThemeAsPack !== false ? getThemePackPatch(t.id) : { theme: t.id, accent: "", secondary: "" });
+          const asPack = this.store.state.prefs.applyThemeAsPack !== false;
+          this.store.updatePrefs(asPack ? getThemePackPatch(t.id) : { theme: t.id, accent: "", secondary: "" });
+          if (asPack) {
+            const dashPatch = getThemeDashboardPatch(t.id);
+            if (dashPatch) this.store.updateDashboardConfig(dashPatch);
+          }
         },
       });
     });
@@ -835,11 +840,12 @@ export class OrosShell {
       return;
     }
 
-    let mode = opts.styleOverride || prefs.notifStyle || "hud-telemetry";
+    let mode = opts.styleOverride || prefs.notifStyle || "cosmic-pill";
     if (mode === "toast-br") mode = "hud-telemetry";
     if (mode === "pill") mode = "dynamic-island";
+    if (mode === "glass-modern") mode = "spatial-glass";
     if (mode === "silent" && !forcePreview) return;
-    if (mode === "silent" && forcePreview) mode = "hud-telemetry";
+    if (mode === "silent" && forcePreview) mode = "cosmic-pill";
 
     const durationMs = Math.max(2500, Math.min(10000, Number(prefs.notifDurationMs || 5200)));
     const toneColor =
@@ -899,25 +905,66 @@ export class OrosShell {
     card.style.setProperty("--notif-dur", `${durationMs}ms`);
 
     const prefixMeta = mode === "terminal-log" ? `[O.R.O.S.://${moduleName.toUpperCase()}]` : `O.R.O.S. · ${moduleName}`;
-
-    card.innerHTML = `
-      <div class="oros-notif-head">
-        <div class="oros-notif-meta">
-          <span class="material-symbols-outlined" style="font-size:15px;color:${toneColor};" aria-hidden="true">${iconName}</span>
-          <strong class="oros-notif-origin" style="color:var(--text);">${esc(prefixMeta)}</strong>
-          <span>·</span>
-          <span>Agora</span>
-        </div>
-        <span class="badge ${badgeCls}">${esc(statusLabel)}</span>
-      </div>
-      <strong style="font-size:var(--text-sm);">${esc(title)}</strong>
-      ${detail ? `<span style="font-size:var(--text-xs);color:var(--text-soft);">${esc(detail)}</span>` : ""}
+    const actionsHtml = `
       <div class="oros-notif-actions">
         ${actions.map((a, i) => `<button type="button" class="btn btn-sm btn-primary" data-toast-act="${i}">${esc(a.label)}</button>`).join("")}
         <button type="button" class="btn btn-sm btn-ghost" data-toast-dismiss>${actions.length ? "Mais tarde" : "Fechar"}</button>
       </div>
-      <div class="oros-notif-progress" aria-hidden="true"></div>
     `;
+
+    if (mode === "cosmic-pill") {
+      card.innerHTML = `
+        <div class="oros-notif-row">
+          <div class="oros-notif-icon-badge" aria-hidden="true">
+            <span class="material-symbols-outlined" style="font-size:16px;">${iconName}</span>
+          </div>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;">
+            <div class="oros-notif-meta">
+              <strong class="oros-notif-origin" style="color:var(--text);">${esc(prefixMeta)}</strong>
+              <span>·</span>
+              <span style="color:${toneColor};">${esc(statusLabel)}</span>
+            </div>
+            <strong style="font-size:var(--text-sm);">${esc(title)}</strong>
+            ${detail ? `<span style="font-size:var(--text-xs);color:var(--text-soft);">${esc(detail)}</span>` : ""}
+          </div>
+          <span class="material-symbols-outlined" style="font-size:17px;color:var(--text-muted);" aria-hidden="true">chevron_right</span>
+        </div>
+        ${actionsHtml}
+        <div class="oros-notif-progress" aria-hidden="true"></div>
+      `;
+    } else if (mode === "minimal-dot") {
+      card.innerHTML = `
+        <div class="oros-notif-row" style="align-items:flex-start;">
+          <span class="oros-notif-dot" style="margin-top:5px;" aria-hidden="true"></span>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <strong style="font-size:var(--text-sm);">${esc(title)}</strong>
+              <span class="mono" style="font-size:10px;color:var(--text-muted);">Agora</span>
+            </div>
+            ${detail ? `<span style="font-size:var(--text-xs);color:var(--text-soft);">${esc(detail)}</span>` : ""}
+            <span class="mono oros-notif-origin" style="font-size:10px;color:var(--text-muted);">${esc(prefixMeta)}</span>
+          </div>
+        </div>
+        ${actionsHtml}
+        <div class="oros-notif-progress" aria-hidden="true"></div>
+      `;
+    } else {
+      card.innerHTML = `
+        <div class="oros-notif-head">
+          <div class="oros-notif-meta">
+            <span class="material-symbols-outlined" style="font-size:15px;color:${toneColor};" aria-hidden="true">${iconName}</span>
+            <strong class="oros-notif-origin" style="color:var(--text);">${esc(prefixMeta)}</strong>
+            <span>·</span>
+            <span>Agora</span>
+          </div>
+          <span class="badge ${badgeCls}">${esc(statusLabel)}</span>
+        </div>
+        <strong style="font-size:var(--text-sm);">${esc(title)}</strong>
+        ${detail ? `<span style="font-size:var(--text-xs);color:var(--text-soft);">${esc(detail)}</span>` : ""}
+        ${actionsHtml}
+        <div class="oros-notif-progress" aria-hidden="true"></div>
+      `;
+    }
 
     let closed = false;
     const dismiss = () => {
@@ -997,6 +1044,7 @@ export class OrosShell {
       this.sidebarKnowledgeExpanded = false;
     }
     this.currentRoute = mod.id;
+    document.documentElement.setAttribute("data-route", mod.id);
     this._syncSidebarCompact();
     triggerRouteBar(this.elRouteBar, this.store);
     playSoundCue("nav", this.store.state.prefs);

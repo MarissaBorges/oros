@@ -1,4 +1,4 @@
-/* Module 14: O.R.O.S. Unified Control Studio (8 Abas, 26 Temas/Pacotes OKLCH, 9 Fontes, 6 Arquiteturas, 24 Fundos, 19 Boots & Dashboard) */
+/* Module 14: O.R.O.S. Unified Control Studio (9 Abas Internas, 12 Temas Curados OKLCH, 9 Fontes, 8 Arquiteturas, 32 Fundos, 19 Boots & Dashboard) */
 
 import { WELCOME_SEEN_KEY } from "../store.js";
 import { BACKGROUND_MODES } from "../backgrounds.js";
@@ -24,6 +24,7 @@ import {
   FONT_PAIRINGS,
   NOTIF_STYLES,
   getThemePackPatch,
+  getThemeDashboardPatch,
   wireframeForUiStyle,
   previewForBg,
   themePreviewFxClass,
@@ -36,24 +37,46 @@ const DASH_LAYOUTS = [
   { id: "balanced", name: "Grade Simétrica", tag: "6 + 6", desc: "Boas-Vindas e Resumo dividindo a linha principal igualmente." },
   { id: "core-hero", name: "Hero 100%", tag: "FULL", desc: "Card de Boas-Vindas em largura total e widgets 2 por linha." },
   { id: "compact", name: "Densidade Alta", tag: "ÁGIL", desc: "Espaçamento reduzido para visualizar tudo sem rolagem." },
+  { id: "cols-1", name: "1 Coluna", tag: "1 COL", desc: "Todos os blocos empilhados em largura total." },
+  { id: "cols-2", name: "2 Colunas", tag: "2 COLS", desc: "Capa no topo + blocos simétricos 2 por linha." },
+  { id: "cols-3", name: "3 Colunas", tag: "3 COLS", desc: "Capa no topo + grade compacta de 3 blocos por linha." },
 ];
 
 const DASH_WELCOME_VARIANTS = [
   { id: "jarvis-cockpit", name: "Cockpit Orbital", tag: "PADRÃO", desc: "Núcleo à esquerda + telemetria, relógio e ações." },
+  { id: "terminal-shell", name: "Terminal zsh", tag: "ZSH", desc: "Janela com botões tricolores, prompt e cursor de bloco." },
   { id: "hero-banner", name: "Holográfico Aura", tag: "JARVIS", desc: "Brilho dual-tone primária/secundária e borda destacada." },
+  { id: "aurora-cover", name: "Aurora Viva", tag: "AURORA", desc: "Capa luminosa com gradiente atmosférico dual-tone." },
   { id: "compact-strip", name: "Compacto Rápido", tag: "ENXUTO", desc: "Núcleo reduzido e presença enxuta para ganho vertical." },
   { id: "minimal-editorial", name: "Editorial Aberto", tag: "SUÍÇO", desc: "Sem fundo de cartão, apenas filete superior e tipografia." },
+  { id: "image-cover", name: "Imagem de Capa", tag: "FOTO", desc: "Imagem personalizada com gradiente de legibilidade." },
+];
+
+const DASH_BLOCK_STYLES = [
+  { id: "default", name: "Padrão", tag: "TEMA" },
+  { id: "terminal", name: "Terminal (~/)", tag: "ZSH" },
+  { id: "solid", name: "Sólido", tag: "PLANO" },
+  { id: "glass", name: "Vidro", tag: "FROSTED" },
+  { id: "neon", name: "Neon", tag: "GLOW" },
+  { id: "outline", name: "Contorno", tag: "ABERTO" },
+  { id: "minimal", name: "Minimal", tag: "FOSCO" },
 ];
 
 const WIDGET_LABELS = {
   welcome: "Card de Boas-Vindas & Núcleo",
   overview: "Resumo Operacional (KPIs)",
+  telemetry_rings: "Telemetria Circular (Anéis CPU/RAM/GPU)",
+  weekly_goal: "Objetivo da Semana & Próxima Ação",
+  quick_actions: "Ações Rápidas (6 Atalhos)",
+  knowledge_vault: "Conhecimento · Vault",
   focus: "Focus & Tarefas Pendentes",
   projects: "Observatório /dev",
   health: "Saúde do Sistema (GPU/RAM)",
   pulse: "Pulse · Barramento de Eventos",
   suggestion: "Sugestão do O.R.O.S.",
   notifications: "Cartão de Notificações",
+  quick_terminal: "Terminal Rápido (Console)",
+  recent_chats: "Conversas Recentes",
 };
 
 const STUDIO_SECTIONS = [
@@ -114,7 +137,7 @@ export function render(container, { store, lifeState, shell, esc }) {
                 <strong style="font-size:var(--text-sm);">Colar Preset JSON de Personalização</strong>
                 <button type="button" id="cfg-import-cancel" class="btn btn-sm btn-ghost">Cancelar</button>
               </div>
-              <textarea id="cfg-import-textarea" class="field mono" rows="4" placeholder='{"theme":"solaris-gold","uiStyle":"teenage-op1",...}'></textarea>
+              <textarea id="cfg-import-textarea" class="field mono" rows="4" placeholder='{"theme":"spatial-vision","uiStyle":"spatial-glass",...}'></textarea>
               <div style="display:flex;justify-content:flex-end;">
                 <button type="submit" class="btn btn-sm btn-primary">Aplicar Preset</button>
               </div>
@@ -168,7 +191,7 @@ export function render(container, { store, lifeState, shell, esc }) {
       <section class="panel corner-tick">
         <header class="panel-head">
           <div>
-            <h2 class="panel-title">Desenho da Interface (6 Arquiteturas Distintas)</h2>
+            <h2 class="panel-title">Desenho da Interface (${UI_DESIGNS.length} Arquiteturas Distintas)</h2>
             <p class="panel-sub">Cada desenho transforma geometria, bordas, botões e estrutura visual</p>
           </div>
           <span class="badge badge-secondary">${esc(activeDesignMeta.name)}</span>
@@ -272,12 +295,7 @@ export function render(container, { store, lifeState, shell, esc }) {
 
   function renderThemesTab(p) {
     const activeThemeMeta = THEMES.find((t) => t.id === p.theme) || THEMES[0];
-    const filteredThemes =
-      themeCat === "Todos"
-        ? THEMES
-        : themeCat === "Claro"
-          ? THEMES.filter((t) => t.cat === "Claro" || t.mode === "light")
-          : THEMES.filter((t) => t.cat === themeCat);
+    const filteredThemes = themeCat === "Todos" ? THEMES : THEMES.filter((t) => t.cat === themeCat);
     const asPack = p.applyThemeAsPack !== false;
 
     return `
@@ -293,7 +311,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         <div class="chip-row">
           <label class="chip" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
             <input id="cfg-apply-pack-mode" type="checkbox" ${asPack ? "checked" : ""}>
-            <span>Aplicar Pacote Completo (Tema + Fonte + Fundo + Boot)</span>
+            <span>Aplicar Pacote Completo (Tema + Arquitetura + Óptica + Fundo + Boot)</span>
           </label>
           <button type="button" class="btn btn-sm btn-primary">Primária</button>
           <button type="button" class="btn btn-sm btn-secondary">Secundária</button>
@@ -303,11 +321,11 @@ export function render(container, { store, lifeState, shell, esc }) {
       <section class="panel">
         <header class="panel-head">
           <div>
-            <h2 class="panel-title">Pacotes &amp; Temas Unificados (${THEMES.length} Paletas OKLCH)</h2>
-            <p class="panel-sub">${asPack ? "Clicar em um cartão aplica o pacote completo do O.R.O.S." : "Modo Paleta: aplica apenas as cores preservando fundo, fonte e boot."}</p>
+            <h2 class="panel-title">Pacotes &amp; Temas Curados (${THEMES.length} Identidades Distintas)</h2>
+            <p class="panel-sub">${asPack ? "Clicar em um cartão transforma paleta, arquitetura de UI, vidro/glow, fonte, fundo e notificação." : "Modo Paleta: aplica apenas as cores preservando arquitetura, óptica, fonte e boot."}</p>
           </div>
           <div class="chip-row">
-            ${["Todos", "Profissional", "Futurista", "Moderno", "Industrial", "Claro"]
+            ${["Todos", "Espacial & HUD", "Minimal & Claro", "Terminal & Industrial"]
               .map((cat) => `<button type="button" class="chip ${themeCat === cat ? "active" : ""}" data-theme-cat="${cat}">${cat}</button>`)
               .join("")}
           </div>
@@ -1017,6 +1035,13 @@ export function render(container, { store, lifeState, shell, esc }) {
             ).join("")}
           </div>
 
+          <span class="kicker">ESTILO DOS BLOCOS DO DASHBOARD</span>
+          <div class="chip-row">
+            ${DASH_BLOCK_STYLES.map(
+              (bs) => `<button type="button" data-pick-dc-bstyle="${esc(bs.id)}" class="chip ${(dc.blockStyle || "default") === bs.id ? "active" : ""}">${esc(bs.name)}</button>`
+            ).join("")}
+          </div>
+
           <span class="kicker">ELEMENTOS DENTRO DO CARD DE BOAS-VINDAS</span>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
             ${[
@@ -1370,6 +1395,10 @@ export function render(container, { store, lifeState, shell, esc }) {
         const meta = THEMES.find((t) => t.id === themeId);
         const asPack = store.state.prefs.applyThemeAsPack !== false;
         const patch = asPack ? getThemePackPatch(themeId) : { theme: themeId, accent: "", secondary: "" };
+        if (asPack) {
+          const dashPatch = getThemeDashboardPatch(themeId);
+          if (dashPatch) store.updateDashboardConfig(dashPatch);
+        }
         if (typeof shell?.applyThemePatch === "function") shell.applyThemePatch(patch, e);
         else store.updatePrefs(patch);
         shell.notifyUser({
@@ -1543,6 +1572,9 @@ export function render(container, { store, lifeState, shell, esc }) {
     container.querySelector("#cfg-dc-subtitle")?.addEventListener("input", (e) => store.updateDashboardConfig({ subtitle: e.target.value }));
     container.querySelectorAll("[data-pick-dc-wstyle]").forEach((btn) => {
       btn.addEventListener("click", () => { store.updateDashboardConfig({ welcomeStyle: btn.getAttribute("data-pick-dc-wstyle") }); draw(); });
+    });
+    container.querySelectorAll("[data-pick-dc-bstyle]").forEach((btn) => {
+      btn.addEventListener("click", () => { store.updateDashboardConfig({ blockStyle: btn.getAttribute("data-pick-dc-bstyle") }); draw(); });
     });
     container.querySelectorAll("[data-pick-dc-layout]").forEach((btn) => {
       btn.addEventListener("click", () => { store.updateDashboardConfig({ layout: btn.getAttribute("data-pick-dc-layout") }); draw(); });

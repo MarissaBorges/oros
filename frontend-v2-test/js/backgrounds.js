@@ -263,15 +263,7 @@ export class OrosBackgroundEngine {
     const themeAccent = s.getPropertyValue("--accent-hex").trim() || "#00f0ff";
     const themeSec = s.getPropertyValue("--secondary-hex").trim() || "#0077ff";
     const themeId = document.documentElement.getAttribute("data-theme") || "";
-    const light = [
-      "paper-ink",
-      "swiss-alabaster",
-      "warm-atelier",
-      "notion-light",
-      "vercel-light",
-      "stripe-atlas",
-      "apple-daylight",
-    ].includes(themeId);
+    const light = document.documentElement.getAttribute("data-scheme") === "light" || ["paper-ink", "minimal-light"].includes(themeId);
     const stateColors = {
       listening: ["#00ffaa", "#00b894"],
       thinking: ["#ffaa00", "#ff5500"],
