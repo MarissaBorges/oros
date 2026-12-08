@@ -38,8 +38,24 @@ RestartSec=3
 WantedBy=default.target
 EOF
 
+cat > "${SYSTEMD_USER_DIR}/oros-spector-whatsapp.service" <<EOF
+[Unit]
+Description=OROS Spector WhatsApp Web Micro-Bridge (Baileys)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=${ROOT_DIR}
+ExecStart=${ROOT_DIR}/scripts/start-spector-whatsapp.sh
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+EOF
+
 systemctl --user daemon-reload
-systemctl --user enable --now oros-server.service oros-wake.service
+systemctl --user enable --now oros-server.service oros-wake.service oros-spector-whatsapp.service
 
 echo "Serviços systemd --user instalados e ativos:"
-systemctl --user --no-pager status oros-server.service oros-wake.service || true
+systemctl --user --no-pager status oros-server.service oros-wake.service oros-spector-whatsapp.service || true

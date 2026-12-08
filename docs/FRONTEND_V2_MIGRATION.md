@@ -52,12 +52,16 @@ O antigo `frontend-v2-test/` foi integrado às APIs reais do Django, validado e 
 
 ## 3. Como Parear o WhatsApp do Spector com o Celular
 
-1. Inicie o O.R.O.S. apontando `SPECTOR_WHATSAPP_BOT_URL` para seu serviço bot HTTP compatível com WhatsApp Web (ou use o modo simulação local sem a variável para testar o fluxo):
+O O.R.O.S. já inclui o micro-bridge local em Node.js com `@whiskeysockets/baileys` (`services/spector-whatsapp-bridge/`):
+
+1. Suba o micro-bridge do WhatsApp e o servidor Django (ou instale ambos via `./scripts/install-systemd-services.sh`):
    ```bash
-   export SPECTOR_WHATSAPP_BOT_URL="http://127.0.0.1:3001"
-   .venv/bin/python backend/manage.py runserver 127.0.0.1:8000
+   ./scripts/start-spector-whatsapp.sh
+   # em outro terminal:
+   ./scripts/start-oros.sh
    ```
+   (`scripts/start-oros.sh` já define `SPECTOR_WHATSAPP_BOT_URL=http://127.0.0.1:3001` por padrão).
 2. Acesse `http://127.0.0.1:8000/#automations` e selecione **Spector**.
 3. Clique em **Ativar Spector** (se estiver desativado) e depois em **Gerar QR Code**.
 4. No celular: **WhatsApp → Aparelhos conectados → Conectar um aparelho** e escaneie o QR Code exibido no painel.
-5. Assim que o bot confirmar a conexão, o status muda automaticamente para **Conectado**. Você pode selecionar as fontes, rodar uma busca manual e aprovar o envio de mensagem diretamente para o cliente escolhido.
+5. Assim que o Baileys confirmar a conexão, o status muda automaticamente para **Conectado** (a sessão fica persistida em `data/spector-whatsapp-auth/`). Você pode selecionar as fontes, rodar uma busca manual e aprovar o envio de mensagem diretamente para o cliente escolhido.
