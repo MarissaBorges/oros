@@ -359,12 +359,14 @@ class OutreachDispatcher:
         campaigns: CampaignManager | None = None,
         policy_guard: Any | None = None,
         adapters: list[ChannelAdapter] | None = None,
+        conversation_manager: Any | None = None,
     ) -> None:
         self.repository = repository
         self.approvals = approvals
         self.config = config
         self.campaigns = campaigns
         self.policy_guard = policy_guard
+        self.conversation_manager = conversation_manager
         self._adapters: dict[str, ChannelAdapter] = {}
         for adapter in adapters or []:
             self.register_adapter(adapter)
@@ -824,9 +826,31 @@ class OutreachDispatcher:
                 (clean_channel, *conversation_id_candidates),
             ).fetchone()
             if conv_row is None:
-                raise ValueError("No matching conversation found for inbound message")
+                # Inbound espontâneo: ninguém iniciou esta conversa. Inicia o fluxo
+                # de boas-vindas da Synnet e, ao coletar o contexto, passa para o operador.
+                if self.conversation_manager is None:
+                    raise ValueError("No matching conversation found for inbound message")
+                return self.conversation_manager.handle_spontaneous_inbound(
+                    channel=clean_channel,
+                    sender=envelope.sender,
+                    content=envelope.content,
+                    external_message_id=envelope.external_message_id,
+                    as_of=at,
+                )
             conv = self.repository._get_in_conn(conn, Conversation, conv_row["id"])
             assert conv is not None
+
+            # Se for uma conversa de atendimento espontâneo (fluxo de boas-vindas),
+            # desvia para o handler dedicado em vez do process_inbound padrão.
+            conv_state = conv.current_agent_state or {}
+            if conv_state.get("flow") == "spontaneous_attendance" and self.conversation_manager is not None:
+                return self.conversation_manager.handle_spontaneous_inbound(
+                    channel=clean_channel,
+                    sender=envelope.sender,
+                    content=envelope.content,
+                    external_message_id=envelope.external_message_id,
+                    as_of=at,
+                )
 
             webhook_id = make_id("swh")
             conn.execute(

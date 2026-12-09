@@ -25,6 +25,7 @@ from backend.spector.channels import (
     SimulatedChannelAdapter,
     WhatsAppWebBotAdapter,
 )
+from backend.spector.conversations import ConversationManager
 from backend.spector.models import Company, ConversationMessage, OutreachDraft
 from backend.spector.problem_detection import ProblemDetectionEngine
 from backend.spector.qualification import QualificationEngine
@@ -281,3 +282,58 @@ def test_bootstrap_wires_channels_and_respects_disabled_flag(tmp_path):
             app.spector_channels.dispatch_due()
     finally:
         app.stop()
+
+
+def test_spontaneous_inbound_welcome_and_handoff_to_operator(tmp_path, monkeypatch):
+    db = SQLiteDatabase(tmp_path / "spontaneous.sqlite3")
+    assert MigrationRunner(db, ALL_MIGRATIONS).apply_pending() == list(range(1, 19))
+    repo = SpectorRepository(db)
+    bus = EventBus()
+    campaigns = CampaignManager(repo, events=bus)
+    approvals = OutreachApprovalService(repo, campaigns=campaigns)
+    adapter = SimulatedChannelAdapter("whatsapp")
+    dispatcher = OutreachDispatcher(repo, approvals, campaigns=campaigns, adapters=[adapter])
+    conversations = ConversationManager(repo, dispatcher, campaigns=campaigns)
+    dispatcher.conversation_manager = conversations
+
+    monkeypatch.setenv("SPECTOR_OPERATOR_PHONE", "64981102339")
+
+    # 1ª mensagem espontânea: deve enviar boas-vindas.
+    r1 = dispatcher.receive_inbound(
+        "whatsapp",
+        {"external_message_id": "sp-1", "sender": "+5564999991111", "content": "Oi"},
+    )
+    assert r1["action"] == "welcome_sent"
+    assert len(adapter.sent) == 1
+    assert "Synnet" in adapter.sent[0]["content"]
+
+    # 2ª mensagem: cliente fornece nome, empresa e necessidade.
+    r2 = dispatcher.receive_inbound(
+        "whatsapp",
+        {
+            "external_message_id": "sp-2",
+            "sender": "+5564999991111",
+            "content": "Meu nome é João Silva, empresa Acme Ltda, preciso de automação de faturamento.",
+        },
+    )
+    assert r2["action"] == "handoff_to_operator"
+    assert r2["cliente_nome"] == "João Silva"
+    assert r2["operator_phone"] == "64981102339"
+
+    # O resumo deve ter sido enviado para o operador.
+    assert len(adapter.sent) == 2
+    operator_msg = adapter.sent[1]
+    assert operator_msg["recipient"] == "64981102339"
+    lines = operator_msg["content"].splitlines()
+    assert lines[0] == "João Silva"
+    assert "Acme Ltda" in operator_msg["content"]
+    assert "automação de faturamento" in operator_msg["content"]
+
+    # Conversa pausada para atendimento humano.
+    with repo.db.connect() as conn:
+        conv_rows = conn.execute(
+            "SELECT status, assigned_to FROM spector_conversation WHERE external_conversation_id = ?",
+            ("+5564999991111",),
+        ).fetchall()
+    assert conv_rows[0]["status"] == "human"
+    assert conv_rows[0]["assigned_to"] == "operador"

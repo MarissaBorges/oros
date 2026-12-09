@@ -716,6 +716,7 @@ def create_application(
         campaigns=spector_campaigns,
         policy_guard=spector_policies,
     )
+    spector_channels.conversation_manager = spector_conversations
     spector_handoff = HandoffService(
         spector_repository,
         spector_conversations,
