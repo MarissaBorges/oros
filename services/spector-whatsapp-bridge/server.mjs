@@ -79,19 +79,46 @@ function normalizePhoneFromJid(jid) {
   return userPart ? `+${userPart}` : null;
 }
 
-function recipientToJid(recipient) {
+function recipientCandidates(recipient) {
   const raw = String(recipient || "").trim();
   if (!raw) {
     throw new Error("recipient é obrigatório");
   }
   if (raw.includes("@")) {
-    return raw;
+    return [raw];
   }
-  const digits = raw.replace(/\D/g, "");
+  let digits = raw.replace(/\D/g, "");
   if (digits.length < 8) {
     throw new Error("Número WhatsApp inválido (informe DDI + DDD + número)");
   }
-  return `${digits}@s.whatsapp.net`;
+  if ((digits.length === 10 || digits.length === 11) && !digits.startsWith("55")) {
+    digits = `55${digits}`;
+  }
+  const candidates = [digits];
+  if (digits.startsWith("55") && digits.length === 13 && digits[4] === "9") {
+    candidates.push(`${digits.slice(0, 4)}${digits.slice(5)}`);
+  } else if (digits.startsWith("55") && digits.length === 12) {
+    candidates.push(`${digits.slice(0, 4)}9${digits.slice(4)}`);
+  }
+  return [...new Set(candidates)];
+}
+
+async function resolveWhatsAppJid(sock, recipient) {
+  const candidates = recipientCandidates(recipient);
+  if (candidates.length === 1 && candidates[0].includes("@")) {
+    return candidates[0];
+  }
+  if (typeof sock.onWhatsApp === "function") {
+    const results = await sock.onWhatsApp(...candidates);
+    if (Array.isArray(results)) {
+      const found = results.find((item) => item?.exists && item?.jid);
+      if (found) {
+        return found.jid;
+      }
+      throw new Error(`Número não registrado no WhatsApp: ${candidates.join(" / ")}`);
+    }
+  }
+  return `${candidates[0]}@s.whatsapp.net`;
 }
 
 function extractMessageText(msg) {
@@ -246,7 +273,10 @@ async function startSocket({ resetIfDead = false } = {}) {
 
         state.status = "connecting";
         state.reconnectAttempts += 1;
-        const delayMs = Math.min(30_000, 1500 * Math.pow(2, Math.min(state.reconnectAttempts, 4)));
+        const isRestartRequired = statusCode === DisconnectReason.restartRequired;
+        const delayMs = isRestartRequired
+          ? 0
+          : Math.min(30_000, 1500 * Math.pow(2, Math.min(state.reconnectAttempts, 4)));
         state.detail = `Conexão interrompida (código ${statusCode || "desconhecido"}). Reconectando...`;
         notifyQrWaiters();
         clearTimeout(state.reconnectTimer);
@@ -423,11 +453,11 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 503, { error: "WhatsApp não conectado. Leia o QR Code primeiro." });
       }
       const payload = await readJsonBody(req);
-      const jid = recipientToJid(payload.recipient);
       const content = String(payload.content || "").trim();
       if (!content) {
         return sendJson(res, 400, { error: "content é obrigatório" });
       }
+      const jid = await resolveWhatsAppJid(state.sock, payload.recipient);
       const sent = await state.sock.sendMessage(jid, { text: content });
       const messageId = sent?.key?.id || `wa_${crypto.randomUUID()}`;
       state.messages.set(messageId, {
