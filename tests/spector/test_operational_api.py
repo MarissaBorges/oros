@@ -207,9 +207,19 @@ def test_spector_manual_discovery_and_approved_outreach_send(
 
 def test_spector_operational_endpoints_reject_non_loopback_and_enforce_rbac_when_tokens_exist(
     isolated_spector_app,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from django.conf import settings
+
     remote = Client(HTTP_HOST="localhost", REMOTE_ADDR="192.168.1.99")
     assert remote.get("/api/spector/overview").status_code == 403
+
+    monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost,100.124.55.102")
+    monkeypatch.setattr(settings, "ALLOWED_HOSTS", ["127.0.0.1", "localhost", "100.124.55.102"])
+    tailscale_ok = Client(HTTP_HOST="100.124.55.102", REMOTE_ADDR="100.124.55.10")
+    assert tailscale_ok.get("/api/spector/overview").status_code == 200
+    lan_on_ts_host = Client(HTTP_HOST="100.124.55.102", REMOTE_ADDR="192.168.1.99")
+    assert lan_on_ts_host.get("/api/spector/overview").status_code == 403
 
     local = Client(HTTP_HOST="localhost")
     isolated_spector_app.context.config_manager.update({"spector": {"enabled": True}})

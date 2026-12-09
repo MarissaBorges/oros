@@ -134,13 +134,23 @@ def _enabled() -> bool:
     return ConfigManager().load().spector.enabled
 
 
+_TAILSCALE_CGNAT = ipaddress.ip_network("100.64.0.0/10")
+
+
 def _local_only(request) -> bool:
     try:
         address = ipaddress.ip_address(request.META.get("REMOTE_ADDR", ""))
-        hostname = urlsplit("//" + request.get_host()).hostname
+        hostname = (urlsplit("//" + request.get_host()).hostname or "").strip().lower()
     except ValueError:
         return False
-    return address.is_loopback and hostname in {"localhost", "127.0.0.1", "::1"}
+    if address.is_loopback and hostname in {"localhost", "127.0.0.1", "::1"}:
+        return True
+    explicit_hosts = {
+        h.strip().lower()
+        for h in os.getenv("DJANGO_ALLOWED_HOSTS", "").split(",")
+        if h.strip() and h.strip() not in {"*", "localhost", "127.0.0.1", "::1"}
+    }
+    return hostname in explicit_hosts and (address.is_loopback or address in _TAILSCALE_CGNAT)
 
 
 def _availability_error(request, *, permission: str | None = None):
