@@ -799,11 +799,29 @@ class OutreachDispatcher:
                     "message_id": existing_msg["id"] if existing_msg else None,
                 }
 
+            conversation_id_candidates = [
+                c for c in (envelope.external_conversation_id, envelope.sender) if c
+            ]
+            if clean_channel == "whatsapp" and envelope.external_conversation_id:
+                # Normalize WhatsApp JID (e.g. "556499549769@s.whatsapp.net") to bare digits
+                # so it matches the bare number stored at send time.
+                digits = "".join(ch for ch in envelope.external_conversation_id if ch.isdigit())
+                if digits:
+                    conversation_id_candidates.insert(0, digits)
+                    conversation_id_candidates.append(f"{digits}@s.whatsapp.net")
+            # Dedupe preserving order.
+            seen_ids: set[str] = set()
+            conversation_id_candidates = [
+                c for c in conversation_id_candidates
+                if not (c in seen_ids or seen_ids.add(c))
+            ]
+
+            placeholders = ", ".join("?" for _ in conversation_id_candidates)
             conv_row = conn.execute(
-                """SELECT id FROM spector_conversation
-                   WHERE channel = ? AND external_conversation_id IN (?, ?)
+                f"""SELECT id FROM spector_conversation
+                   WHERE channel = ? AND external_conversation_id IN ({placeholders})
                    ORDER BY created_at DESC LIMIT 1""",
-                (clean_channel, envelope.external_conversation_id or envelope.sender, envelope.sender),
+                (clean_channel, *conversation_id_candidates),
             ).fetchone()
             if conv_row is None:
                 raise ValueError("No matching conversation found for inbound message")

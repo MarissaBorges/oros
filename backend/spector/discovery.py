@@ -65,7 +65,9 @@ class WebSearchConnector:
             "query": query, "max_results": min(limit, 20)})}}
         observation = self.tools.execute(call, allowed_names={"web_search"}, task_id=task_id, specialist="knowledge")
         if observation.status != "completed" or not observation.allowed:
-            raise RuntimeError(f"Governed web search unavailable: {observation.status}")
+            # Graceful degradation: governed web search unavailable means no candidates,
+            # not a fatal run failure. The run simply yields 0 hits for this query.
+            return []
         payload = observation.result
         if isinstance(payload, str):
             payload = json.loads(payload)
