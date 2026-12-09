@@ -3,7 +3,7 @@
 import { apiGet, apiPost } from "../api-client.js";
 import { mountOrosCore } from "../core-engine.js";
 import { LIFE_STATES } from "../life-state.js";
-import { animateViewEntrance, updateFlipClock } from "../motion.js";
+import { animateViewEntrance, updateFlipClock, VIEW_ENTRANCE_STYLES, CARD_HOVER_MODES } from "../motion.js";
 import { typewriteOnce, typeCycle, scrambleReveal, countUpNumber } from "../text-fx.js";
 
 function greetingForNow(dc) {
@@ -1009,14 +1009,6 @@ export function render(container, { store, lifeState, shell, esc }) {
               <input id="vm-sub-input" type="text" class="field" value="${esc(dc.subtitle || "")}" placeholder="Subtítulo (vazio = data / briefing)">
             </div>
 
-            <div class="visual-row">
-              <span class="visual-row-label">Digitação</span>
-              <label style="display:inline-flex;align-items:center;gap:8px;padding-top:4px;cursor:pointer;">
-                <input id="vm-text-fx" type="checkbox" ${p.textEffects !== false ? "checked" : ""}>
-                <span style="font-size:var(--text-xs);color:var(--text-soft);">Efeito de digitação e cursor piscante</span>
-              </label>
-            </div>
-
             <div style="border-top:1px solid var(--border);padding-top:10px;">
               <h4 class="dash-visual-section-title">Blocos</h4>
             </div>
@@ -1041,33 +1033,14 @@ export function render(container, { store, lifeState, shell, esc }) {
             <div class="visual-row">
               <span class="visual-row-label">Entrada</span>
               <div class="chip-row">
-                ${[
-                  ["orbital-wave", "Onda Orbital"],
-                  ["rise", "Subir"],
-                  ["zoom", "Zoom"],
-                  ["flip-3d", "Virar 3D"],
-                  ["slide-alt", "Deslizar"],
-                  ["blur-focus", "Desfocar"],
-                  ["none", "Nenhuma"],
-                ]
-                  .map(([id, lbl]) => `<button type="button" class="chip" data-vm-ent="${id}">${lbl}</button>`)
-                  .join("")}
+                ${VIEW_ENTRANCE_STYLES.map((v) => `<button type="button" class="chip" data-vm-ent="${esc(v.id)}" title="${esc(v.desc)}">${esc(v.name)}</button>`).join("")}
               </div>
             </div>
 
             <div class="visual-row">
               <span class="visual-row-label">Ao passar o mouse</span>
               <div class="chip-row">
-                ${[
-                  ["tilt-3d", "Inclinar 3D"],
-                  ["lift", "Levantar"],
-                  ["glow", "Brilhar"],
-                  ["holo-glare", "Holográfico"],
-                  ["aurora-border", "Aurora"],
-                  ["none", "Nada"],
-                ]
-                  .map(([id, lbl]) => `<button type="button" class="chip" data-vm-hover="${id}">${lbl}</button>`)
-                  .join("")}
+                ${CARD_HOVER_MODES.map((h) => `<button type="button" class="chip" data-vm-hover="${esc(h.id)}" title="${esc(h.desc)}">${esc(h.name)}</button>`).join("")}
               </div>
             </div>
 
@@ -1157,11 +1130,6 @@ export function render(container, { store, lifeState, shell, esc }) {
 
     modalSlot.querySelector("#vm-sub-input")?.addEventListener("input", (e) => {
       store.updateDashboardConfig({ subtitle: e.target.value });
-    });
-
-    modalSlot.querySelector("#vm-text-fx")?.addEventListener("change", (e) => {
-      store.updatePrefs({ textEffects: e.target.checked });
-      draw();
     });
 
     modalSlot.querySelectorAll("[data-vm-block]").forEach((btn) => {

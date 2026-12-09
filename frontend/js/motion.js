@@ -183,14 +183,21 @@ export const OPTICS_PRESETS = [
   },
 ];
 
+let cachedOsReducedMotion = false;
+if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+  const mql = window.matchMedia("(prefers-reduced-motion: reduce)");
+  cachedOsReducedMotion = Boolean(mql.matches);
+  const onMqlChange = (e) => {
+    cachedOsReducedMotion = Boolean(e.matches);
+  };
+  if (typeof mql.addEventListener === "function") mql.addEventListener("change", onMqlChange);
+  else if (typeof mql.addListener === "function") mql.addListener(onMqlChange);
+}
+
 export function isMotionDisabled(store) {
   const animLevel = store?.state?.prefs?.animLevel || "normal";
   const manualReduced = Boolean(store?.state?.prefs?.reducedMotion);
-  const osReduced =
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  return animLevel === "off" || manualReduced || osReduced;
+  return animLevel === "off" || manualReduced || cachedOsReducedMotion;
 }
 
 export function getSpeedFactor(store) {
@@ -407,6 +414,12 @@ export function animateToastExit(el, store, onDone) {
 export function attachCardPhysics(rootEl, store) {
   if (!rootEl || typeof rootEl.addEventListener !== "function") return () => {};
   let activeCard = null;
+  let activeRect = null;
+  let activeBlocked = false;
+  let moveRaf = null;
+  let pendingClientX = 0;
+  let pendingClientY = 0;
+  let pendingTarget = null;
 
   const resetTilt = (card) => {
     if (!card) return;
@@ -421,8 +434,7 @@ export function attachCardPhysics(rootEl, store) {
   const canPhysics = (card) => {
     const hoverMode = store?.state?.prefs?.cardHoverFx || "tilt-3d";
     if ((hoverMode !== "tilt-3d" && hoverMode !== "magnetic-float") || isMotionDisabled(store)) return false;
-    if (card.classList.contains("no-tilt")) return false;
-    if (card.querySelector(".mini-core-frame, .immersion-core-frame, .canvas-board, .graph-stage")) return false;
+    if (card.classList.contains("no-tilt") || activeBlocked) return false;
     const activeTag = document.activeElement?.tagName;
     if ((activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT") && card.contains(document.activeElement)) {
       return false;
@@ -430,35 +442,45 @@ export function attachCardPhysics(rootEl, store) {
     return hoverMode;
   };
 
-  const onMove = (e) => {
+  const invalidateRect = () => {
+    activeRect = null;
+  };
+
+  const flushMove = () => {
+    moveRaf = null;
     if (isMotionDisabled(store)) return;
-    const card = e.target?.closest?.(".panel, .studio-card, .kpi-tile, .welcome-stat-tile");
+    const card = pendingTarget?.closest?.(".panel, .studio-card, .kpi-tile, .welcome-stat-tile");
     if (!card) {
       if (activeCard) {
         resetTilt(activeCard);
         activeCard = null;
+        activeRect = null;
       }
       return;
     }
-    if (activeCard && activeCard !== card) {
-      resetTilt(activeCard);
+    if (activeCard !== card) {
+      if (activeCard) resetTilt(activeCard);
+      activeCard = card;
+      activeRect = card.getBoundingClientRect();
+      activeBlocked = Boolean(card.querySelector(".mini-core-frame, .immersion-core-frame, .canvas-board, .graph-stage"));
+    } else if (!activeRect) {
+      activeRect = card.getBoundingClientRect();
     }
-    activeCard = card;
 
-    const rect = card.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
+    const rect = activeRect;
+    if (!rect || !rect.width || !rect.height) return;
     const scale = Math.max(0.5, Number(store?.state?.prefs?.uiScale || 100) / 100);
     const pointerLightOn = store?.state?.prefs?.pointerLight !== false;
 
     if (pointerLightOn) {
-      card.style.setProperty("--mx", `${((e.clientX - rect.left) / scale).toFixed(0)}px`);
-      card.style.setProperty("--my", `${((e.clientY - rect.top) / scale).toFixed(0)}px`);
+      card.style.setProperty("--mx", `${((pendingClientX - rect.left) / scale).toFixed(0)}px`);
+      card.style.setProperty("--my", `${((pendingClientY - rect.top) / scale).toFixed(0)}px`);
     }
 
     const physMode = canPhysics(card);
     if (physMode === "tilt-3d") {
-      const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
-      const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
+      const nx = ((pendingClientX - rect.left) / rect.width - 0.5) * 2;
+      const ny = ((pendingClientY - rect.top) / rect.height - 0.5) * 2;
       const maxDeg = card.classList.contains("studio-card") || card.classList.contains("kpi-tile") || card.classList.contains("welcome-stat-tile")
         ? 5.5
         : 3.2;
@@ -470,8 +492,8 @@ export function attachCardPhysics(rootEl, store) {
       card.classList.add("is-tilting");
       card.classList.remove("is-magnetic");
     } else if (physMode === "magnetic-float") {
-      const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
-      const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
+      const nx = ((pendingClientX - rect.left) / rect.width - 0.5) * 2;
+      const ny = ((pendingClientY - rect.top) / rect.height - 0.5) * 2;
       card.style.setProperty("--tx", `${(nx * 4).toFixed(1)}px`);
       card.style.setProperty("--ty", `${(ny * 4).toFixed(1)}px`);
       card.classList.add("is-magnetic");
@@ -481,18 +503,36 @@ export function attachCardPhysics(rootEl, store) {
     }
   };
 
+  const onMove = (e) => {
+    if (isMotionDisabled(store)) return;
+    pendingClientX = e.clientX;
+    pendingClientY = e.clientY;
+    pendingTarget = e.target;
+    if (!moveRaf) moveRaf = requestAnimationFrame(flushMove);
+  };
+
   const onLeave = () => {
+    if (moveRaf) {
+      cancelAnimationFrame(moveRaf);
+      moveRaf = null;
+    }
     if (activeCard) {
       resetTilt(activeCard);
       activeCard = null;
+      activeRect = null;
     }
   };
 
   rootEl.addEventListener("pointermove", onMove, { passive: true });
   rootEl.addEventListener("pointerleave", onLeave, { passive: true });
+  window.addEventListener("scroll", invalidateRect, { capture: true, passive: true });
+  window.addEventListener("resize", invalidateRect, { passive: true });
   return () => {
+    if (moveRaf) cancelAnimationFrame(moveRaf);
     rootEl.removeEventListener("pointermove", onMove);
     rootEl.removeEventListener("pointerleave", onLeave);
+    window.removeEventListener("scroll", invalidateRect, { capture: true });
+    window.removeEventListener("resize", invalidateRect);
     if (activeCard) resetTilt(activeCard);
   };
 }
@@ -520,19 +560,29 @@ export function attachCursorFx({ auraEl = null, canvasEl = null, reticleEl = nul
   const sparks = [];
   const ctx = canvasEl?.getContext?.("2d") || null;
 
-  const resizeCanvas = () => {
-    if (!canvasEl || !ctx) return;
-    const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
-    canvasEl.width = Math.floor((window.innerWidth || 1280) * ratio);
-    canvasEl.height = Math.floor((window.innerHeight || 720) * ratio);
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  };
-
   const getMode = () => {
     if (isMotionDisabled(store)) return "none";
     const m = store?.state?.prefs?.cursorFx || "aura";
     if (m === "aura" && store?.state?.prefs?.ambientCursorAura === false) return "none";
     return m;
+  };
+
+  let canvasSized = false;
+  const resizeCanvas = () => {
+    if (!canvasEl || !ctx) return;
+    if (getMode() !== "comet-sparks") {
+      if (canvasSized || canvasEl.width !== 0 || canvasEl.height !== 0) {
+        canvasEl.width = 0;
+        canvasEl.height = 0;
+        canvasSized = false;
+      }
+      return;
+    }
+    const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+    canvasEl.width = Math.floor((window.innerWidth || 1280) * ratio);
+    canvasEl.height = Math.floor((window.innerHeight || 720) * ratio);
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    canvasSized = true;
   };
 
   const readColors = () => {
@@ -547,10 +597,18 @@ export function attachCursorFx({ auraEl = null, canvasEl = null, reticleEl = nul
     }
   };
 
+  let cachedColors = readColors();
+  const unsubColors = store?.subscribe?.((_st, topic) => {
+    if (topic === "prefs" || topic === "reset") {
+      cachedColors = readColors();
+      resizeCanvas();
+    }
+  });
+
   const clearLayers = () => {
     auraEl?.classList.remove("on");
     reticleEl?.classList.remove("on", "snapped");
-    if (ctx && canvasEl) ctx.clearRect(0, 0, window.innerWidth || 1280, window.innerHeight || 720);
+    if (ctx && canvasEl && canvasSized) ctx.clearRect(0, 0, window.innerWidth || 1280, window.innerHeight || 720);
   };
 
   const step = () => {
@@ -574,10 +632,11 @@ export function attachCursorFx({ auraEl = null, canvasEl = null, reticleEl = nul
     }
 
     if (mode === "comet-sparks" && ctx) {
+      if (!canvasSized) resizeCanvas();
       const w = window.innerWidth || 1280;
       const h = window.innerHeight || 720;
       ctx.clearRect(0, 0, w, h);
-      const { accent, secondary } = readColors();
+      const { accent, secondary } = cachedColors;
       for (let i = sparks.length - 1; i >= 0; i--) {
         const sp = sparks[i];
         sp.x += sp.vx;
@@ -654,6 +713,7 @@ export function attachCursorFx({ auraEl = null, canvasEl = null, reticleEl = nul
   document.addEventListener("pointerleave", onLeave, { passive: true });
 
   return () => {
+    unsubColors?.();
     window.removeEventListener("resize", resizeCanvas);
     window.removeEventListener("pointermove", onMove);
     document.removeEventListener("pointerleave", onLeave);
@@ -780,6 +840,11 @@ export function attachSidebarChoreography(navEl, sidebarEl, store) {
 export function attachInteractiveMicroFx(rootEl, store) {
   if (!rootEl || typeof rootEl.addEventListener !== "function") return () => {};
   let magTarget = null;
+  let magRect = null;
+  let moveRaf = null;
+  let pendingX = 0;
+  let pendingY = 0;
+  let pendingTarget = null;
 
   const onPointerDown = (e) => {
     if (isMotionDisabled(store)) return;
@@ -805,31 +870,55 @@ export function attachInteractiveMicroFx(rootEl, store) {
     el.style.removeProperty("--mag-y");
   };
 
-  const onPointerMove = (e) => {
+  const invalidateMagRect = () => {
+    magRect = null;
+  };
+
+  const flushMagMove = () => {
+    moveRaf = null;
     if (isMotionDisabled(store)) return;
-    const target = e.target?.closest?.(".btn-primary, .brand-core-slot");
+    const target = pendingTarget?.closest?.(".btn-primary, .brand-core-slot");
     if (!target || target.disabled) {
       if (magTarget) {
         resetMag(magTarget);
         magTarget = null;
+        magRect = null;
       }
       return;
     }
-    if (magTarget && magTarget !== target) resetMag(magTarget);
-    magTarget = target;
-    const r = target.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    const dx = ((e.clientX - (r.left + r.width / 2)) / (r.width / 2)) * 3.2;
-    const dy = ((e.clientY - (r.top + r.height / 2)) / (r.height / 2)) * 2.6;
+    if (magTarget !== target) {
+      if (magTarget) resetMag(magTarget);
+      magTarget = target;
+      magRect = target.getBoundingClientRect();
+    } else if (!magRect) {
+      magRect = target.getBoundingClientRect();
+    }
+    const r = magRect;
+    if (!r || !r.width || !r.height) return;
+    const dx = ((pendingX - (r.left + r.width / 2)) / (r.width / 2)) * 3.2;
+    const dy = ((pendingY - (r.top + r.height / 2)) / (r.height / 2)) * 2.6;
     target.style.setProperty("--mag-x", `${dx.toFixed(1)}px`);
     target.style.setProperty("--mag-y", `${dy.toFixed(1)}px`);
   };
 
+  const onPointerMove = (e) => {
+    if (isMotionDisabled(store)) return;
+    pendingX = e.clientX;
+    pendingY = e.clientY;
+    pendingTarget = e.target;
+    if (!moveRaf) moveRaf = requestAnimationFrame(flushMagMove);
+  };
+
   rootEl.addEventListener("pointerdown", onPointerDown, { passive: true });
   rootEl.addEventListener("pointermove", onPointerMove, { passive: true });
+  window.addEventListener("scroll", invalidateMagRect, { capture: true, passive: true });
+  window.addEventListener("resize", invalidateMagRect, { passive: true });
   return () => {
+    if (moveRaf) cancelAnimationFrame(moveRaf);
     rootEl.removeEventListener("pointerdown", onPointerDown);
     rootEl.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("scroll", invalidateMagRect, { capture: true });
+    window.removeEventListener("resize", invalidateMagRect);
     if (magTarget) resetMag(magTarget);
   };
 }

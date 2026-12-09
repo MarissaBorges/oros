@@ -94,7 +94,15 @@ export function mountImmersionFx({ stageEl, canvasEl, haloEl, store, lifeState }
 
   const pointer = { x: 400, y: 280, active: false };
   let hoveredSlotEl = null;
+  let hoveredSlotCenter = null;
   const bursts = [];
+  let cachedCenter = { cx: 400, cy: 280, coreR: 120 };
+  let cachedSlotCenters = [];
+  let cachedStageRect = { left: 0, top: 0 };
+  let lastPaletteLife = null;
+  let cachedPalette = readThemePalette("idle");
+  let lastDrawMs = 0;
+  const FRAME_INTERVAL = 27;
 
   const orbiters = Array.from({ length: 72 }, (_, i) => ({
     angle: (i / 72) * Math.PI * 2 + (i % 5) * 0.14,
@@ -118,28 +126,43 @@ export function mountImmersionFx({ stageEl, canvasEl, haloEl, store, lifeState }
     }
   };
 
-  const resize = () => {
-    const rect = stageEl.getBoundingClientRect();
-    width = Math.max(320, rect.width || 800);
-    height = Math.max(320, rect.height || 560);
-    const ratio = Math.min(typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1, 2);
-    canvasEl.width = Math.floor(width * ratio);
-    canvasEl.height = Math.floor(height * ratio);
-    ctx?.setTransform?.(ratio, 0, 0, ratio, 0, 0);
-  };
-
-  const coreCenter = () => {
-    const coreFrame = stageEl.querySelector("#imm-core-frame");
+  const updateLayoutCache = () => {
     const sr = stageEl.getBoundingClientRect();
+    cachedStageRect = { left: sr.left, top: sr.top };
+    const coreFrame = stageEl.querySelector("#imm-core-frame");
     if (coreFrame && sr.width > 0) {
       const cr = coreFrame.getBoundingClientRect();
-      return {
+      cachedCenter = {
         cx: cr.left - sr.left + cr.width * 0.5,
         cy: cr.top - sr.top + cr.height * 0.5,
         coreR: Math.min(cr.width, cr.height) * 0.37,
       };
+    } else {
+      cachedCenter = { cx: width * 0.5, cy: height * 0.5, coreR: Math.min(width, height) * 0.25 };
     }
-    return { cx: width * 0.5, cy: height * 0.5, coreR: Math.min(width, height) * 0.25 };
+    cachedSlotCenters = Array.from(stageEl.querySelectorAll(".immersion-slot:not(.hidden)")).map((slot) => {
+      const hr = slot.getBoundingClientRect();
+      return {
+        el: slot,
+        x: hr.left - sr.left + hr.width * 0.5,
+        y: hr.top - sr.top + hr.height * 0.5,
+      };
+    });
+    if (hoveredSlotEl) {
+      const match = cachedSlotCenters.find((s) => s.el === hoveredSlotEl);
+      hoveredSlotCenter = match || null;
+    }
+  };
+
+  const resize = () => {
+    const rect = stageEl.getBoundingClientRect();
+    width = Math.max(320, rect.width || 800);
+    height = Math.max(320, rect.height || 560);
+    const ratio = Math.min(typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1, 1.25);
+    canvasEl.width = Math.floor(width * ratio);
+    canvasEl.height = Math.floor(height * ratio);
+    ctx?.setTransform?.(ratio, 0, 0, ratio, 0, 0);
+    updateLayoutCache();
   };
 
   const drawFrame = (now) => {
@@ -149,8 +172,12 @@ export function mountImmersionFx({ stageEl, canvasEl, haloEl, store, lifeState }
     const reduced = isMotionDisabled(store);
     const spd = getSpeedFactor(store);
     const life = lifeState?.getState?.() || "idle";
-    const { primary, secondary } = readThemePalette(life);
-    const { cx, cy, coreR } = coreCenter();
+    if (life !== lastPaletteLife) {
+      lastPaletteLife = life;
+      cachedPalette = readThemePalette(life);
+    }
+    const { primary, secondary } = cachedPalette;
+    const { cx, cy, coreR } = cachedCenter;
 
     const dt = Math.min(0.05, Math.max(0.01, (now - (lastTime || now)) / 1000));
     lastTime = now;
@@ -212,18 +239,14 @@ export function mountImmersionFx({ stageEl, canvasEl, haloEl, store, lifeState }
         ctx.fill();
       }
     } else if (mode === "synaptic-lightning") {
-      const slots = Array.from(stageEl.querySelectorAll(".immersion-slot:not(.hidden)"));
-      const sr = stageEl.getBoundingClientRect();
       const targets = [];
 
-      if (hoveredSlotEl && !hoveredSlotEl.classList.contains("hidden")) {
-        const hr = hoveredSlotEl.getBoundingClientRect();
-        targets.push({ x: hr.left - sr.left + hr.width * 0.5, y: hr.top - sr.top + hr.height * 0.5, strong: true });
-      } else if (slots.length) {
-        const activeIdx = Math.floor(t * 1.2) % slots.length;
-        const slot = slots[activeIdx];
-        const hr = slot.getBoundingClientRect();
-        targets.push({ x: hr.left - sr.left + hr.width * 0.5, y: hr.top - sr.top + hr.height * 0.5, strong: false });
+      if (hoveredSlotCenter) {
+        targets.push({ x: hoveredSlotCenter.x, y: hoveredSlotCenter.y, strong: true });
+      } else if (cachedSlotCenters.length) {
+        const activeIdx = Math.floor(t * 1.2) % cachedSlotCenters.length;
+        const slot = cachedSlotCenters[activeIdx];
+        targets.push({ x: slot.x, y: slot.y, strong: false });
       }
       if (pointer.active) {
         targets.push({ x: pointer.x, y: pointer.y, strong: false });
@@ -333,7 +356,10 @@ export function mountImmersionFx({ stageEl, canvasEl, haloEl, store, lifeState }
 
   const loop = (now) => {
     if (destroyed) return;
-    drawFrame(now);
+    if (now - lastDrawMs >= FRAME_INTERVAL) {
+      lastDrawMs = now;
+      drawFrame(now);
+    }
     if (!isMotionDisabled(store) && !document.hidden) {
       rafId = requestAnimationFrame(loop);
     } else {
@@ -351,16 +377,20 @@ export function mountImmersionFx({ stageEl, canvasEl, haloEl, store, lifeState }
   };
 
   const onMove = (e) => {
-    const sr = stageEl.getBoundingClientRect();
-    pointer.x = e.clientX - sr.left;
-    pointer.y = e.clientY - sr.top;
+    pointer.x = e.clientX - cachedStageRect.left;
+    pointer.y = e.clientY - cachedStageRect.top;
     pointer.active = true;
-    hoveredSlotEl = e.target?.closest?.(".immersion-slot") || null;
+    const nextHover = e.target?.closest?.(".immersion-slot") || null;
+    if (nextHover !== hoveredSlotEl) {
+      hoveredSlotEl = nextHover;
+      hoveredSlotCenter = nextHover ? cachedSlotCenters.find((s) => s.el === nextHover) || null : null;
+    }
   };
 
   const onLeave = () => {
     pointer.active = false;
     hoveredSlotEl = null;
+    hoveredSlotCenter = null;
   };
 
   const onVis = () => {
@@ -399,7 +429,10 @@ export function mountImmersionFx({ stageEl, canvasEl, haloEl, store, lifeState }
       if (!rafId) startLoop();
     },
     refresh() {
+      cachedPalette = readThemePalette(lifeState?.getState?.() || "idle");
+      lastPaletteLife = lifeState?.getState?.() || "idle";
       syncHaloDom();
+      updateLayoutCache();
       startLoop();
     },
     destroy() {

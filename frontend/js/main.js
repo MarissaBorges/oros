@@ -58,6 +58,7 @@ async function boot() {
   store.hydratePreferencesFromBackend();
 
   window.addEventListener("pagehide", () => {
+    store.flushSave?.();
     if (typeof navigator !== "undefined" && navigator.sendBeacon) {
       const payloadStr = JSON.stringify(store._buildBackendPrefsPayload());
       navigator.sendBeacon("/api/user/preferences", new Blob([payloadStr], { type: "application/json" }));

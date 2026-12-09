@@ -1,28 +1,15 @@
 # Session Snapshot
 
-- Updated: 2026-12-09 (America/Sao_Paulo)
-- Branch: main
-- Active task: None (compaction completed; open tasks: `OROS-F27`, `SPECTOR-VAL-01`, `OROS-UI-V2-01`)
-
-## Changes Made
-- Promoted `frontend-v2-test/` to official `frontend/` (`1cdbbf9`) wired to real Django APIs & SSE (`bd0e92d`), integrated Django Vault Bridge (`4197dee`), and added theme-synchronized Automation UI (`a019381`).
-- Added Spector operational endpoints (`0adfb8a`) and local Node.js Baileys WhatsApp Web micro-bridge (`76dd94b` in `services/spector-whatsapp-bridge/`).
-- Compacted Session Manager context: archived 51 completed tasks to [TASKS-202612.md](archive/TASKS-202612.md) and distilled `PROJECT_CONTEXT.md`, `TASKS.md`, and `SESSION.md`.
-
-## Decisions
-- [ADR-0004](decisions/0004-inference-concurrency-lifecycle-and-etapa2-closure.md), [ADR-0005](decisions/0005-realtime-voice-runtime-architecture.md), [ADR-0006](decisions/0006-voice-model-selection-profiles.md).
-
-## Blockers & Open Items
-- `OROS-F27`: real-mic operator WER corpus + live host PipeWire/Ollama/OpenAI voice checks ([LIMITATIONS_AND_PENDENCIES.md](../docs/voice/LIMITATIONS_AND_PENDENCIES.md)).
-- `SPECTOR-VAL-01`: live public web validation + real WhatsApp QR pairing + browser visual audit ([OPERATIONS.md](../docs/spector/OPERATIONS.md)).
-- `OROS-UI-V2-01`: polish Knowledge view in [knowledge.js](../frontend/js/views/knowledge.js).
-
-## Next Actions
-1. Review untracked/legacy `.md` files flagged by compaction and decide cleanup/archival.
-2. Run live host audio/WhatsApp validations (`--confirm-live-mic` / `./scripts/start-spector-whatsapp.sh`) or start `OROS-UI-V2-01`.
-
-## Read First
-- [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md)
-- [TASKS.md](TASKS.md)
-- [FRONTEND_V2_MIGRATION.md](../docs/FRONTEND_V2_MIGRATION.md)
-- [OPERATIONS.md](../docs/spector/OPERATIONS.md)
+- Updated: 2026-12-09 (America/Sao_Paulo); O.R.O.S. `main`.
+- Active: Frontend Performance Optimization (Fase 1 + Fase 2) para GPUs integradas (Intel i5-13500T / UHD 770) concluída preservando todas as personalizações, 32 fundos, vidro/glow e Núcleo 3D.
+- Changes:
+  - CSS (`frontend/css/kinetic.css`, `frontend/css/shell.css`): removido `backdrop-filter` aninhado dentro de `.panel`, `.rt-voice-hud` unificada aos alvos globais de blur, pausados mini-previews fora de foco/seleção + `content-visibility: auto`, removidos `filter: blur(...)` de `.kinetic-orb`, `.optics-preview-orbs`, `.bg-mini-aurora` e `.tc-fx-aurora`, trocado `drop-shadow` animado em `.oba-o` por `opacity`/`scale`, e adicionado pause de `anim-level="off"` no mini-core.
+  - Persistência & Shell (`frontend/js/store.js`, `frontend/js/main.js`, `frontend/js/shell.js`): debounce 250ms em `store.save()` + `flushSave()`, isolamento de `coverImage` em `oros_v2_cover_image`, e eliminação de redraw duplo em `applyPreferences()`.
+  - Deduplicação (`frontend/js/views/config.js`, `frontend/js/views/dashboard.js`): `renderOpticsPanel` único em *Fundos & Atmosfera*, `textEffects` único em *Acessibilidade & Som*, atalhos leves em *Acervo de Animações*, e Modal Visual do Dashboard sincronizado com `VIEW_ENTRANCE_STYLES`/`CARD_HOVER_MODES`.
+  - Motores & Views (`frontend/js/motion.js`, `frontend/js/backgrounds.js`, `frontend/js/immersion-fx.js`, `frontend/js/views/pulse.js`, `frontend/js/views/knowledge.js`): cache de `prefers-reduced-motion` e `getComputedStyle`, throttle rAF em `pointermove` com cache de `getBoundingClientRect()`, collapse de `#cursor-fx-canvas` fora de `comet-sparks`, DPR 1.0 + 32fps + lazy-seed + glow sprites/batching em `backgrounds.js`, layout cache + 36fps em `immersion-fx.js`, `visibilitychange` + 32fps em `pulse.js`, e sleep automático no grafo em `knowledge.js`.
+  - Núcleo 3D Fase 2 (`frontend/js/core-engine.js`): migrado de SVG DOM + `feGaussianBlur` para Canvas 2D com sprites offscreen, batching de arestas/partículas, pausa por `IntersectionObserver`/`visibilitychange` e pacing adaptativo (45–60fps).
+- Verification:
+  - `node --check` passou em todos os 11 arquivos JS modificados (`NODE_CHECK_OK`).
+  - `.venv/bin/pytest tests/test_orchestrator_voice_coder.py tests/speech/test_voice_ui_api_f09.py`: `26 passed in 7.64s`.
+- Next: Validar visualmente e no DevTools FPS meter em um host com Intel UHD 770 (i5-13500T), ou prosseguir com `OROS-F27` / `SPECTOR-VAL-01`.
+- Read first: `PROJECT_CONTEXT.md`, `.session-manager/SESSION.md`, `frontend/js/core-engine.js`, `frontend/css/kinetic.css`.

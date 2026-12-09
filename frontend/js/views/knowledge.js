@@ -1396,7 +1396,17 @@ export function render(container, { store, lifeState, shell, esc }) {
 
     let dragNode = null;
     let hoverNode = null;
+    let settleFrames = 0;
+    let graphSleeping = false;
     graphAbort = new AbortController();
+
+    const wakeGraph = () => {
+      settleFrames = 0;
+      if (graphSleeping && !document.hidden) {
+        graphSleeping = false;
+        graphRaf = requestAnimationFrame(tick);
+      }
+    };
 
     const toWorld = (ev) => {
       const r = canvas.getBoundingClientRect();
@@ -1409,6 +1419,7 @@ export function render(container, { store, lifeState, shell, esc }) {
     canvas.addEventListener("pointerdown", (ev) => {
       const pt = toWorld(ev);
       dragNode = nodes.find((n) => Math.hypot(n.x - pt.x, n.y - pt.y) < 14) || null;
+      if (dragNode) wakeGraph();
     }, { signal: graphAbort.signal });
 
     canvas.addEventListener("dblclick", (ev) => {
@@ -1422,13 +1433,34 @@ export function render(container, { store, lifeState, shell, esc }) {
       if (dragNode) {
         dragNode.x = pt.x;
         dragNode.y = pt.y;
+        wakeGraph();
       } else {
-        hoverNode = nodes.find((n) => Math.hypot(n.x - pt.x, n.y - pt.y) < 14) || null;
-        canvas.style.cursor = hoverNode ? "pointer" : "default";
+        const nextHover = nodes.find((n) => Math.hypot(n.x - pt.x, n.y - pt.y) < 14) || null;
+        if (nextHover !== hoverNode) {
+          hoverNode = nextHover;
+          canvas.style.cursor = hoverNode ? "pointer" : "default";
+          wakeGraph();
+        }
       }
     }, { signal: graphAbort.signal });
 
-    window.addEventListener("pointerup", () => { dragNode = null; }, { signal: graphAbort.signal });
+    canvas.addEventListener("wheel", wakeGraph, { passive: true, signal: graphAbort.signal });
+
+    window.addEventListener("pointerup", () => {
+      if (dragNode) {
+        dragNode = null;
+        wakeGraph();
+      }
+    }, { signal: graphAbort.signal });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        cancelAnimationFrame(graphRaf);
+        graphSleeping = true;
+      } else {
+        wakeGraph();
+      }
+    }, { signal: graphAbort.signal });
 
     function tick() {
       ctx.clearRect(0, 0, w, h);
@@ -1451,6 +1483,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         b.vx -= dx * 0.008;
         b.vy -= dy * 0.008;
       }
+      let energy = 0;
       for (const n of nodes) {
         if (n === dragNode) continue;
         n.vx += (w / 2 - n.x) * 0.0035;
@@ -1459,6 +1492,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         n.vy *= 0.85;
         n.x += n.vx;
         n.y += n.vy;
+        energy += Math.abs(n.vx) + Math.abs(n.vy);
       }
 
       ctx.save();
@@ -1490,6 +1524,17 @@ export function render(container, { store, lifeState, shell, esc }) {
         }
       }
       ctx.restore();
+
+      if (!dragNode && energy < 0.08) {
+        settleFrames++;
+      } else {
+        settleFrames = 0;
+      }
+      if (settleFrames > 60 && !dragNode) {
+        graphSleeping = true;
+        graphRaf = 0;
+        return;
+      }
       graphRaf = requestAnimationFrame(tick);
     }
     graphRaf = requestAnimationFrame(tick);

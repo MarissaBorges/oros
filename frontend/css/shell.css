@@ -328,7 +328,10 @@ html[data-life-state="offline"] .mini-orbit-b,
 html[data-life-state="offline"] .mini-core-glow,
 html[data-reduced-motion="on"] .mini-orbit-a,
 html[data-reduced-motion="on"] .mini-orbit-b,
-html[data-reduced-motion="on"] .mini-core-glow {
+html[data-reduced-motion="on"] .mini-core-glow,
+html[data-anim-level="off"] .mini-orbit-a,
+html[data-anim-level="off"] .mini-orbit-b,
+html[data-anim-level="off"] .mini-core-glow {
   animation: none !important;
 }
 
@@ -2217,7 +2220,6 @@ body.admire-bg .app-shell {
   padding: 6px var(--space-5);
   border-bottom: 1px solid var(--border);
   background: color-mix(in oklch, var(--surface-lowest) 82%, transparent);
-  backdrop-filter: blur(8px);
 }
 
 .rt-voice-row {

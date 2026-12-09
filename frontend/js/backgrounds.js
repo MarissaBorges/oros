@@ -57,6 +57,8 @@ export class OrosBackgroundEngine {
     this.width = 0;
     this.height = 0;
     this.rafId = null;
+    this._pointerRaf = null;
+    this._lastDrawMs = 0;
     this.lastTime = 0;
     this.pointer = { x: window.innerWidth * 0.6, y: window.innerHeight * 0.35, down: false };
     this.targetPointer = { x: this.pointer.x, y: this.pointer.y };
@@ -72,10 +74,25 @@ export class OrosBackgroundEngine {
     this.boids = [];
     this.metaballs = [];
     this.embers = [];
+    this._seededSizes = {};
+    this._glowSprites = new Map();
+    this._causticsX = null;
+    this._causticsY = null;
+    this._osReducedMotion = false;
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      const mql = window.matchMedia("(prefers-reduced-motion: reduce)");
+      this._osReducedMotion = Boolean(mql.matches);
+      const onMql = (e) => {
+        this._osReducedMotion = Boolean(e.matches);
+      };
+      if (typeof mql.addEventListener === "function") mql.addEventListener("change", onMql);
+      else if (typeof mql.addListener === "function") mql.addListener(onMql);
+    }
+    this._cachedColors = this._readColors();
 
     this._onResize = () => {
       this.resize();
-      this._seed();
+      this._seed(this.mode);
       this.drawFrame(performance.now());
     };
     this._onPointerMove = (e) => {
@@ -84,7 +101,12 @@ export class OrosBackgroundEngine {
       this.pointer.x = e.clientX;
       this.pointer.y = e.clientY;
       if (this.mode === "grid" || this.mode === "swiss-dots" || this.mode === "hex-hive") {
-        this.drawFrame(performance.now());
+        if (!this._pointerRaf) {
+          this._pointerRaf = requestAnimationFrame((now) => {
+            this._pointerRaf = null;
+            this.drawFrame(now);
+          });
+        }
       }
     };
     this._onPointerDown = (e) => {
@@ -107,144 +129,179 @@ export class OrosBackgroundEngine {
     document.addEventListener("visibilitychange", this._onVis);
 
     this.resize();
-    this._seed();
+    this._seed(this.mode);
     this.start();
   }
 
   resize() {
-    const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
     this.width = window.innerWidth || 1280;
     this.height = window.innerHeight || 720;
-    this.canvas.width = Math.floor(this.width * ratio);
-    this.canvas.height = Math.floor(this.height * ratio);
-    this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    this.canvas.width = this.width;
+    this.canvas.height = this.height;
+    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
-  _seed() {
-    this.nodes = Array.from({ length: 64 }, () => ({
-      x: Math.random() * this.width,
-      y: Math.random() * this.height,
-      z: 0.3 + Math.random() * 0.9,
-      vx: (Math.random() - 0.5) * 0.42,
-      vy: (Math.random() - 0.5) * 0.42,
-      r: 1.1 + Math.random() * 1.7,
-      phase: Math.random() * Math.PI * 2,
-    }));
+  _seed(mode = this.mode) {
+    const sizeKey = `${this.width}x${this.height}`;
 
-    const cols = Math.max(18, Math.floor(this.width / 46));
-    this.streams = Array.from({ length: cols }, (_, i) => ({
-      x: (i + 0.5) * (this.width / cols),
-      y: Math.random() * this.height,
-      len: 48 + Math.random() * 110,
-      vel: 0.7 + Math.random() * 1.6,
-      sec: i % 3 === 0,
-    }));
-
-    this.stars = Array.from({ length: 130 }, (_, i) => ({
-      x: Math.random() * this.width,
-      y: Math.random() * this.height,
-      layer: (i % 3) + 1,
-      r: 0.6 + (i % 3) * 0.65,
-      twinkle: Math.random() * Math.PI * 2,
-    }));
-
-    this.warpStars = Array.from({ length: 150 }, () => ({
-      x: (Math.random() - 0.5) * 2.2,
-      y: (Math.random() - 0.5) * 2.2,
-      z: Math.random() * 0.95 + 0.05,
-    }));
-
-    this.fireflies = Array.from({ length: 56 }, (_, i) => ({
-      x: Math.random() * this.width,
-      y: Math.random() * this.height,
-      ang: Math.random() * Math.PI * 2,
-      spd: 0.25 + Math.random() * 0.55,
-      r: 1.3 + (i % 4) * 0.85,
-      phase: Math.random() * Math.PI * 2,
-    }));
-
-    this.lorenzPts = [];
-    let lx = 0.1;
-    let ly = 0;
-    let lz = 0;
-    const dt = 0.008;
-    for (let i = 0; i < 420; i++) {
-      const dx = 10 * (ly - lx);
-      const dy = lx * (28 - lz) - ly;
-      const dz = lx * ly - (8 / 3) * lz;
-      lx += dx * dt;
-      ly += dy * dt;
-      lz += dz * dt;
-      this.lorenzPts.push({ x: lx, y: ly, z: lz });
-    }
-
-    this.flowAgents = Array.from({ length: 120 }, (_, i) => ({
-      x: Math.random() * this.width,
-      y: Math.random() * this.height,
-      px: 0,
-      py: 0,
-      spd: 0.7 + (i % 5) * 0.25,
-      sec: i % 3 === 0,
-    }));
-    this.flowAgents.forEach((a) => {
-      a.px = a.x;
-      a.py = a.y;
-    });
-
-    this.orbiters = Array.from({ length: 26 }, (_, i) => ({
-      r: 70 + (i % 10) * 34,
-      ang: (i / 26) * Math.PI * 2,
-      spd: (i % 2 === 0 ? 1 : -1) * (0.25 + (i % 6) * 0.08),
-      tilt: 0.45 + (i % 4) * 0.12,
-      sz: 1.6 + (i % 3) * 0.9,
-      sec: i % 3 === 0,
-    }));
-
-    this.boids = Array.from({ length: 42 }, (_, i) => {
-      const ang = Math.random() * Math.PI * 2;
-      return {
+    if ((mode === "constellation" || mode === "particles") && this._seededSizes.nodes !== sizeKey) {
+      this._seededSizes.nodes = sizeKey;
+      this.nodes = Array.from({ length: 64 }, () => ({
         x: Math.random() * this.width,
         y: Math.random() * this.height,
-        vx: Math.cos(ang) * 1.4,
-        vy: Math.sin(ang) * 1.4,
+        z: 0.3 + Math.random() * 0.9,
+        vx: (Math.random() - 0.5) * 0.42,
+        vy: (Math.random() - 0.5) * 0.42,
+        r: 1.1 + Math.random() * 1.7,
+        phase: Math.random() * Math.PI * 2,
+      }));
+    }
+
+    if (mode === "neural-matrix" && this._seededSizes.streams !== sizeKey) {
+      this._seededSizes.streams = sizeKey;
+      const cols = Math.max(18, Math.floor(this.width / 46));
+      this.streams = Array.from({ length: cols }, (_, i) => ({
+        x: (i + 0.5) * (this.width / cols),
+        y: Math.random() * this.height,
+        len: 48 + Math.random() * 110,
+        vel: 0.7 + Math.random() * 1.6,
         sec: i % 3 === 0,
-      };
-    });
+      }));
+    }
 
-    this.metaballs = Array.from({ length: 9 }, (_, i) => ({
-      x: Math.random() * this.width,
-      y: Math.random() * this.height,
-      vx: (Math.random() - 0.5) * 0.9,
-      vy: (Math.random() - 0.5) * 0.9,
-      r: 70 + (i % 4) * 36,
-      sec: i % 2 === 1,
-    }));
+    if (mode === "starfield-warp" && this._seededSizes.stars !== sizeKey) {
+      this._seededSizes.stars = sizeKey;
+      this.stars = Array.from({ length: 130 }, (_, i) => ({
+        x: Math.random() * this.width,
+        y: Math.random() * this.height,
+        layer: (i % 3) + 1,
+        r: 0.6 + (i % 3) * 0.65,
+        twinkle: Math.random() * Math.PI * 2,
+      }));
+    }
 
-    this.embers = Array.from({ length: 46 }, (_, i) => ({
-      x: Math.random() * this.width,
-      y: Math.random() * this.height,
-      vy: 0.35 + (i % 5) * 0.16,
-      vx: (Math.random() - 0.5) * 0.35,
-      phase: Math.random() * Math.PI * 2,
-      sz: 3 + (i % 4) * 1.4,
-      sec: i % 3 === 0,
-    }));
+    if ((mode === "orbital-blueprint" || mode === "warp") && this._seededSizes.warpStars !== sizeKey) {
+      this._seededSizes.warpStars = sizeKey;
+      this.warpStars = Array.from({ length: 150 }, () => ({
+        x: (Math.random() - 0.5) * 2.2,
+        y: (Math.random() - 0.5) * 2.2,
+        z: Math.random() * 0.95 + 0.05,
+      }));
+    }
+
+    if (mode === "fireflies" && this._seededSizes.fireflies !== sizeKey) {
+      this._seededSizes.fireflies = sizeKey;
+      this.fireflies = Array.from({ length: 56 }, (_, i) => ({
+        x: Math.random() * this.width,
+        y: Math.random() * this.height,
+        ang: Math.random() * Math.PI * 2,
+        spd: 0.25 + Math.random() * 0.55,
+        r: 1.3 + (i % 4) * 0.85,
+        phase: Math.random() * Math.PI * 2,
+      }));
+    }
+
+    if (mode === "lorenz" && !this.lorenzPts.length) {
+      this.lorenzPts = [];
+      let lx = 0.1;
+      let ly = 0;
+      let lz = 0;
+      const dt = 0.008;
+      for (let i = 0; i < 420; i++) {
+        const dx = 10 * (ly - lx);
+        const dy = lx * (28 - lz) - ly;
+        const dz = lx * ly - (8 / 3) * lz;
+        lx += dx * dt;
+        ly += dy * dt;
+        lz += dz * dt;
+        this.lorenzPts.push({ x: lx, y: ly, z: lz });
+      }
+    }
+
+    if (mode === "flow-field" && this._seededSizes.flowAgents !== sizeKey) {
+      this._seededSizes.flowAgents = sizeKey;
+      this.flowAgents = Array.from({ length: 120 }, (_, i) => {
+        const x = Math.random() * this.width;
+        const y = Math.random() * this.height;
+        return { x, y, px: x, py: y, spd: 0.7 + (i % 5) * 0.25, sec: i % 3 === 0 };
+      });
+    }
+
+    if (mode === "gravity-orbits" && !this.orbiters.length) {
+      this.orbiters = Array.from({ length: 26 }, (_, i) => ({
+        r: 70 + (i % 10) * 34,
+        ang: (i / 26) * Math.PI * 2,
+        spd: (i % 2 === 0 ? 1 : -1) * (0.25 + (i % 6) * 0.08),
+        tilt: 0.45 + (i % 4) * 0.12,
+        sz: 1.6 + (i % 3) * 0.9,
+        sec: i % 3 === 0,
+      }));
+    }
+
+    if (mode === "boids-flock" && this._seededSizes.boids !== sizeKey) {
+      this._seededSizes.boids = sizeKey;
+      this.boids = Array.from({ length: 42 }, (_, i) => {
+        const ang = Math.random() * Math.PI * 2;
+        return {
+          x: Math.random() * this.width,
+          y: Math.random() * this.height,
+          vx: Math.cos(ang) * 1.4,
+          vy: Math.sin(ang) * 1.4,
+          sec: i % 3 === 0,
+        };
+      });
+    }
+
+    if (mode === "metaballs" && this._seededSizes.metaballs !== sizeKey) {
+      this._seededSizes.metaballs = sizeKey;
+      this.metaballs = Array.from({ length: 9 }, (_, i) => ({
+        x: Math.random() * this.width,
+        y: Math.random() * this.height,
+        vx: (Math.random() - 0.5) * 0.9,
+        vy: (Math.random() - 0.5) * 0.9,
+        r: 70 + (i % 4) * 36,
+        sec: i % 2 === 1,
+      }));
+    }
+
+    if (mode === "sakura-embers" && this._seededSizes.embers !== sizeKey) {
+      this._seededSizes.embers = sizeKey;
+      this.embers = Array.from({ length: 46 }, (_, i) => ({
+        x: Math.random() * this.width,
+        y: Math.random() * this.height,
+        vy: 0.35 + (i % 5) * 0.16,
+        vx: (Math.random() - 0.5) * 0.35,
+        phase: Math.random() * Math.PI * 2,
+        sz: 3 + (i % 4) * 1.4,
+        sec: i % 3 === 0,
+      }));
+    }
   }
 
   setConfig(mode, intensityPct, speedMult) {
-    this.mode = mode === "none" ? "solid" : mode || "grid";
-    this.intensity = Math.max(0, Math.min(1, Number(intensityPct ?? 55) / 100));
-    this.speed = Math.max(0.2, Math.min(2.5, Number(speedMult ?? 1.0)));
+    const nextMode = mode === "none" ? "solid" : mode || "grid";
+    const nextIntensity = Math.max(0, Math.min(1, Number(intensityPct ?? 55) / 100));
+    const nextSpeed = Math.max(0.2, Math.min(2.5, Number(speedMult ?? 1.0)));
+    const modeChanged = nextMode !== this.mode;
+    const changed = modeChanged || nextIntensity !== this.intensity || nextSpeed !== this.speed;
+    this.mode = nextMode;
+    this.intensity = nextIntensity;
+    this.speed = nextSpeed;
+    this._updateColorsCache();
+    if (!changed) return;
+
     this.stop();
     if (this.mode === "solid") {
       this.ctx.clearRect(0, 0, this.width, this.height);
     } else {
+      this._seed(this.mode);
       this.drawFrame(performance.now());
       this.start();
     }
   }
 
   refresh() {
+    this._updateColorsCache();
     if (this._reducedMotion()) {
       this.stop();
     } else if (!this.rafId && this.mode !== "solid" && this.mode !== "grid" && this.mode !== "swiss-dots") {
@@ -255,10 +312,15 @@ export class OrosBackgroundEngine {
 
   setLifeState(nextState) {
     this.lifeState = nextState || "idle";
+    this._updateColorsCache();
     this.drawFrame(performance.now());
   }
 
-  _colors() {
+  _updateColorsCache() {
+    this._cachedColors = this._readColors();
+  }
+
+  _readColors() {
     const s = getComputedStyle(document.documentElement);
     const themeAccent = s.getPropertyValue("--accent-hex").trim() || "#00f0ff";
     const themeSec = s.getPropertyValue("--secondary-hex").trim() || "#0077ff";
@@ -281,11 +343,32 @@ export class OrosBackgroundEngine {
     };
   }
 
+  _getGlowSprite(color) {
+    let spr = this._glowSprites.get(color);
+    if (spr) return spr;
+    if (this._glowSprites.size >= 8) {
+      const firstKey = this._glowSprites.keys().next().value;
+      this._glowSprites.delete(firstKey);
+    }
+    const c = document.createElement("canvas");
+    c.width = 64;
+    c.height = 64;
+    const sctx = c.getContext("2d");
+    const g = sctx.createRadialGradient(32, 32, 1, 32, 32, 32);
+    g.addColorStop(0, color);
+    g.addColorStop(0.45, color);
+    g.addColorStop(1, "transparent");
+    sctx.fillStyle = g;
+    sctx.fillRect(0, 0, 64, 64);
+    this._glowSprites.set(color, c);
+    return c;
+  }
+
   _reducedMotion() {
     return (
       document.documentElement.getAttribute("data-reduced-motion") === "on" ||
       document.documentElement.getAttribute("data-anim-level") === "off" ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      this._osReducedMotion
     );
   }
 
@@ -296,7 +379,7 @@ export class OrosBackgroundEngine {
     ctx.clearRect(0, 0, w, h);
     if (this.mode === "solid" || this.intensity <= 0.02) return;
 
-    const { accent, secondary, light } = this._colors();
+    const { accent, secondary, light } = this._cachedColors || this._readColors();
     const neutral = light ? "#0f172a" : "#ffffff";
     const stateScale =
       this.lifeState === "offline" ? 0.25 : this.lifeState === "attention" ? 1.25 : this.lifeState === "thinking" ? 1.2 : 1.0;
@@ -624,34 +707,41 @@ export class OrosBackgroundEngine {
       const step = 64;
       const cols = Math.ceil(w / step) + 2;
       const rows = Math.ceil(h / step) + 2;
-      const pts = [];
+      const total = rows * cols;
+      if (!this._causticsX || this._causticsX.length < total) {
+        this._causticsX = new Float32Array(total);
+        this._causticsY = new Float32Array(total);
+      }
+      const xs = this._causticsX;
+      const ys = this._causticsY;
       for (let r = 0; r < rows; r++) {
-        pts[r] = [];
+        const by = r * step;
         for (let c = 0; c < cols; c++) {
           const bx = c * step;
-          const by = r * step;
+          const idx = r * cols + c;
           const d = Math.hypot(bx - this.pointer.x, by - this.pointer.y);
           const pull = Math.max(0, 1 - d / 240) * 20;
-          pts[r][c] = {
-            x: bx + Math.sin(t * 1.1 + r * 0.9 + c * 0.4) * 18 + (bx - this.pointer.x) * pull * 0.004,
-            y: by + Math.cos(t * 0.9 + c * 0.8 - r * 0.5) * 18 + (by - this.pointer.y) * pull * 0.004,
-          };
+          xs[idx] = bx + Math.sin(t * 1.1 + r * 0.9 + c * 0.4) * 18 + (bx - this.pointer.x) * pull * 0.004;
+          ys[idx] = by + Math.cos(t * 0.9 + c * 0.8 - r * 0.5) * 18 + (by - this.pointer.y) * pull * 0.004;
         }
       }
       ctx.lineWidth = 1;
-      for (let r = 0; r < rows - 1; r++) {
-        for (let c = 0; c < cols - 1; c++) {
-          const p = pts[r][c];
-          const pr = pts[r][c + 1];
-          const pd = pts[r + 1][c];
-          ctx.beginPath();
-          ctx.moveTo(p.x, p.y);
-          ctx.lineTo(pr.x, pr.y);
-          ctx.lineTo(pd.x, pd.y);
-          ctx.strokeStyle = (r + c) % 2 ? accent : secondary;
-          ctx.globalAlpha = 0.13 * alpha;
-          ctx.stroke();
+      ctx.globalAlpha = 0.13 * alpha;
+      for (let parity = 0; parity < 2; parity++) {
+        ctx.strokeStyle = parity === 1 ? accent : secondary;
+        ctx.beginPath();
+        for (let r = 0; r < rows - 1; r++) {
+          for (let c = 0; c < cols - 1; c++) {
+            if (((r + c) & 1) !== parity) continue;
+            const idx = r * cols + c;
+            const idxR = idx + 1;
+            const idxD = idx + cols;
+            ctx.moveTo(xs[idx], ys[idx]);
+            ctx.lineTo(xs[idxR], ys[idxR]);
+            ctx.lineTo(xs[idxD], ys[idxD]);
+          }
         }
+        ctx.stroke();
       }
       ctx.restore();
       return;
@@ -681,6 +771,7 @@ export class OrosBackgroundEngine {
 
     if (this.mode === "fireflies") {
       ctx.globalCompositeOperation = light ? "source-over" : "lighter";
+      const sprite = this._getGlowSprite(accent);
       for (const f of this.fireflies) {
         if (!reduced) {
           f.ang += Math.sin(t + f.phase) * 0.05;
@@ -700,14 +791,8 @@ export class OrosBackgroundEngine {
         }
         const glow = 0.35 + 0.65 * Math.abs(Math.sin(t * 1.8 + f.phase));
         const rad = f.r * (6 + glow * 6);
-        const grad = ctx.createRadialGradient(f.x, f.y, 0.5, f.x, f.y, rad);
-        grad.addColorStop(0, accent);
-        grad.addColorStop(1, "transparent");
-        ctx.fillStyle = grad;
         ctx.globalAlpha = 0.42 * glow * alpha;
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, rad, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.drawImage(sprite, f.x - rad, f.y - rad, rad * 2, rad * 2);
       }
       ctx.restore();
       return;
@@ -1067,6 +1152,8 @@ export class OrosBackgroundEngine {
 
     if (this.mode === "metaballs") {
       ctx.globalCompositeOperation = light ? "multiply" : "lighter";
+      const spriteAccent = this._getGlowSprite(accent);
+      const spriteSec = this._getGlowSprite(secondary);
       for (let i = 0; i < this.metaballs.length; i++) {
         const m = this.metaballs[i];
         if (!reduced) {
@@ -1082,15 +1169,9 @@ export class OrosBackgroundEngine {
           if (m.x < -40 || m.x > w + 40) m.vx *= -1;
           if (m.y < -40 || m.y > h + 40) m.vy *= -1;
         }
-        const g = ctx.createRadialGradient(m.x, m.y, 4, m.x, m.y, m.r * 1.45);
-        g.addColorStop(0, m.sec ? secondary : accent);
-        g.addColorStop(0.55, m.sec ? secondary : accent);
-        g.addColorStop(1, "transparent");
-        ctx.fillStyle = g;
+        const rad = m.r * 1.45;
         ctx.globalAlpha = 0.24 * alpha;
-        ctx.beginPath();
-        ctx.arc(m.x, m.y, m.r * 1.45, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.drawImage(m.sec ? spriteSec : spriteAccent, m.x - rad, m.y - rad, rad * 2, rad * 2);
       }
       ctx.restore();
       return;
@@ -1133,20 +1214,40 @@ export class OrosBackgroundEngine {
     if (this.mode === "cymatic-grid") {
       const cx = w * 0.5;
       const cy = h * 0.5;
-      const step = 34;
+      const step = Math.max(36, Math.round(Math.hypot(w, h) / 46));
+      const accLow = [];
+      const accHigh = [];
+      const secLow = [];
+      const secHigh = [];
       for (let y = step * 0.5; y < h; y += step) {
         for (let x = step * 0.5; x < w; x += step) {
           const d1 = Math.hypot(x - cx, y - cy);
           const d2 = Math.hypot(x - this.pointer.x, y - this.pointer.y);
           const v = Math.sin(d1 * 0.045 - t * 2.2) + Math.sin(d2 * 0.055 - t * 2.6);
           const norm = (v + 2) * 0.25;
-          ctx.fillStyle = v > 0 ? accent : secondary;
-          ctx.globalAlpha = (0.08 + norm * 0.36) * alpha;
-          ctx.beginPath();
-          ctx.arc(x, y, 1.2 + norm * 3.1, 0, Math.PI * 2);
-          ctx.fill();
+          const r = 1.2 + norm * 3.1;
+          const arr = v > 0 ? (norm > 0.5 ? accHigh : accLow) : norm > 0.5 ? secHigh : secLow;
+          arr.push(x, y, r);
         }
       }
+      const drawBucket = (arr, color, op) => {
+        if (!arr.length) return;
+        ctx.fillStyle = color;
+        ctx.globalAlpha = op * alpha;
+        ctx.beginPath();
+        for (let i = 0; i < arr.length; i += 3) {
+          const x = arr[i];
+          const y = arr[i + 1];
+          const r = arr[i + 2];
+          ctx.moveTo(x + r, y);
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+        }
+        ctx.fill();
+      };
+      drawBucket(accLow, accent, 0.17);
+      drawBucket(accHigh, accent, 0.36);
+      drawBucket(secLow, secondary, 0.17);
+      drawBucket(secHigh, secondary, 0.36);
       ctx.restore();
       return;
     }
@@ -1272,19 +1373,6 @@ export class OrosBackgroundEngine {
           n.x += (dxp / dp) * 0.25;
           n.y += (dyp / dp) * 0.25;
         }
-        for (let j = i + 1; j < this.nodes.length; j++) {
-          const m = this.nodes[j];
-          const d = Math.hypot(n.x - m.x, n.y - m.y);
-          if (d < 135) {
-            ctx.strokeStyle = (i + j) % 3 === 0 ? secondary : accent;
-            ctx.globalAlpha = (1 - d / 135) * 0.2 * alpha;
-            ctx.lineWidth = 0.85;
-            ctx.beginPath();
-            ctx.moveTo(n.x, n.y);
-            ctx.lineTo(m.x, m.y);
-            ctx.stroke();
-          }
-        }
       }
 
       const pulse = 0.65 + 0.35 * Math.sin(t * (this.lifeState === "communicating" ? 3.2 : 1.4) + n.phase);
@@ -1293,6 +1381,42 @@ export class OrosBackgroundEngine {
       ctx.beginPath();
       ctx.arc(n.x, n.y, this.mode === "particles" ? n.r * 1.45 : n.r, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    if (this.mode === "constellation") {
+      ctx.lineWidth = 0.85;
+      ctx.globalAlpha = 0.13 * alpha;
+      ctx.strokeStyle = accent;
+      ctx.beginPath();
+      let hasSec = false;
+      const secSegs = [];
+      for (let i = 0; i < this.nodes.length; i++) {
+        const n = this.nodes[i];
+        for (let j = i + 1; j < this.nodes.length; j++) {
+          const m = this.nodes[j];
+          const dx = n.x - m.x;
+          const dy = n.y - m.y;
+          if (dx * dx + dy * dy < 18225) {
+            if ((i + j) % 3 === 0) {
+              hasSec = true;
+              secSegs.push(n.x, n.y, m.x, m.y);
+            } else {
+              ctx.moveTo(n.x, n.y);
+              ctx.lineTo(m.x, m.y);
+            }
+          }
+        }
+      }
+      ctx.stroke();
+      if (hasSec) {
+        ctx.strokeStyle = secondary;
+        ctx.beginPath();
+        for (let k = 0; k < secSegs.length; k += 4) {
+          ctx.moveTo(secSegs[k], secSegs[k + 1]);
+          ctx.lineTo(secSegs[k + 2], secSegs[k + 3]);
+        }
+        ctx.stroke();
+      }
     }
 
     for (const r of this.ripples) {
@@ -1316,8 +1440,12 @@ export class OrosBackgroundEngine {
       this.drawFrame(performance.now());
       return;
     }
+    const FRAME_INTERVAL = 1000 / 32;
     const tick = (now) => {
-      this.drawFrame(now);
+      if (now - this._lastDrawMs >= FRAME_INTERVAL) {
+        this._lastDrawMs = now;
+        this.drawFrame(now);
+      }
       if (this._reducedMotion() || this.mode === "solid") {
         this.rafId = null;
         return;
@@ -1331,6 +1459,10 @@ export class OrosBackgroundEngine {
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
+    }
+    if (this._pointerRaf) {
+      cancelAnimationFrame(this._pointerRaf);
+      this._pointerRaf = null;
     }
   }
 }

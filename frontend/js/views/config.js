@@ -406,7 +406,7 @@ export function render(container, { store, lifeState, shell, esc }) {
     const glowColor = p.glowColorOverride || "";
 
     return `
-      <section class="panel corner-tick no-tilt">
+      <section id="cfg-optics-panel" class="panel corner-tick no-tilt">
         <header class="panel-head">
           <div>
             <h3 class="panel-title">Vidro, Desfoque (Blur) &amp; Glow · Independente do Tema</h3>
@@ -704,10 +704,6 @@ export function render(container, { store, lifeState, shell, esc }) {
   }
 
   function renderAnimationsVaultTab(p) {
-    const newBgIds = ["flow-field", "ferrofluid", "gravity-orbits", "boids-flock", "metaballs", "hypercube-4d", "cymatic-grid", "sakura-embers"];
-    const newBgs = BACKGROUND_MODES.filter((b) => newBgIds.includes(b.id));
-    const sigBoots = BOOT_STYLES.filter((b) => ["orbital-kinetic", "neural-prism", "cymatic-ignition"].includes(b.id));
-
     return `
       <section class="panel corner-tick">
         <header class="panel-head">
@@ -735,7 +731,16 @@ export function render(container, { store, lifeState, shell, esc }) {
         </div>
       </section>
 
-      ${renderOpticsPanel(p)}
+      <section class="panel-quiet" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+        <div>
+          <strong style="font-size:var(--text-xs);">Vidro, Desfoque (Blur) &amp; Glow</strong>
+          <span style="display:block;font-size:11px;color:var(--text-soft);">BLUR ${Number(p.surfaceBlur ?? 14)}px · VIDRO ${Number(p.surfaceOpacity ?? 78)}% · GLOW ${Number(p.glowIntensity ?? 55)}% (configuração única em Fundos &amp; Atmosfera)</span>
+        </div>
+        <button type="button" id="cfg-jump-optics" class="btn btn-sm btn-secondary">
+          <span class="material-symbols-outlined" aria-hidden="true">blur_on</span>
+          <span>Ajustar Vidro &amp; Blur</span>
+        </button>
+      </section>
 
       <section class="panel corner-tick no-tilt">
         <header class="panel-head">
@@ -860,44 +865,18 @@ export function render(container, { store, lifeState, shell, esc }) {
               ).join("")}
             </div>
           </div>
-          <label class="a11y-row" style="cursor:pointer;">
-            <span><strong>Efeitos de Escrita &amp; Decodificação</strong><br><small style="color:var(--text-soft);">Typewriter, Scramble HUD e contagem numérica</small></span>
-            <input id="cfg-text-effects-vault" type="checkbox" ${p.textEffects !== false ? "checked" : ""}>
-          </label>
         </article>
       </section>
 
-      <section class="panel">
-        <header class="panel-head">
-          <div>
-            <h3 class="panel-title">Destaques do Acervo: 8 Novos Fundos Generativos &amp; 3 Boots Signature</h3>
-            <p class="panel-sub">Teste instantaneamente sem sair desta tela</p>
-          </div>
-          <button type="button" id="cfg-admire-vault-bg" class="btn btn-sm btn-secondary">Admirar Fundo Atual</button>
-        </header>
-        <div class="studio-card-grid">
-          ${newBgs
-            .map(
-              (b) => `
-            <div data-pick-bg="${esc(b.id)}" class="panel-quiet panel-selectable studio-card ${p.bgMode === b.id ? "selected" : ""}">
-              <div class="preview-thumb-box">${previewForBg(b.id)}</div>
-              <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
-                <strong style="font-size:var(--text-xs);">${esc(b.name)}</strong>
-                <span class="badge ${p.bgMode === b.id ? "badge-accent" : ""}">${esc(b.cat.toUpperCase())}</span>
-              </div>
-              <div style="display:flex;justify-content:flex-end;">
-                <button type="button" class="btn btn-sm btn-ghost" data-admire-bg="${esc(b.id)}">Admirar</button>
-              </div>
-            </div>`
-            )
-            .join("")}
+      <section class="panel-quiet" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+        <div>
+          <strong style="font-size:var(--text-xs);">Catálogos completos de Fundos, Boots &amp; Escrita</strong>
+          <span style="display:block;font-size:11px;color:var(--text-soft);">Acesse os ${BACKGROUND_MODES.length} fundos Canvas, ${BOOT_STYLES.length} telas de boot e controle de escrita HUD nas abas dedicadas.</span>
         </div>
-        <div class="chip-row" style="padding-top:4px;">
-          ${sigBoots
-            .map(
-              (b) => `<button type="button" class="btn btn-sm ${p.bootStyle === b.id ? "btn-primary" : ""}" data-run-boot="${esc(b.id)}">Testar Boot: ${esc(b.name)}</button>`
-            )
-            .join("")}
+        <div class="chip-row">
+          <button type="button" id="cfg-jump-bgs" class="btn btn-sm">Fundos (${BACKGROUND_MODES.length})</button>
+          <button type="button" id="cfg-jump-boots" class="btn btn-sm">Boots (${BOOT_STYLES.length})</button>
+          <button type="button" id="cfg-jump-a11y-text" class="btn btn-sm">Escrita &amp; Som</button>
         </div>
       </section>
     `;
@@ -1743,10 +1722,25 @@ export function render(container, { store, lifeState, shell, esc }) {
         draw();
       });
     });
-    container.querySelector("#cfg-text-effects-vault")?.addEventListener("change", (e) => {
-      store.updatePrefs({ textEffects: e.target.checked });
+    container.querySelector("#cfg-jump-optics")?.addEventListener("click", () => {
+      activeSection = "fundos";
+      draw();
+      requestAnimationFrame(() => {
+        container.querySelector("#cfg-optics-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
     });
-    container.querySelector("#cfg-admire-vault-bg")?.addEventListener("click", () => shell.toggleAdmireBg(true));
+    container.querySelector("#cfg-jump-bgs")?.addEventListener("click", () => {
+      activeSection = "fundos";
+      draw();
+    });
+    container.querySelector("#cfg-jump-boots")?.addEventListener("click", () => {
+      activeSection = "boot";
+      draw();
+    });
+    container.querySelector("#cfg-jump-a11y-text")?.addEventListener("click", () => {
+      activeSection = "acessibilidade";
+      draw();
+    });
 
     // Óptica Independente (Vidro, Blur & Glow)
     const syncOpticsReadout = () => {

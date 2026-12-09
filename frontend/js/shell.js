@@ -83,6 +83,8 @@ export class OrosShell {
     this._cmdActiveIdx = 0;
     this._cmdFiltered = [];
     this._cmdCloseTimer = null;
+    this._lastBgKey = null;
+    this._lastBgThemeKey = null;
 
     this._detachPointerLight = attachCardPhysics(document.body, this.store);
     this._detachCursorAura = attachCursorFx({
@@ -450,8 +452,16 @@ export class OrosShell {
       root.style.removeProperty("--custom-secondary");
     }
 
-    this.bgEngine.setConfig(p.bgMode, p.bgIntensity, p.bgSpeed);
-    this.bgEngine.refresh?.();
+    const bgKey = `${p.bgMode || "grid"}|${p.bgIntensity ?? 55}|${p.bgSpeed ?? 1}`;
+    const bgThemeKey = `${p.theme || ""}|${p.accent || ""}|${p.secondary || ""}|${Boolean(p.reducedMotion)}|${p.animLevel || "normal"}`;
+    if (bgKey !== this._lastBgKey) {
+      this._lastBgKey = bgKey;
+      this._lastBgThemeKey = bgThemeKey;
+      this.bgEngine.setConfig(p.bgMode, p.bgIntensity, p.bgSpeed);
+    } else if (bgThemeKey !== this._lastBgThemeKey) {
+      this._lastBgThemeKey = bgThemeKey;
+      this.bgEngine.refresh?.();
+    }
   }
 
   syncShellIndicators() {

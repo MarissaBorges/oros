@@ -1,7 +1,7 @@
 /* Module 08: Pulse & Telemetry (Live SVG Oscilloscope + Real Foundation Health/Notifications + Event Stream) */
 
 import { apiGet } from "../api-client.js";
-import { animateElementPop } from "../motion.js";
+import { animateElementPop, isMotionDisabled } from "../motion.js";
 
 export function render(container, { store, esc }) {
   let live = true;
@@ -9,6 +9,12 @@ export function render(container, { store, esc }) {
   let selectedEventId = store.state.pulseEvents[0]?.id || null;
   let phase = 0;
   let rafId = null;
+  let lastWaveMs = 0;
+  const WAVE_INTERVAL = 1000 / 32;
+  let line1El = null;
+  let line2El = null;
+  let line1GlowEl = null;
+  let line2GlowEl = null;
   let unsub = null;
   let unmounted = false;
 
@@ -56,18 +62,25 @@ export function render(container, { store, esc }) {
     return pts.join(" ");
   }
 
-  function animateWave() {
-    if (!live) return;
-    phase += 0.08;
-    const p1 = container.querySelector("#pulse-line-1");
-    const p2 = container.querySelector("#pulse-line-2");
-    if (p1) p1.setAttribute("d", buildPath(26, 0.022, 0));
-    if (p2) p2.setAttribute("d", buildPath(16, 0.031, 1.4));
-    const reduced =
-      document.documentElement.getAttribute("data-reduced-motion") === "on" ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!reduced) {
+  function animateWave(now = performance.now()) {
+    if (!live || unmounted || document.hidden) {
+      rafId = null;
+      return;
+    }
+    if (now - lastWaveMs >= WAVE_INTERVAL) {
+      lastWaveMs = now;
+      phase += 0.12;
+      const d1 = buildPath(26, 0.022, 0);
+      const d2 = buildPath(16, 0.031, 1.4);
+      if (line1El) line1El.setAttribute("d", d1);
+      if (line1GlowEl) line1GlowEl.setAttribute("d", d1);
+      if (line2El) line2El.setAttribute("d", d2);
+      if (line2GlowEl) line2GlowEl.setAttribute("d", d2);
+    }
+    if (!isMotionDisabled(store)) {
       rafId = requestAnimationFrame(animateWave);
+    } else {
+      rafId = null;
     }
   }
 
@@ -105,6 +118,8 @@ export function render(container, { store, esc }) {
         </header>
         <svg class="pulse-svg-stage" viewBox="0 0 760 140" style="width:100%;height:140px;background:var(--surface-lowest);border:1px solid var(--border);border-radius:var(--radius);">
           <line x1="0" y1="70" x2="760" y2="70" stroke="var(--border)" stroke-dasharray="4 4" />
+          <path id="pulse-line-1-glow" d="${buildPath(26, 0.022, 0)}" fill="none" stroke="var(--accent-hex)" stroke-width="5" stroke-opacity="0.2" />
+          <path id="pulse-line-2-glow" d="${buildPath(16, 0.031, 1.4)}" fill="none" stroke="var(--secondary-hex)" stroke-width="4.5" stroke-opacity="0.18" />
           <path id="pulse-line-1" class="pulse-wave-glow" d="${buildPath(26, 0.022, 0)}" fill="none" stroke="var(--accent-hex)" stroke-width="2" />
           <path id="pulse-line-2" class="pulse-wave-glow" d="${buildPath(16, 0.031, 1.4)}" fill="none" stroke="var(--secondary-hex)" stroke-width="1.6" stroke-opacity="0.88" />
         </svg>
@@ -180,8 +195,22 @@ export function render(container, { store, esc }) {
       });
     });
 
-    if (live) rafId = requestAnimationFrame(animateWave);
+    line1El = container.querySelector("#pulse-line-1");
+    line2El = container.querySelector("#pulse-line-2");
+    line1GlowEl = container.querySelector("#pulse-line-1-glow");
+    line2GlowEl = container.querySelector("#pulse-line-2-glow");
+    if (live && !document.hidden && !isMotionDisabled(store)) rafId = requestAnimationFrame(animateWave);
   }
+
+  const onVis = () => {
+    if (document.hidden) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    } else if (live && !unmounted && !rafId && !isMotionDisabled(store)) {
+      rafId = requestAnimationFrame(animateWave);
+    }
+  };
+  document.addEventListener("visibilitychange", onVis);
 
   draw();
   pullBackendTelemetry();
@@ -191,6 +220,7 @@ export function render(container, { store, esc }) {
 
   return () => {
     unmounted = true;
+    document.removeEventListener("visibilitychange", onVis);
     cancelAnimationFrame(rafId);
     unsub?.();
   };

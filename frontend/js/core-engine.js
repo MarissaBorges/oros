@@ -1,6 +1,4 @@
-/* O.R.O.S. Exact Core Engine : Port de nucleo_orbital_oros.html (Rede Sináptica 48 nós + Astrolábio 4 anéis/376 partículas + 18 Pontes Híbridas + Ondas de Ping + 9 Estados Orgânicos) */
-
-const SVG_NS = "http://www.w3.org/2000/svg";
+/* O.R.O.S. Exact Core Engine : Canvas 2D High-FPS Renderer (Rede Sináptica 48 nós + Astrolábio 4 anéis/376 partículas + 18 Pontes Híbridas + Ondas de Ping + Ondas de Voz + 9 Estados Orgânicos) */
 
 const ORGANIC_CORE_MODES = {
   idle: {
@@ -148,14 +146,6 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-function svgElNode(tag, attrs = {}) {
-  const el = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v !== "" && v != null) el.setAttribute(k, String(v));
-  }
-  return el;
-}
-
 function rotate3D(x, y, z, ax, ay, az = 0) {
   let x1 = x;
   let y1 = y;
@@ -177,85 +167,117 @@ function rotate3D(x, y, z, ax, ay, az = 0) {
   return { x: x3, y: y2, z: z3 };
 }
 
+function parseViewBox(vbStr) {
+  const parts = String(vbStr || "-315 -315 630 630")
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  if (parts.length === 4 && parts.every(Number.isFinite) && parts[2] > 0 && parts[3] > 0) {
+    return { minX: parts[0], minY: parts[1], vbW: parts[2], vbH: parts[3] };
+  }
+  return { minX: -315, minY: -315, vbW: 630, vbH: 630 };
+}
+
+function createNoopController() {
+  return { setState() {}, setPreset() {}, refreshColors() {}, syncMotion() {}, ping() {}, burst() {}, destroy() {} };
+}
+
 export function mountOrosCore(svgEl, options = {}) {
-  if (!svgEl) return { setState() {}, setPreset() {}, refreshColors() {}, ping() {}, burst() {}, destroy() {} };
+  if (!svgEl) return createNoopController();
 
-  const uid = "oros_" + Math.random().toString(36).slice(2, 8);
-  svgEl.setAttribute("viewBox", options.viewBox || "-315 -315 630 630");
-  svgEl.setAttribute("preserveAspectRatio", "xMidYMid meet");
-  svgEl.style.touchAction = "none";
+  const vb = parseViewBox(options.viewBox);
+  const isCanvasInput = svgEl.tagName?.toLowerCase() === "canvas";
+  let canvas = svgEl;
+  let prevDisplay = "";
+  let createdCanvas = false;
 
-  svgEl.innerHTML = `
-    <defs>
-      <filter id="${uid}_glow-soft" x="-150%" y="-150%" width="400%" height="400%">
-        <feGaussianBlur stdDeviation="3.5" result="blur1" />
-        <feMerge>
-          <feMergeNode in="blur1" />
-          <feMergeNode in="SourceGraphic" />
-        </feMerge>
-      </filter>
-      <filter id="${uid}_glow-intense" x="-70%" y="-70%" width="240%" height="240%">
-        <feGaussianBlur stdDeviation="4" result="blur1" />
-        <feGaussianBlur stdDeviation="14" result="blur2" />
-        <feMerge>
-          <feMergeNode in="blur2" />
-          <feMergeNode in="blur1" />
-          <feMergeNode in="SourceGraphic" />
-        </feMerge>
-      </filter>
-      <filter id="${uid}_glow-singularity" filterUnits="userSpaceOnUse" x="-120" y="-120" width="240" height="240">
-        <feGaussianBlur stdDeviation="4" result="blur1" />
-        <feGaussianBlur stdDeviation="14" result="blur2" />
-        <feMerge>
-          <feMergeNode in="blur2" />
-          <feMergeNode in="blur1" />
-          <feMergeNode in="SourceGraphic" />
-        </feMerge>
-      </filter>
-      <radialGradient id="${uid}_singularity-grad" cx="50%" cy="50%" r="50%">
-        <stop id="${uid}_grad-core-1" offset="0%" stop-color="#ffffff" stop-opacity="0.95" />
-        <stop id="${uid}_grad-core-2" offset="25%" stop-color="#00f0ff" stop-opacity="0.55" />
-        <stop id="${uid}_grad-core-3" offset="65%" stop-color="#0077ff" stop-opacity="0.12" />
-        <stop offset="100%" stop-color="#030508" stop-opacity="0" />
-      </radialGradient>
-    </defs>
-    <g id="${uid}_space-reticle" opacity="0.18" stroke="#94a3b8" fill="none">
-      <circle cx="0" cy="0" r="335" stroke-width="0.6" stroke-dasharray="2 10" />
-      <circle cx="0" cy="0" r="415" stroke-width="0.5" stroke-dasharray="1 18" />
-      <line x1="-455" y1="0" x2="-425" y2="0" stroke-width="0.8" />
-      <line x1="425" y1="0" x2="455" y2="0" stroke-width="0.8" />
-      <line x1="0" y1="-455" x2="0" y2="-425" stroke-width="0.8" />
-      <line x1="0" y1="425" x2="0" y2="455" stroke-width="0.8" />
-    </g>
-    <g id="${uid}_layer-singularity">
-      <circle id="${uid}_singularity-halo" cx="0" cy="0" r="145" fill="url(#${uid}_singularity-grad)" />
-      <g id="${uid}_ping-waves-group" filter="url(#${uid}_glow-intense)"></g>
-      <circle id="${uid}_singularity-core" cx="0" cy="0" r="9" fill="#ffffff" filter="url(#${uid}_glow-singularity)" />
-    </g>
-    <g id="${uid}_layer-astrolabe-guides"></g>
-    <g id="${uid}_layer-synaptic-edges"></g>
-    <g id="${uid}_layer-hybrid-bridges" filter="url(#${uid}_glow-intense)"></g>
-    <g id="${uid}_layer-astrolabe-particles"></g>
-    <g id="${uid}_layer-synaptic-nodes"></g>
-    <g id="${uid}_layer-voice-waves" filter="url(#${uid}_glow-soft)"></g>
-    <g id="${uid}_layer-synaptic-pulses" filter="url(#${uid}_glow-intense)"></g>
-  `;
+  if (!isCanvasInput) {
+    canvas = document.createElement("canvas");
+    canvas.className = "oros-core-canvas";
+    const role = svgEl.getAttribute("role");
+    const ariaLabel = svgEl.getAttribute("aria-label");
+    if (role) canvas.setAttribute("role", role);
+    if (ariaLabel) canvas.setAttribute("aria-label", ariaLabel);
+    canvas.style.cssText = "width:100%;height:100%;display:block;touch-action:none;position:relative;z-index:2;";
+    prevDisplay = svgEl.style.display;
+    svgEl.style.display = "none";
+    svgEl.innerHTML = "";
+    svgEl.parentNode?.insertBefore(canvas, svgEl.nextSibling);
+    createdCanvas = true;
+  } else {
+    canvas.style.touchAction = "none";
+  }
 
-  const nodesGroup = svgEl.querySelector(`#${uid}_layer-synaptic-nodes`);
-  const edgesGroup = svgEl.querySelector(`#${uid}_layer-synaptic-edges`);
-  const pulsesGroup = svgEl.querySelector(`#${uid}_layer-synaptic-pulses`);
-  const guidesGroup = svgEl.querySelector(`#${uid}_layer-astrolabe-guides`);
-  const particlesGroup = svgEl.querySelector(`#${uid}_layer-astrolabe-particles`);
-  const bridgesGroup = svgEl.querySelector(`#${uid}_layer-hybrid-bridges`);
-  const voiceWavesGroup = svgEl.querySelector(`#${uid}_layer-voice-waves`);
-  const pingsGroup = svgEl.querySelector(`#${uid}_ping-waves-group`);
-  const gradCore2 = svgEl.querySelector(`#${uid}_grad-core-2`);
-  const gradCore3 = svgEl.querySelector(`#${uid}_grad-core-3`);
-  const singCore = svgEl.querySelector(`#${uid}_singularity-core`);
-  const singHalo = svgEl.querySelector(`#${uid}_singularity-halo`);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    if (createdCanvas) {
+      canvas.remove();
+      svgEl.style.display = prevDisplay;
+    }
+    return createNoopController();
+  }
 
-  const initThemePrimary = readThemeHex("--accent-hex", "#00f0ff");
-  const initThemeSecondary = readThemeHex("--secondary-hex", "#0077ff");
+  let cssW = 320;
+  let cssH = 320;
+  let dpr = 1;
+  const updateCanvasSize = () => {
+    const rect = canvas.getBoundingClientRect();
+    cssW = Math.max(80, rect.width || canvas.clientWidth || 320);
+    cssH = Math.max(80, rect.height || canvas.clientHeight || 320);
+    dpr = Math.min(typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1, 1.5);
+    const pw = Math.round(cssW * dpr);
+    const ph = Math.round(cssH * dpr);
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
+  };
+  updateCanvasSize();
+
+  // Cached theme colors & OS reduced motion (zero getComputedStyle/matchMedia inside loop)
+  let cachedThemePrimary = readThemeHex("--accent-hex", "#00f0ff");
+  let cachedThemeSecondary = readThemeHex("--secondary-hex", "#0077ff");
+  let osReducedMotion = false;
+  let mql = null;
+  const onMqlChange = (e) => {
+    osReducedMotion = Boolean(e.matches);
+    syncMotion();
+  };
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    mql = window.matchMedia("(prefers-reduced-motion: reduce)");
+    osReducedMotion = Boolean(mql.matches);
+    if (typeof mql.addEventListener === "function") mql.addEventListener("change", onMqlChange);
+    else if (typeof mql.addListener === "function") mql.addListener(onMqlChange);
+  }
+
+  // Offscreen radial glow sprite cache (quantized to reduce churn during color lerps)
+  const glowSprites = new Map();
+  function getGlowSprite(hexColor) {
+    let spr = glowSprites.get(hexColor);
+    if (spr) return spr;
+    if (glowSprites.size >= 16) {
+      const oldest = glowSprites.keys().next().value;
+      glowSprites.delete(oldest);
+    }
+    const c = document.createElement("canvas");
+    c.width = 64;
+    c.height = 64;
+    const gctx = c.getContext("2d");
+    const g = gctx.createRadialGradient(32, 32, 1, 32, 32, 32);
+    g.addColorStop(0, "#ffffff");
+    g.addColorStop(0.24, hexColor);
+    g.addColorStop(0.6, hexColor);
+    g.addColorStop(1, "transparent");
+    gctx.fillStyle = g;
+    gctx.fillRect(0, 0, 64, 64);
+    glowSprites.set(hexColor, c);
+    return c;
+  }
+
+  function quantizeHex(r, g, b) {
+    const q = (v) => Math.max(0, Math.min(255, Math.round(v / 8) * 8));
+    return rgbToHex(q(r), q(g), q(b));
+  }
 
   const sim = {
     state: ORGANIC_CORE_MODES[options.initialState] ? options.initialState : "idle",
@@ -268,8 +290,8 @@ export function mountOrosCore(svgEl, options = {}) {
       contraction: 1.0,
       audioAmp: 0.08,
       alignment: 0.0,
-      primaryRgb: hexToRgb(initThemePrimary),
-      secondaryRgb: hexToRgb(initThemeSecondary),
+      primaryRgb: hexToRgb(cachedThemePrimary),
+      secondaryRgb: hexToRgb(cachedThemeSecondary),
     },
     cam: {
       rotX: 0.28,
@@ -312,16 +334,6 @@ export function mountOrosCore(svgEl, options = {}) {
     const isPeripheral = layerOffset >= 145;
     const isHub = i % 6 === 0;
 
-    const el = svgElNode("circle", {
-      r: isHub ? 4.4 : 2.5,
-      filter: isHub ? `url(#${uid}_glow-soft)` : "",
-    });
-    const haloEl = isHub
-      ? svgElNode("circle", { r: 9, fill: "none", "stroke-width": "0.8", "stroke-dasharray": "2 3" })
-      : null;
-
-    nodesGroup.appendChild(el);
-    if (haloEl) nodesGroup.appendChild(haloEl);
     nodes.push({
       id: i,
       bx: Math.cos(theta) * radiusAtY * layerOffset,
@@ -338,8 +350,6 @@ export function mountOrosCore(svgEl, options = {}) {
       isHub,
       baseRadius: isHub ? 4.4 : isPeripheral ? 3.2 : 2.3,
       energy: 0,
-      el,
-      haloEl,
     });
   }
 
@@ -347,22 +357,17 @@ export function mountOrosCore(svgEl, options = {}) {
     for (let j = i + 1; j < NUM_NODES; j++) {
       const dist = Math.hypot(nodes[i].bx - nodes[j].bx, nodes[i].by - nodes[j].by, nodes[i].bz - nodes[j].bz);
       if (dist < CONNECTION_DIST) {
-        const line = svgElNode("line", { "stroke-width": "0.85", "stroke-linecap": "round" });
-        edgesGroup.appendChild(line);
-        edges.push({ a: i, b: j, dist, el: line });
+        edges.push({ a: i, b: j, dist });
       }
     }
   }
 
   for (let i = 0; i < 28; i++) {
-    const el = svgElNode("circle", { r: 2.3, fill: "#ffffff" });
-    pulsesGroup.appendChild(el);
     pulses.push({
       edgeIdx: Math.floor((i * 17) % Math.max(1, edges.length)),
       progress: (i * 0.13) % 1,
       speed: 0.016 + ((i % 7) * 0.003),
       reverse: i % 2 === 0,
-      el,
     });
   }
 
@@ -375,34 +380,11 @@ export function mountOrosCore(svgEl, options = {}) {
   ];
 
   const rings = ringsConfig.map((cfg) => {
-    const guidePath = svgElNode("path", {
-      fill: "none",
-      "stroke-width": "0.65",
-      "stroke-dasharray": cfg.dashed ? "3 7" : "none",
-      opacity: "0.32",
-    });
-    guidesGroup.appendChild(guidePath);
-
-    const telemetryArc = svgElNode("path", {
-      fill: "none",
-      "stroke-width": "2.2",
-      "stroke-linecap": "round",
-      filter: `url(#${uid}_glow-soft)`,
-      opacity: "0.75",
-    });
-    guidesGroup.appendChild(telemetryArc);
-
     const particles = [];
     for (let i = 0; i < cfg.count; i++) {
-      const isMarker = i % 16 === 0;
-      const el = svgElNode("circle", {
-        r: isMarker ? cfg.pSize * 1.9 : cfg.pSize,
-        filter: isMarker ? `url(#${uid}_glow-soft)` : "",
-      });
-      particlesGroup.appendChild(el);
       particles.push({
         baseAngle: (i / cfg.count) * Math.PI * 2,
-        isMarker,
+        isMarker: i % 16 === 0,
         charge: 0,
         x: 0,
         y: 0,
@@ -410,14 +392,10 @@ export function mountOrosCore(svgEl, options = {}) {
         px: 0,
         py: 0,
         scale: 1,
-        el,
       });
     }
-
     return {
       ...cfg,
-      guidePath,
-      telemetryArc,
       particles,
       curTiltX: cfg.tiltX,
       curTiltY: cfg.tiltY,
@@ -430,10 +408,6 @@ export function mountOrosCore(svgEl, options = {}) {
   const MAX_BRIDGES = 18;
   const bridges = [];
   for (let i = 0; i < MAX_BRIDGES; i++) {
-    const lineEl = svgElNode("line", { "stroke-width": "1.2", "stroke-linecap": "round", opacity: "0" });
-    const headEl = svgElNode("circle", { r: "2.8", fill: "#ffffff", opacity: "0" });
-    bridgesGroup.appendChild(lineEl);
-    bridgesGroup.appendChild(headEl);
     bridges.push({
       active: false,
       progress: 0,
@@ -442,8 +416,6 @@ export function mountOrosCore(svgEl, options = {}) {
       nodeRef: null,
       ringIdx: 0,
       particleIdx: 0,
-      lineEl,
-      headEl,
     });
   }
 
@@ -476,9 +448,7 @@ export function mountOrosCore(svgEl, options = {}) {
   const peripheralNodes = nodes.filter((n) => n.isPeripheral);
 
   function firePing() {
-    const circle = svgElNode("circle", { cx: 0, cy: 0, r: 10, fill: "none", "stroke-width": "2.2", opacity: "0.95" });
-    pingsGroup.appendChild(circle);
-    waves.push({ r: 10, maxR: 380, alpha: 0.95, el: circle });
+    waves.push({ r: 10, maxR: 380, alpha: 0.95 });
     for (let i = 0; i < 6; i++) {
       const randNode = peripheralNodes[Math.floor(Math.random() * peripheralNodes.length)];
       if (randNode) spawnBridge(randNode, false);
@@ -498,26 +468,15 @@ export function mountOrosCore(svgEl, options = {}) {
     { radiusOffset: 4, baseWidth: 1.35, ampMult: 0.82, harmonics: [4, 9, 15, 22], speeds: [-6.8, 12.6, -15.2, 19.5], phaseOffset: 2.1, role: "secondary" },
     { radiusOffset: -3, baseWidth: 1.0, ampMult: 0.62, harmonics: [2, 6, 11, 17], speeds: [9.2, -8.4, 14.0, -17.6], phaseOffset: 4.3, role: "highlight" },
   ];
-  const voiceWaves = voiceWaveConfigs.map((cfg) => {
-    const el = svgElNode("path", {
-      fill: "none",
-      "stroke-width": cfg.baseWidth,
-      "stroke-linecap": "round",
-      "stroke-linejoin": "round",
-      opacity: "0.22",
-    });
-    voiceWavesGroup.appendChild(el);
-    return {
-      ...cfg,
-      el,
-      smoothedRadii: new Float32Array(VW_POINTS).fill(VW_BASE_RADIUS + cfg.radiusOffset),
-      ptsX: new Float32Array(VW_POINTS),
-      ptsY: new Float32Array(VW_POINTS),
-    };
-  });
+  const voiceWaves = voiceWaveConfigs.map((cfg) => ({
+    ...cfg,
+    smoothedRadii: new Float32Array(VW_POINTS).fill(VW_BASE_RADIUS + cfg.radiusOffset),
+    ptsX: new Float32Array(VW_POINTS),
+    ptsY: new Float32Array(VW_POINTS),
+  }));
   let speakFactor = 0;
 
-  function updateVoiceWaves(audioWave, primaryColor, secondaryColor) {
+  function drawVoiceWaves(audioWave, primaryColor, secondaryColor, spriteHex) {
     const t = sim.time;
     const targetSpeak = sim.state === "communicating" ? 1 : sim.state === "listening" ? 0.28 : 0;
     speakFactor = lerp(speakFactor, targetSpeak, 0.08);
@@ -529,6 +488,9 @@ export function mountOrosCore(svgEl, options = {}) {
     const voiceEnergy = (0.32 + cadence * 0.98) * (0.45 + audioWave * 0.95);
     const rBase = VW_BASE_RADIUS * sim.cur.contraction;
     const offlineDim = sim.state === "offline" ? 0.25 : 1.0;
+
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
 
     for (let w = 0; w < voiceWaves.length; w++) {
       const wave = voiceWaves[w];
@@ -558,15 +520,16 @@ export function mountOrosCore(svgEl, options = {}) {
       const lastIdx = VW_POINTS - 1;
       const startMx = (wave.ptsX[lastIdx] + wave.ptsX[0]) * 0.5;
       const startMy = (wave.ptsY[lastIdx] + wave.ptsY[0]) * 0.5;
-      let d = `M ${startMx.toFixed(1)} ${startMy.toFixed(1)}`;
+
+      ctx.beginPath();
+      ctx.moveTo(startMx, startMy);
       for (let i = 0; i < VW_POINTS; i++) {
         const nextIdx = (i + 1) % VW_POINTS;
         const mx = (wave.ptsX[i] + wave.ptsX[nextIdx]) * 0.5;
         const my = (wave.ptsY[i] + wave.ptsY[nextIdx]) * 0.5;
-        d += ` Q ${wave.ptsX[i].toFixed(1)} ${wave.ptsY[i].toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}`;
+        ctx.quadraticCurveTo(wave.ptsX[i], wave.ptsY[i], mx, my);
       }
-      d += " Z";
-      wave.el.setAttribute("d", d);
+      ctx.closePath();
 
       const strokeColor =
         wave.role === "highlight"
@@ -579,20 +542,28 @@ export function mountOrosCore(svgEl, options = {}) {
       const baseOpacity = (wave.role === "primary" ? 0.26 : wave.role === "secondary" ? 0.18 : 0.12) * offlineDim;
       const speakOpacity =
         wave.role === "primary" ? 0.85 : wave.role === "secondary" ? 0.62 : 0.45 + Math.min(0.4, voiceEnergy * 0.35);
+      const op = lerp(baseOpacity, speakOpacity, speakFactor);
+      const lw = wave.baseWidth + speakFactor * voiceEnergy * 0.75;
 
-      wave.el.setAttribute("stroke", strokeColor);
-      wave.el.setAttribute("stroke-width", (wave.baseWidth + speakFactor * voiceEnergy * 0.75).toFixed(2));
-      wave.el.setAttribute("opacity", lerp(baseOpacity, speakOpacity, speakFactor).toFixed(2));
+      // Soft bloom underlay stroke
+      ctx.strokeStyle = strokeColor === "#ffffff" ? spriteHex : strokeColor;
+      ctx.globalAlpha = op * 0.32;
+      ctx.lineWidth = lw + 4.5;
+      ctx.stroke();
+
+      // Crisp inner waveform stroke
+      ctx.strokeStyle = strokeColor;
+      ctx.globalAlpha = op;
+      ctx.lineWidth = lw;
+      ctx.stroke();
     }
   }
 
   function targetColorsFor(stateId) {
     const cfg = ORGANIC_CORE_MODES[stateId] || ORGANIC_CORE_MODES.idle;
-    const themePrim = readThemeHex("--accent-hex", "#00f0ff");
-    const themeSec = readThemeHex("--secondary-hex", "#0077ff");
     return {
-      primary: cfg.primary || themePrim,
-      secondary: cfg.secondary || themeSec,
+      primary: cfg.primary || cachedThemePrimary,
+      secondary: cfg.secondary || cachedThemeSecondary,
       cfg,
     };
   }
@@ -600,12 +571,14 @@ export function mountOrosCore(svgEl, options = {}) {
   let rafId = null;
   let destroyed = false;
   let frameTick = 0;
+  let inView = true;
+  let lastDrawMs = 0;
 
   function isReduced() {
     return (
       document.documentElement.getAttribute("data-reduced-motion") === "on" ||
       document.documentElement.getAttribute("data-anim-level") === "off" ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      osReducedMotion
     );
   }
 
@@ -633,9 +606,8 @@ export function mountOrosCore(svgEl, options = {}) {
 
     const primaryColor = rgbToHex(...sim.cur.primaryRgb);
     const secondaryColor = rgbToHex(...sim.cur.secondaryRgb);
-
-    if (gradCore2) gradCore2.setAttribute("stop-color", primaryColor);
-    if (gradCore3) gradCore3.setAttribute("stop-color", secondaryColor);
+    const primarySpriteHex = quantizeHex(...sim.cur.primaryRgb);
+    const glowSprite = getGlowSprite(primarySpriteHex);
 
     if (!sim.cam.isDragging) {
       const tremorX = cfg.tremor ? Math.sin(sim.time * 24) * 0.01 : 0;
@@ -651,10 +623,8 @@ export function mountOrosCore(svgEl, options = {}) {
       Math.sin(sim.time * 15.4) * 0.35 +
       Math.cos(sim.time * 4.1) * 0.2;
     const audioWave = Math.max(0, rawWave) * sim.cur.audioAmp;
-
     const coreR = (8.5 + Math.sin(sim.time * 2.5) * 1.2 + audioWave * 9.5) * sim.cur.contraction;
-    if (singCore) singCore.setAttribute("r", coreR.toFixed(2));
-    if (singHalo) singHalo.setAttribute("r", (coreR * 15.5).toFixed(1));
+    const haloR = coreR * 15.5;
 
     // Update Synaptic Nodes
     const t = sim.time;
@@ -675,47 +645,14 @@ export function mountOrosCore(svgEl, options = {}) {
       n.py = proj.y;
       n.scale = proj.scale;
       n.energy = Math.max(0, n.energy - 0.028);
-
-      const rFinal = (n.baseRadius + n.energy * 3.2 + (n.isHub ? audioWave * 2.2 : 0)) * n.scale;
-      n.el.setAttribute("cx", n.px.toFixed(1));
-      n.el.setAttribute("cy", n.py.toFixed(1));
-      n.el.setAttribute("r", Math.max(1.1, rFinal).toFixed(2));
-      n.el.setAttribute("fill", n.energy > 0.45 ? "#ffffff" : n.isHub || n.isPeripheral ? primaryColor : secondaryColor);
-      n.el.setAttribute("opacity", Math.min(1, n.scale * (sim.state === "offline" ? 0.45 : 0.92)).toFixed(2));
-
-      if (n.haloEl) {
-        n.haloEl.setAttribute("cx", n.px.toFixed(1));
-        n.haloEl.setAttribute("cy", n.py.toFixed(1));
-        n.haloEl.setAttribute("r", (rFinal * 2.05).toFixed(1));
-        n.haloEl.setAttribute("stroke", primaryColor);
-        n.haloEl.setAttribute("opacity", (0.3 * n.scale + n.energy * 0.55).toFixed(2));
-      }
     }
 
-    // Update Edges
-    for (let i = 0; i < edges.length; i++) {
-      const e = edges[i];
-      const nA = nodes[e.a];
-      const nB = nodes[e.b];
-      const avgScale = (nA.scale + nB.scale) * 0.5;
-      const glowLevel = Math.max(nA.energy, nB.energy);
-      e.el.setAttribute("x1", nA.px.toFixed(1));
-      e.el.setAttribute("y1", nA.py.toFixed(1));
-      e.el.setAttribute("x2", nB.px.toFixed(1));
-      e.el.setAttribute("y2", nB.py.toFixed(1));
-      e.el.setAttribute("stroke", glowLevel > 0.25 ? primaryColor : secondaryColor);
-      e.el.setAttribute("stroke-opacity", Math.min(0.75, avgScale * 0.22 + glowLevel * 0.5).toFixed(2));
-    }
-
-    // Update Pulses
+    // Update Pulses state
     const activeLimit = cfg.pulseLimit;
     let activeCount = 0;
     for (let i = 0; i < pulses.length; i++) {
       const p = pulses[i];
-      if (i >= activeLimit || edges.length === 0) {
-        p.el.setAttribute("opacity", "0");
-        continue;
-      }
+      if (i >= activeLimit || edges.length === 0) continue;
       activeCount++;
       p.progress += p.speed * speedMult;
       if (p.progress >= 1) {
@@ -739,25 +676,17 @@ export function mountOrosCore(svgEl, options = {}) {
           p.reverse = edges[chosen].b === arrivedIdx;
         }
       }
-
-      const edge = edges[p.edgeIdx];
-      const startN = p.reverse ? nodes[edge.b] : nodes[edge.a];
-      const endN = p.reverse ? nodes[edge.a] : nodes[edge.b];
-      const px = lerp(startN.px, endN.px, p.progress);
-      const py = lerp(startN.py, endN.py, p.progress);
-      const pScale = lerp(startN.scale, endN.scale, p.progress);
-      p.el.setAttribute("cx", px.toFixed(1));
-      p.el.setAttribute("cy", py.toFixed(1));
-      p.el.setAttribute("r", (2.4 * pScale).toFixed(2));
-      p.el.setAttribute("opacity", Math.min(1, pScale * 0.95).toFixed(2));
     }
 
-    // Update 4 Astrolabe Rings
+    // Update 4 Astrolabe Rings state
     const ringMult = sim.cur.ringSpeed;
     const align = sim.cur.alignment;
+    const preset = sim.preset;
 
     for (let idx = 0; idx < rings.length; idx++) {
       const ring = rings[idx];
+      const hideRing = (preset === "synaptic" && idx >= 2) || (preset === "minimal" && idx >= 2);
+      if (hideRing) continue;
       const waveOffset = audioWave * (14 - idx * 2.2);
       ring.curRadius = ring.radius * contraction + waveOffset;
 
@@ -770,34 +699,9 @@ export function mountOrosCore(svgEl, options = {}) {
       ring.curTiltY = lerp(freeTiltY, alignedTiltY, align);
       ring.curTiltZ = t * 0.18 * (idx % 2 === 0 ? 1 : -1);
 
-      let guideD = "";
-      const segs = 60;
-      for (let s = 0; s <= segs; s++) {
-        const a = (s / segs) * Math.PI * 2;
-        const local = rotate3D(Math.cos(a) * ring.curRadius, Math.sin(a) * ring.curRadius, 0, ring.curTiltX, ring.curTiltY, ring.curTiltZ);
-        const proj = project(local.x, local.y, local.z);
-        guideD += (s === 0 ? "M " : " L ") + `${proj.x.toFixed(1)} ${proj.y.toFixed(1)}`;
-      }
-      ring.guidePath.setAttribute("d", guideD);
-      ring.guidePath.setAttribute("stroke", idx % 2 === 0 ? primaryColor : secondaryColor);
-
-      let arcD = "";
-      const arcStart = t * ring.speed * ringMult * 0.8 + idx;
-      const arcSpan = 0.75 + align * 0.6;
-      const arcSteps = 14;
-      for (let s = 0; s <= arcSteps; s++) {
-        const a = arcStart + (s / arcSteps) * arcSpan;
-        const local = rotate3D(Math.cos(a) * ring.curRadius, Math.sin(a) * ring.curRadius, 0, ring.curTiltX, ring.curTiltY, ring.curTiltZ);
-        const proj = project(local.x, local.y, local.z);
-        arcD += (s === 0 ? "M " : " L ") + `${proj.x.toFixed(1)} ${proj.y.toFixed(1)}`;
-      }
-      ring.telemetryArc.setAttribute("d", arcD);
-      ring.telemetryArc.setAttribute("stroke", primaryColor);
-      ring.telemetryArc.setAttribute("opacity", sim.state === "offline" ? "0.18" : "0.75");
-
       for (let i = 0; i < ring.particles.length; i++) {
-        const p = ring.particles[i];
-        const curAngle = p.baseAngle + t * ring.speed * ringMult * 0.45;
+        const pt = ring.particles[i];
+        const curAngle = pt.baseAngle + t * ring.speed * ringMult * 0.45;
         const local = rotate3D(
           Math.cos(curAngle) * ring.curRadius,
           Math.sin(curAngle) * ring.curRadius,
@@ -806,21 +710,14 @@ export function mountOrosCore(svgEl, options = {}) {
           ring.curTiltY,
           ring.curTiltZ
         );
-        p.x = local.x;
-        p.y = local.y;
-        p.z = local.z;
+        pt.x = local.x;
+        pt.y = local.y;
+        pt.z = local.z;
         const proj = project(local.x, local.y, local.z);
-        p.px = proj.x;
-        p.py = proj.y;
-        p.scale = proj.scale;
-        p.charge = Math.max(0, p.charge - 0.032);
-        const sizeBoost = p.charge * 2.4 + (p.isMarker ? audioWave * 1.4 : 0);
-        const finalR = (ring.pSize * (p.isMarker ? 1.85 : 1.0) + sizeBoost) * proj.scale;
-        p.el.setAttribute("cx", proj.x.toFixed(1));
-        p.el.setAttribute("cy", proj.y.toFixed(1));
-        p.el.setAttribute("r", Math.max(0.75, finalR).toFixed(2));
-        p.el.setAttribute("fill", p.charge > 0.35 || p.isMarker ? "#ffffff" : idx % 2 === 0 ? primaryColor : secondaryColor);
-        p.el.setAttribute("opacity", Math.min(1, proj.scale * ((sim.state === "offline" ? 0.25 : 0.65) + p.charge * 0.35)).toFixed(2));
+        pt.px = proj.x;
+        pt.py = proj.y;
+        pt.scale = proj.scale;
+        pt.charge = Math.max(0, pt.charge - 0.032);
       }
     }
 
@@ -830,7 +727,7 @@ export function mountOrosCore(svgEl, options = {}) {
       if (randNode) spawnBridge(randNode, true);
     }
 
-    // Update Hybrid Bridges
+    // Update Hybrid Bridges state
     let activeBridges = 0;
     for (let i = 0; i < MAX_BRIDGES; i++) {
       const b = bridges[i];
@@ -841,8 +738,6 @@ export function mountOrosCore(svgEl, options = {}) {
       const node = b.nodeRef;
       if (!targetParticle || !node || b.progress >= 1) {
         b.active = false;
-        b.lineEl.setAttribute("opacity", "0");
-        b.headEl.setAttribute("opacity", "0");
         if (b.progress >= 1 && targetParticle && node) {
           if (b.inbound) {
             node.energy = 1.0;
@@ -857,29 +752,9 @@ export function mountOrosCore(svgEl, options = {}) {
         continue;
       }
       activeBridges++;
-      const startX = b.inbound ? targetParticle.px : node.px;
-      const startY = b.inbound ? targetParticle.py : node.py;
-      const endX = b.inbound ? node.px : targetParticle.px;
-      const endY = b.inbound ? node.py : targetParticle.py;
-      const tailProg = Math.max(0, b.progress - 0.35);
-      const x1 = lerp(startX, endX, tailProg);
-      const y1 = lerp(startY, endY, tailProg);
-      const x2 = lerp(startX, endX, b.progress);
-      const y2 = lerp(startY, endY, b.progress);
-      const alpha = Math.sin(b.progress * Math.PI) * 0.9;
-      b.lineEl.setAttribute("x1", x1.toFixed(1));
-      b.lineEl.setAttribute("y1", y1.toFixed(1));
-      b.lineEl.setAttribute("x2", x2.toFixed(1));
-      b.lineEl.setAttribute("y2", y2.toFixed(1));
-      b.lineEl.setAttribute("stroke", primaryColor);
-      b.lineEl.setAttribute("opacity", alpha.toFixed(2));
-      b.headEl.setAttribute("cx", x2.toFixed(1));
-      b.headEl.setAttribute("cy", y2.toFixed(1));
-      b.headEl.setAttribute("r", (2.6 * lerp(node.scale, targetParticle.scale, b.progress)).toFixed(2));
-      b.headEl.setAttribute("opacity", alpha.toFixed(2));
     }
 
-    // Update Ping Waves
+    // Update Ping Waves state
     for (let i = waves.length - 1; i >= 0; i--) {
       const w = waves[i];
       w.r += 7.5;
@@ -891,25 +766,297 @@ export function mountOrosCore(svgEl, options = {}) {
       }
       rings.forEach((ring) => {
         if (Math.abs(ring.curRadius - w.r) < 32) {
-          ring.particles.forEach((p) => {
-            p.charge = Math.max(p.charge, 0.95);
+          ring.particles.forEach((pt) => {
+            pt.charge = Math.max(pt.charge, 0.95);
           });
         }
       });
 
-      if (w.r >= w.maxR) {
-        w.el.remove();
-        waves.splice(i, 1);
-      } else {
-        w.el.setAttribute("r", w.r.toFixed(1));
-        w.el.setAttribute("stroke", primaryColor);
-        w.el.setAttribute("opacity", (w.alpha * 0.8).toFixed(2));
-        w.el.setAttribute("stroke-width", (2.4 * w.alpha).toFixed(2));
+      if (w.r >= w.maxR) waves.splice(i, 1);
+    }
+
+    // ==================== RENDER TO CANVAS 2D ====================
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    const worldScale = Math.min(cssW / vb.vbW, cssH / vb.vbH);
+    const originX = cssW * 0.5 - (vb.minX + vb.vbW * 0.5) * worldScale;
+    const originY = cssH * 0.5 - (vb.minY + vb.vbH * 0.5) * worldScale;
+
+    ctx.save();
+    ctx.translate(originX, originY);
+    ctx.scale(worldScale, worldScale);
+
+    // Layer 0: Space Reticle
+    ctx.save();
+    ctx.globalAlpha = 0.18;
+    ctx.strokeStyle = "#94a3b8";
+    ctx.lineWidth = 0.6;
+    ctx.setLineDash([2, 10]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 335, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 0.5;
+    ctx.setLineDash([1, 18]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 415, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(-455, 0); ctx.lineTo(-425, 0);
+    ctx.moveTo(425, 0); ctx.lineTo(455, 0);
+    ctx.moveTo(0, -455); ctx.lineTo(0, -425);
+    ctx.moveTo(0, 425); ctx.lineTo(0, 455);
+    ctx.stroke();
+    ctx.restore();
+
+    // Layer 1: Singularity Halo + Ping Waves + Singularity Core
+    ctx.globalAlpha = 0.58;
+    ctx.drawImage(glowSprite, -haloR, -haloR, haloR * 2, haloR * 2);
+
+    for (let i = 0; i < waves.length; i++) {
+      const w = waves[i];
+      ctx.strokeStyle = primaryColor;
+      ctx.globalAlpha = w.alpha * 0.32;
+      ctx.lineWidth = 7 * w.alpha;
+      ctx.beginPath();
+      ctx.arc(0, 0, w.r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.globalAlpha = w.alpha * 0.85;
+      ctx.lineWidth = 2.4 * w.alpha;
+      ctx.stroke();
+    }
+
+    const coreGlowR = coreR * 3.4;
+    ctx.globalAlpha = 0.88;
+    ctx.drawImage(glowSprite, -coreGlowR, -coreGlowR, coreGlowR * 2, coreGlowR * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.globalAlpha = 0.98;
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Layer 2: Astrolabe Guide Rings + Telemetry Arcs
+    for (let idx = 0; idx < rings.length; idx++) {
+      const ring = rings[idx];
+      const hideRing = (preset === "synaptic" && idx >= 2) || (preset === "minimal" && idx >= 2);
+      if (hideRing) continue;
+
+      ctx.strokeStyle = idx % 2 === 0 ? primaryColor : secondaryColor;
+      ctx.globalAlpha = 0.32;
+      ctx.lineWidth = 0.65;
+      ctx.setLineDash(ring.dashed ? [3, 7] : []);
+      ctx.beginPath();
+      const segs = 60;
+      for (let s = 0; s <= segs; s++) {
+        const a = (s / segs) * Math.PI * 2;
+        const local = rotate3D(Math.cos(a) * ring.curRadius, Math.sin(a) * ring.curRadius, 0, ring.curTiltX, ring.curTiltY, ring.curTiltZ);
+        const proj = project(local.x, local.y, local.z);
+        if (s === 0) ctx.moveTo(proj.x, proj.y);
+        else ctx.lineTo(proj.x, proj.y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const arcStart = t * ring.speed * ringMult * 0.8 + idx;
+      const arcSpan = 0.75 + align * 0.6;
+      const arcSteps = 14;
+      ctx.beginPath();
+      for (let s = 0; s <= arcSteps; s++) {
+        const a = arcStart + (s / arcSteps) * arcSpan;
+        const local = rotate3D(Math.cos(a) * ring.curRadius, Math.sin(a) * ring.curRadius, 0, ring.curTiltX, ring.curTiltY, ring.curTiltZ);
+        const proj = project(local.x, local.y, local.z);
+        if (s === 0) ctx.moveTo(proj.x, proj.y);
+        else ctx.lineTo(proj.x, proj.y);
+      }
+      const arcOp = sim.state === "offline" ? 0.18 : 0.75;
+      ctx.lineCap = "round";
+      ctx.strokeStyle = primaryColor;
+      ctx.globalAlpha = arcOp * 0.3;
+      ctx.lineWidth = 5.4;
+      ctx.stroke();
+      ctx.globalAlpha = arcOp;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    }
+
+    // Layer 3: Synaptic Edges (batched into energized vs ambient paths)
+    const edgesOpacityMult = preset === "astrolabe" || preset === "minimal" ? 0.14 : 1;
+    if (edgesOpacityMult > 0) {
+      ctx.lineWidth = 0.85;
+      ctx.lineCap = "round";
+
+      ctx.strokeStyle = secondaryColor;
+      ctx.globalAlpha = 0.2 * edgesOpacityMult;
+      ctx.beginPath();
+      const hotEdges = [];
+      for (let i = 0; i < edges.length; i++) {
+        const e = edges[i];
+        const nA = nodes[e.a];
+        const nB = nodes[e.b];
+        if (Math.max(nA.energy, nB.energy) > 0.25) {
+          hotEdges.push(e);
+        } else {
+          ctx.moveTo(nA.px, nA.py);
+          ctx.lineTo(nB.px, nB.py);
+        }
+      }
+      ctx.stroke();
+
+      if (hotEdges.length) {
+        ctx.strokeStyle = primaryColor;
+        ctx.globalAlpha = 0.55 * edgesOpacityMult;
+        ctx.beginPath();
+        for (let i = 0; i < hotEdges.length; i++) {
+          const e = hotEdges[i];
+          const nA = nodes[e.a];
+          const nB = nodes[e.b];
+          ctx.moveTo(nA.px, nA.py);
+          ctx.lineTo(nB.px, nB.py);
+        }
+        ctx.stroke();
       }
     }
 
-    // 5. Ondas Sonoras Radiais ao redor do Núcleo Cerebral
-    updateVoiceWaves(audioWave, primaryColor, secondaryColor);
+    // Layer 4: Hybrid Bridges
+    const bridgeAlphaMult = preset === "minimal" ? 0.18 : 1;
+    for (let i = 0; i < MAX_BRIDGES; i++) {
+      const b = bridges[i];
+      if (!b.active) continue;
+      const ring = rings[b.ringIdx];
+      const targetParticle = ring.particles[b.particleIdx];
+      const node = b.nodeRef;
+      const startX = b.inbound ? targetParticle.px : node.px;
+      const startY = b.inbound ? targetParticle.py : node.py;
+      const endX = b.inbound ? node.px : targetParticle.px;
+      const endY = b.inbound ? node.py : targetParticle.py;
+      const tailProg = Math.max(0, b.progress - 0.35);
+      const x1 = lerp(startX, endX, tailProg);
+      const y1 = lerp(startY, endY, tailProg);
+      const x2 = lerp(startX, endX, b.progress);
+      const y2 = lerp(startY, endY, b.progress);
+      const alpha = Math.sin(b.progress * Math.PI) * 0.9 * bridgeAlphaMult;
+
+      ctx.strokeStyle = primaryColor;
+      ctx.lineCap = "round";
+      ctx.globalAlpha = alpha * 0.34;
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      const headR = 2.6 * lerp(node.scale, targetParticle.scale, b.progress);
+      ctx.globalAlpha = alpha * 0.65;
+      ctx.drawImage(glowSprite, x2 - headR * 2.5, y2 - headR * 2.5, headR * 5, headR * 5);
+      ctx.fillStyle = "#ffffff";
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(x2, y2, headR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Layer 5: Astrolabe Ring Particles (batched per ring color + individual charged/marker sprites)
+    const basePartOp = sim.state === "offline" ? 0.25 : 0.65;
+    for (let idx = 0; idx < rings.length; idx++) {
+      const ring = rings[idx];
+      const hideRing = (preset === "synaptic" && idx >= 2) || (preset === "minimal" && idx >= 2);
+      if (hideRing) continue;
+      const ringColor = idx % 2 === 0 ? primaryColor : secondaryColor;
+
+      ctx.fillStyle = ringColor;
+      ctx.globalAlpha = basePartOp * 0.88;
+      ctx.beginPath();
+      const brightParts = [];
+      for (let i = 0; i < ring.particles.length; i++) {
+        const pt = ring.particles[i];
+        const sizeBoost = pt.charge * 2.4 + (pt.isMarker ? audioWave * 1.4 : 0);
+        const finalR = Math.max(0.75, (ring.pSize * (pt.isMarker ? 1.85 : 1.0) + sizeBoost) * pt.scale);
+        if (pt.charge > 0.35 || pt.isMarker) {
+          brightParts.push({ pt, finalR });
+        } else {
+          ctx.moveTo(pt.px + finalR, pt.py);
+          ctx.arc(pt.px, pt.py, finalR, 0, Math.PI * 2);
+        }
+      }
+      ctx.fill();
+
+      for (let i = 0; i < brightParts.length; i++) {
+        const { pt, finalR } = brightParts[i];
+        const op = Math.min(1, pt.scale * (basePartOp + pt.charge * 0.35));
+        if (pt.isMarker) {
+          ctx.globalAlpha = op * 0.6;
+          ctx.drawImage(glowSprite, pt.px - finalR * 2.6, pt.py - finalR * 2.6, finalR * 5.2, finalR * 5.2);
+        }
+        ctx.fillStyle = "#ffffff";
+        ctx.globalAlpha = op;
+        ctx.beginPath();
+        ctx.arc(pt.px, pt.py, finalR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Layer 6: Synaptic Nodes
+    const nodesAlphaMult = preset === "minimal" ? 0.28 : 1;
+    const baseNodeAlpha = (sim.state === "offline" ? 0.45 : 0.92) * nodesAlphaMult;
+    for (let i = 0; i < NUM_NODES; i++) {
+      const n = nodes[i];
+      const rFinal = Math.max(1.1, (n.baseRadius + n.energy * 3.2 + (n.isHub ? audioWave * 2.2 : 0)) * n.scale);
+      const op = Math.min(1, n.scale * baseNodeAlpha);
+
+      if (n.isHub) {
+        ctx.globalAlpha = op * 0.55;
+        ctx.drawImage(glowSprite, n.px - rFinal * 2.5, n.py - rFinal * 2.5, rFinal * 5, rFinal * 5);
+
+        ctx.strokeStyle = primaryColor;
+        ctx.globalAlpha = (0.3 * n.scale + n.energy * 0.55) * nodesAlphaMult;
+        ctx.lineWidth = 0.8;
+        ctx.setLineDash([2, 3]);
+        ctx.beginPath();
+        ctx.arc(n.px, n.py, rFinal * 2.05, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      ctx.fillStyle = n.energy > 0.45 ? "#ffffff" : n.isHub || n.isPeripheral ? primaryColor : secondaryColor;
+      ctx.globalAlpha = op;
+      ctx.beginPath();
+      ctx.arc(n.px, n.py, rFinal, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Layer 7: Voice Waveforms
+    drawVoiceWaves(audioWave, primaryColor, secondaryColor, primarySpriteHex);
+
+    // Layer 8: Synaptic Pulses
+    for (let i = 0; i < pulses.length; i++) {
+      const p = pulses[i];
+      if (i >= activeLimit || edges.length === 0) continue;
+      const edge = edges[p.edgeIdx];
+      const startN = p.reverse ? nodes[edge.b] : nodes[edge.a];
+      const endN = p.reverse ? nodes[edge.a] : nodes[edge.b];
+      const px = lerp(startN.px, endN.px, p.progress);
+      const py = lerp(startN.py, endN.py, p.progress);
+      const pScale = lerp(startN.scale, endN.scale, p.progress);
+      const pr = 2.4 * pScale;
+      const op = Math.min(1, pScale * 0.95);
+
+      ctx.globalAlpha = op * 0.65;
+      ctx.drawImage(glowSprite, px - pr * 2.6, py - pr * 2.6, pr * 5.2, pr * 5.2);
+      ctx.fillStyle = "#ffffff";
+      ctx.globalAlpha = op;
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
 
     if (options.onTelemetry && frameTick % 6 === 0) {
       const synapses = Math.min(48, activeCount + activeBridges);
@@ -919,13 +1066,39 @@ export function mountOrosCore(svgEl, options = {}) {
     }
   }
 
+  function needsHighFps() {
+    if (sim.cam.isDragging || waves.length > 0) return true;
+    if (["listening", "thinking", "executing", "communicating", "alert"].includes(sim.state)) return true;
+    const baseVel = 0.0022 * sim.cur.ringSpeed;
+    return Math.abs(sim.cam.velX) > 0.004 || Math.abs(sim.cam.velY - baseVel) > 0.004;
+  }
+
   function loop(now) {
-    if (destroyed) return;
-    stepFrame(now);
-    if (!isReduced()) {
-      rafId = requestAnimationFrame(loop);
-    } else {
+    if (destroyed || !inView || document.hidden || isReduced()) {
       rafId = null;
+      return;
+    }
+    const interval = needsHighFps() ? 0 : 22; // ~60fps active, ~45fps calm idle
+    if (interval === 0 || now - lastDrawMs >= interval) {
+      lastDrawMs = now;
+      stepFrame(now);
+    }
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function syncMotion() {
+    if (destroyed) return;
+    if (isReduced() || !inView || document.hidden) {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (isReduced() && inView && !document.hidden) {
+        stepFrame(performance.now());
+      }
+    } else if (!rafId) {
+      sim.lastTime = performance.now();
+      rafId = requestAnimationFrame(loop);
     }
   }
 
@@ -958,62 +1131,63 @@ export function mountOrosCore(svgEl, options = {}) {
     sim.cam.isDragging = false;
   }
 
-  svgEl.addEventListener("pointerdown", onPointerDown);
+  const onVis = () => syncMotion();
+
+  let ro = null;
+  if (typeof ResizeObserver === "function") {
+    ro = new ResizeObserver(() => {
+      updateCanvasSize();
+      stepFrame(performance.now());
+    });
+    ro.observe(canvas);
+  }
+
+  let io = null;
+  if (typeof IntersectionObserver === "function") {
+    io = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        inView = entry.isIntersecting;
+        syncMotion();
+      },
+      { threshold: 0.02 }
+    );
+    io.observe(canvas);
+  }
+
+  canvas.addEventListener("pointerdown", onPointerDown);
   window.addEventListener("pointermove", onPointerMove, { passive: true });
   window.addEventListener("pointerup", onPointerUp, { passive: true });
+  document.addEventListener("visibilitychange", onVis);
 
-  rafId = requestAnimationFrame(loop);
-
-  function applyPresetVisibility() {
-    const p = sim.preset;
-    edgesGroup.setAttribute("opacity", p === "astrolabe" || p === "minimal" ? "0.14" : "1");
-    nodesGroup.setAttribute("opacity", p === "minimal" ? "0.28" : "1");
-    bridgesGroup.setAttribute("opacity", p === "minimal" ? "0.18" : "1");
-    rings.forEach((ring, idx) => {
-      const hideRing = (p === "synaptic" && idx >= 2) || (p === "minimal" && idx >= 2);
-      const op = hideRing ? "0.08" : "1";
-      ring.guidePath.setAttribute("visibility", hideRing ? "hidden" : "visible");
-      ring.telemetryArc.setAttribute("visibility", hideRing ? "hidden" : "visible");
-      ring.particles.forEach((pt) => pt.el.setAttribute("visibility", hideRing ? "hidden" : "visible"));
-      if (!hideRing && op === "1") {
-        ring.guidePath.setAttribute("opacity", "0.32");
-      }
-    });
+  stepFrame(performance.now());
+  if (!isReduced() && !document.hidden) {
+    rafId = requestAnimationFrame(loop);
   }
-  applyPresetVisibility();
 
   return {
     setState(next) {
       if (ORGANIC_CORE_MODES[next]) {
         sim.state = next;
         stepFrame(performance.now());
-        if (!rafId && !isReduced()) rafId = requestAnimationFrame(loop);
+        syncMotion();
       }
     },
     setPreset(presetId) {
       sim.preset = presetId || "full";
-      applyPresetVisibility();
       stepFrame(performance.now());
     },
     refreshColors() {
+      cachedThemePrimary = readThemeHex("--accent-hex", "#00f0ff");
+      cachedThemeSecondary = readThemeHex("--secondary-hex", "#0077ff");
       const { primary, secondary } = targetColorsFor(sim.state);
       sim.cur.primaryRgb = hexToRgb(primary);
       sim.cur.secondaryRgb = hexToRgb(secondary);
       stepFrame(performance.now());
-      this.syncMotion();
+      syncMotion();
     },
-    syncMotion() {
-      if (destroyed) return;
-      if (isReduced()) {
-        if (rafId) {
-          cancelAnimationFrame(rafId);
-          rafId = null;
-        }
-        stepFrame(performance.now());
-      } else if (!rafId) {
-        rafId = requestAnimationFrame(loop);
-      }
-    },
+    syncMotion,
     ping() {
       firePing();
       stepFrame(performance.now());
@@ -1042,9 +1216,20 @@ export function mountOrosCore(svgEl, options = {}) {
         this._burstTimers.forEach((id) => clearTimeout(id));
         this._burstTimers = [];
       }
-      svgEl.removeEventListener("pointerdown", onPointerDown);
+      ro?.disconnect();
+      io?.disconnect();
+      if (mql) {
+        if (typeof mql.removeEventListener === "function") mql.removeEventListener("change", onMqlChange);
+        else if (typeof mql.removeListener === "function") mql.removeListener(onMqlChange);
+      }
+      canvas.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
+      document.removeEventListener("visibilitychange", onVis);
+      if (createdCanvas) {
+        canvas.remove();
+        svgEl.style.display = prevDisplay;
+      }
     },
   };
 }

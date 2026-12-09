@@ -2,6 +2,7 @@
 
 const STORAGE_KEY = "oros_v2_state_v1";
 const LEGACY_STORAGE_KEY = "oros_v2_test_state_v1";
+const COVER_IMAGE_KEY = "oros_v2_cover_image";
 export const WELCOME_SEEN_KEY = "oros_v2_welcome_seen_v1";
 
 export const MODULES = [
@@ -557,8 +558,14 @@ Relacionado: [[Benchmark-GTX1650-Qwen.md]].`,
 
 class OrosStore {
   constructor() {
+    this._saveTimer = null;
+    this._lastSavedCoverImage = undefined;
     this.state = this._load();
+    this._lastSavedCoverImage = this.state?.dashboardConfig?.coverImage || "";
     this.listeners = new Set();
+    if (typeof window !== "undefined") {
+      window.addEventListener("beforeunload", () => this.flushSave());
+    }
   }
 
   _load() {
@@ -608,12 +615,21 @@ class OrosStore {
         });
         order = order.filter((k) => defaultOrder.includes(k));
 
+        let coverImg = parsedDash.coverImage || "";
+        if (!coverImg) {
+          try {
+            coverImg = localStorage.getItem(COVER_IMAGE_KEY) || "";
+          } catch {
+            // ignore storage errors
+          }
+        }
+
         return {
           ...seed,
           ...parsed,
           prefs: mergedPrefs,
           dashboardWidgets: { ...seed.dashboardWidgets, ...(parsed.dashboardWidgets || {}) },
-          dashboardConfig: { ...seed.dashboardConfig, ...parsedDash, widgetOrder: order },
+          dashboardConfig: { ...seed.dashboardConfig, ...parsedDash, coverImage: coverImg, widgetOrder: order },
           hardware: { ...seed.hardware, ...(parsed.hardware || {}) },
           focus: { ...seed.focus, ...(parsed.focus || {}) },
         };
@@ -624,12 +640,32 @@ class OrosStore {
     return createSeedState();
   }
 
-  save() {
+  flushSave() {
+    clearTimeout(this._saveTimer);
+    this._saveTimer = null;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
+      const dc = this.state?.dashboardConfig;
+      const coverImg = dc?.coverImage || "";
+      if (this._lastSavedCoverImage !== coverImg) {
+        if (coverImg) localStorage.setItem(COVER_IMAGE_KEY, coverImg);
+        else localStorage.removeItem(COVER_IMAGE_KEY);
+        this._lastSavedCoverImage = coverImg;
+      }
+      const payload = dc && "coverImage" in dc
+        ? { ...this.state, dashboardConfig: { ...dc, coverImage: "" } }
+        : this.state;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore storage quota errors in sandbox
     }
+  }
+
+  save() {
+    clearTimeout(this._saveTimer);
+    this._saveTimer = setTimeout(() => {
+      this._saveTimer = null;
+      this.flushSave();
+    }, 250);
   }
 
   subscribe(fn) {
@@ -651,6 +687,7 @@ class OrosStore {
   resetAll() {
     this.state = createSeedState();
     this.notify("reset");
+    this.flushSave();
   }
 
   updatePrefs(patch) {

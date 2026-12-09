@@ -285,33 +285,32 @@ html[data-sidebar-side="right"] .sb-active-bar {
 .kinetic-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(74px);
   opacity: 0.38;
   will-change: transform;
 }
 
 .kinetic-orb.o1 {
-  width: 440px;
-  height: 440px;
-  background: var(--accent);
-  top: -140px;
-  left: -120px;
+  width: 520px;
+  height: 520px;
+  background: radial-gradient(circle, var(--accent) 0%, color-mix(in oklch, var(--accent) 35%, transparent) 38%, transparent 72%);
+  top: -160px;
+  left: -140px;
   animation: kineticOrbDrift calc(16s * var(--spd)) ease-in-out infinite alternate;
 }
 
 .kinetic-orb.o2 {
-  width: 400px;
-  height: 400px;
-  background: var(--secondary);
-  bottom: -150px;
-  right: -110px;
+  width: 480px;
+  height: 480px;
+  background: radial-gradient(circle, var(--secondary) 0%, color-mix(in oklch, var(--secondary) 35%, transparent) 38%, transparent 72%);
+  bottom: -170px;
+  right: -130px;
   animation: kineticOrbDrift calc(19s * var(--spd)) ease-in-out infinite alternate-reverse;
 }
 
 .kinetic-orb.o3 {
-  width: 240px;
-  height: 240px;
-  background: var(--state-listening);
+  width: 300px;
+  height: 300px;
+  background: radial-gradient(circle, var(--state-listening) 0%, color-mix(in oklch, var(--state-listening) 35%, transparent) 38%, transparent 72%);
   top: 52%;
   left: 60%;
   opacity: 0.16;
@@ -418,7 +417,7 @@ html[data-scheme="light"] .kinetic-orb.o3 {
   width: 100%;
   height: 100%;
   overflow: visible;
-  filter: drop-shadow(0 0 12px color-mix(in oklch, var(--accent) 55%, transparent));
+  filter: drop-shadow(0 0 10px color-mix(in oklch, var(--accent) 48%, transparent));
 }
 
 .oba-halo {
@@ -464,10 +463,12 @@ html[data-scheme="light"] .kinetic-orb.o3 {
 @keyframes obaGlow {
   0%,
   100% {
-    filter: drop-shadow(0 0 10px color-mix(in oklch, var(--accent) 42%, transparent));
+    opacity: 0.86;
+    transform: scale(1);
   }
   50% {
-    filter: drop-shadow(0 0 22px color-mix(in oklch, var(--accent) 80%, transparent));
+    opacity: 1;
+    transform: scale(1.035);
   }
 }
 
@@ -1014,6 +1015,11 @@ html[data-card-hover="glow"] :is(.panel, .studio-card, .kpi-tile, .welcome-stat-
     var(--surface-lowest);
 }
 
+.studio-card-grid .studio-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 130px;
+}
+
 .kbp-ring {
   width: 22px;
   height: 22px;
@@ -1021,6 +1027,7 @@ html[data-card-hover="glow"] :is(.panel, .studio-card, .kpi-tile, .welcome-stat-
   border: 2.5px solid var(--accent);
   box-shadow: 0 0 10px var(--accent);
   animation: kbpSpin 3.4s linear infinite;
+  animation-play-state: paused;
 }
 
 .kbp-txt {
@@ -1053,6 +1060,7 @@ html[data-card-hover="glow"] :is(.panel, .studio-card, .kpi-tile, .welcome-stat-
   z-index: 2;
   width: 100%;
   height: 42px;
+  animation-play-state: paused;
 }
 
 .bg-mini-stage::before {
@@ -1062,6 +1070,7 @@ html[data-card-hover="glow"] :is(.panel, .studio-card, .kpi-tile, .welcome-stat-
   pointer-events: none;
   z-index: 1;
   opacity: 0.55;
+  animation-play-state: paused;
 }
 
 .bg-mini-grid::before {
@@ -1082,9 +1091,8 @@ html[data-card-hover="glow"] :is(.panel, .studio-card, .kpi-tile, .welcome-stat-
 
 .bg-mini-aurora::before {
   background:
-    radial-gradient(45% 50% at 30% 45%, color-mix(in oklch, var(--accent) 45%, transparent), transparent 72%),
-    radial-gradient(45% 50% at 72% 55%, color-mix(in oklch, var(--secondary) 45%, transparent), transparent 72%);
-  filter: blur(8px);
+    radial-gradient(48% 54% at 30% 45%, color-mix(in oklch, var(--accent) 48%, transparent), color-mix(in oklch, var(--accent) 16%, transparent) 44%, transparent 74%),
+    radial-gradient(48% 54% at 72% 55%, color-mix(in oklch, var(--secondary) 48%, transparent), color-mix(in oklch, var(--secondary) 16%, transparent) 44%, transparent 74%);
   animation: bmFloat calc(4.5s * var(--spd)) ease-in-out infinite alternate;
 }
 
@@ -1366,6 +1374,12 @@ html[data-ambient-fx="breathing-border"] .ambient-fx-layer {
   inset: -24px;
   pointer-events: none;
   opacity: 0.36;
+  animation-play-state: paused;
+}
+
+:is(.studio-card, .panel-selectable):is(.selected, :hover, :focus-visible)
+  :is(.bg-mini-stage::before, .bg-mini-stage svg, .theme-swatch-stage::before, .kbp-ring) {
+  animation-play-state: running;
 }
 
 .theme-swatch-stage.tc-fx-orbital::before {
@@ -1374,8 +1388,9 @@ html[data-ambient-fx="breathing-border"] .ambient-fx-layer {
 }
 
 .theme-swatch-stage.tc-fx-aurora::before {
-  background: radial-gradient(45% 40% at 30% 40%, var(--tc-p, var(--accent)), transparent 70%), radial-gradient(45% 40% at 75% 65%, var(--tc-s, var(--secondary)), transparent 70%);
-  filter: blur(10px);
+  background:
+    radial-gradient(48% 44% at 30% 40%, var(--tc-p, var(--accent)), color-mix(in oklch, var(--tc-p, var(--accent)) 25%, transparent) 42%, transparent 72%),
+    radial-gradient(48% 44% at 75% 65%, var(--tc-s, var(--secondary)), color-mix(in oklch, var(--tc-s, var(--secondary)) 25%, transparent) 42%, transparent 72%);
   animation: bmFloat calc(6s * var(--spd)) ease-in-out infinite alternate;
 }
 
@@ -1500,16 +1515,16 @@ html[data-ambient-fx="breathing-border"] .ambient-fx-layer {
 }
 
 .pulse-wave-glow {
-  filter: drop-shadow(0 0 6px color-mix(in oklch, var(--accent) 52%, transparent));
+  will-change: auto;
 }
 
 /* ============================================================================
    Theme-Independent Surface Blur, Glass & Glow Optics
    ============================================================================ */
 
-/* Chrome Targets: Sidebar, Header, Dock, Dialogs, Popovers, Notifications */
+/* Chrome Targets: Sidebar, Header, Dock, Dialogs, Popovers, Notifications, Voice HUD */
 html:not([data-reduce-transparency="on"]):is([data-blur-targets="all"], [data-blur-targets="chrome"])
-  :is(.global-sidebar, .global-header, .vault-dock.open, .cmd-dialog, .popover-menu, .oros-notif-card, .knowledge-floating-pill, .prompt-dock) {
+  :is(.global-sidebar, .global-header, .rt-voice-hud, .vault-dock.open, .cmd-dialog, .popover-menu, .oros-notif-card, .knowledge-floating-pill, .prompt-dock) {
   background-color: color-mix(in oklch, var(--surface-low) var(--fx-chrome-alpha), transparent);
   backdrop-filter: blur(var(--fx-blur)) saturate(var(--fx-saturate));
   -webkit-backdrop-filter: blur(var(--fx-blur)) saturate(var(--fx-saturate));
@@ -1540,8 +1555,15 @@ html[data-pointer-light="off"]:not([data-reduce-transparency="on"]):is([data-blu
   background: color-mix(in oklch, var(--surface-low) var(--fx-surface-alpha), transparent);
 }
 
+/* Strip nested backdrop-filter inside .panel (outer .panel already blurs the background) */
+html:not([data-reduce-transparency="on"]):is([data-blur-targets="all"], [data-blur-targets="panels"])
+  .panel :is(.panel-quiet, .kpi-tile, .welcome-stat-tile, .studio-card, .studio-preview-bar) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 /* Explicit Blur Off overrides any uiStyle default backdrop-filter */
-html[data-blur-targets="off"] :is(.global-sidebar, .global-header, .vault-dock, .panel, .panel-quiet, .vault-explorer, .vault-stage, .kv-top-bar, .kv-inspector, .kv-book-card, .cmd-backdrop, .cmd-dialog, .popover-menu, .oros-notif-card) {
+html[data-blur-targets="off"] :is(.global-sidebar, .global-header, .rt-voice-hud, .vault-dock, .panel, .panel-quiet, .vault-explorer, .vault-stage, .kv-top-bar, .kv-inspector, .kv-book-card, .cmd-backdrop, .cmd-dialog, .popover-menu, .oros-notif-card) {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -1650,34 +1672,33 @@ html[data-glow-style="off"] :is(.btn-primary, .btn-secondary, .nav-item[aria-cur
 .optics-preview-orbs span {
   position: absolute;
   border-radius: 50%;
-  filter: blur(18px);
   opacity: 0.78;
 }
 
 .optics-preview-orbs span:nth-child(1) {
-  width: 110px;
-  height: 110px;
-  background: var(--accent);
-  left: 14%;
-  top: 10%;
+  width: 146px;
+  height: 146px;
+  background: radial-gradient(circle, var(--accent) 0%, color-mix(in oklch, var(--accent) 40%, transparent) 42%, transparent 72%);
+  left: 11%;
+  top: 4%;
   animation: kineticOrbDrift calc(9s * var(--spd)) ease-in-out infinite alternate;
 }
 
 .optics-preview-orbs span:nth-child(2) {
-  width: 120px;
-  height: 120px;
-  background: var(--secondary);
-  right: 14%;
-  bottom: 8%;
+  width: 156px;
+  height: 156px;
+  background: radial-gradient(circle, var(--secondary) 0%, color-mix(in oklch, var(--secondary) 40%, transparent) 42%, transparent 72%);
+  right: 11%;
+  bottom: 2%;
   animation: kineticOrbDrift calc(11s * var(--spd)) ease-in-out infinite alternate-reverse;
 }
 
 .optics-preview-orbs span:nth-child(3) {
-  width: 72px;
-  height: 72px;
-  background: var(--state-listening);
-  left: 46%;
-  top: 32%;
+  width: 102px;
+  height: 102px;
+  background: radial-gradient(circle, var(--state-listening) 0%, color-mix(in oklch, var(--state-listening) 40%, transparent) 42%, transparent 72%);
+  left: 44%;
+  top: 26%;
   opacity: 0.55;
 }
 
@@ -1700,7 +1721,7 @@ html[data-glow-style="off"] :is(.btn-primary, .btn-secondary, .nav-item[aria-cur
 }
 
 /* Reduced Transparency accessibility override always wins */
-html[data-reduce-transparency="on"] :is(.global-sidebar, .global-header, .vault-dock, .panel, .panel-quiet, .cmd-backdrop, .cmd-dialog, .popover-menu, .oros-notif-card, .optics-preview-card) {
+html[data-reduce-transparency="on"] :is(.global-sidebar, .global-header, .rt-voice-hud, .vault-dock, .panel, .panel-quiet, .cmd-backdrop, .cmd-dialog, .popover-menu, .oros-notif-card, .optics-preview-card) {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -1708,6 +1729,7 @@ html[data-reduce-transparency="on"] :is(.global-sidebar, .global-header, .vault-
 /* ---------- Reduced Motion & Motion Off Safety ---------- */
 html[data-reduced-motion="on"] .kinetic-grid,
 html[data-reduced-motion="on"] .kinetic-orb,
+html[data-reduced-motion="on"] .optics-preview-orbs span,
 html[data-reduced-motion="on"] .oba-halo,
 html[data-reduced-motion="on"] .oba-o,
 html[data-reduced-motion="on"] .meter-fill::after,
@@ -1721,6 +1743,7 @@ html[data-reduced-motion="on"] .focus-ring-wrap.focus-running,
 html[data-reduced-motion="on"] .ambient-fx-layer,
 html[data-anim-level="off"] .kinetic-grid,
 html[data-anim-level="off"] .kinetic-orb,
+html[data-anim-level="off"] .optics-preview-orbs span,
 html[data-anim-level="off"] .oba-halo,
 html[data-anim-level="off"] .oba-o,
 html[data-anim-level="off"] .meter-fill::after,
@@ -1749,6 +1772,7 @@ html[data-anim-level="off"] .route-bar {
 @media (prefers-reduced-motion: reduce) {
   .kinetic-grid,
   .kinetic-orb,
+  .optics-preview-orbs span,
   .oba-halo,
   .oba-o,
   .meter-fill::after,
