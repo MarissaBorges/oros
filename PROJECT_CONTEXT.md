@@ -7,7 +7,7 @@
 - Name: O.R.O.S. (Operational Reasoning and Orchestration System)
 - Purpose: Local-first, modular personal operating assistant & voice deck for Arch Linux (Hyprland + PipeWire), evolved in-place in `backend/`.
 - Users: Single local operator ("Senhor").
-- Status: Branch `main` (`HEAD` `9a11960`); Etapa 1 (`OROS-F11`..`F19`), Etapa 2 (`F21`..`F26`, `F28`..`F29`), Realtime Voice Runtime (`VOICE-F00`..`F10`), Spector (`F00`..`F20` offline), Frontend v2 (14 modules + Vault Bridge), and Baileys WhatsApp bridge implemented; external validations (`OROS-F27`, `SPECTOR-VAL-01`) pending.
+- Status: Branch `main` (`HEAD` `b7faa18`); Etapa 1 (`OROS-F11`..`F19`), Etapa 2 (`F21`..`F26`, `F28`..`F29`), Realtime Voice Runtime (`VOICE-F00`..`F10`), Spector (`F00`..`F20` offline + spontaneous WhatsApp inbound flow with operator handoff), Frontend v2 (14 modules + Vault Bridge), and Baileys WhatsApp bridge implemented; external validations (`OROS-F27`, `SPECTOR-VAL-01`) pending.
 
 ## 2. Technology stack
 - Languages: Python 3.12 (`>=3.12,<3.14`), vanilla JS/HTML/CSS (13 OKLCH themes), Node.js (`@whiskeysockets/baileys`).
