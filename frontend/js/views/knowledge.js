@@ -392,6 +392,9 @@ export function render(container, { store, lifeState, shell, esc }) {
                     <button type="button" id="kv-btn-refresh" class="icon-btn" title="Reindexar Vault">
                       <span class="material-symbols-outlined" aria-hidden="true">refresh</span>
                     </button>
+                    <button type="button" id="kv-collapse-all-folders" class="icon-btn" title="Recolher todas as pastas" aria-label="Recolher todas as pastas">
+                      <span class="material-symbols-outlined" aria-hidden="true">collapse_all</span>
+                    </button>
                   </div>
                 </div>
 
@@ -1043,6 +1046,20 @@ export function render(container, { store, lifeState, shell, esc }) {
         else collapsedFolders.add(p);
         draw();
       });
+    });
+
+    container.querySelector("#kv-collapse-all-folders")?.addEventListener("click", () => {
+      fileQuery = "";
+      const filterInput = container.querySelector("#kv-filter-input");
+      if (filterInput) filterInput.value = "";
+      const collapseBranch = (node) => {
+        for (const child of node.dirs.values()) {
+          collapsedFolders.add(child.path);
+          collapseBranch(child);
+        }
+      };
+      collapseBranch(root);
+      draw();
     });
 
     container.querySelectorAll("[data-open-path]").forEach((btn) => {
