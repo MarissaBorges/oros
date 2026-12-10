@@ -1066,15 +1066,13 @@ export function render(container, { store, lifeState, shell, esc }) {
 
     container.querySelector("#kv-collapse-all-folders")?.addEventListener("click", () => {
       fileQuery = "";
-      const filterInput = container.querySelector("#kv-filter-input");
-      if (filterInput) filterInput.value = "";
-      const collapseBranch = (node) => {
-        for (const child of node.dirs.values()) {
-          collapsedFolders.add(child.path);
-          collapseBranch(child);
+      collapsedFolders.clear();
+      for (const note of getWorkspaceNotes()) {
+        const parts = note.path.split("/");
+        for (let index = 1; index < parts.length; index += 1) {
+          collapsedFolders.add(parts.slice(0, index).join("/"));
         }
-      };
-      collapseBranch(root);
+      }
       draw();
     });
 
