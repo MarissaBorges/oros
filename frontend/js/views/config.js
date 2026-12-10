@@ -74,7 +74,6 @@ const WIDGET_LABELS = {
   health: "Saúde do Sistema (GPU/RAM)",
   pulse: "Pulse · Barramento de Eventos",
   suggestion: "Sugestão do O.R.O.S.",
-  notifications: "Cartão de Notificações",
   quick_terminal: "Terminal Rápido (Console)",
   recent_chats: "Conversas Recentes",
 };
@@ -944,7 +943,7 @@ export function render(container, { store, lifeState, shell, esc }) {
 
   function renderDashboardTab(dc, dw) {
     const order = Array.isArray(dc.widgetOrder)
-      ? dc.widgetOrder.filter((key) => key !== "focus")
+      ? dc.widgetOrder.filter((key) => key !== "focus" && key !== "notifications")
       : Object.keys(WIDGET_LABELS);
     return `
       <section class="grid-12">

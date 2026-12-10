@@ -73,7 +73,7 @@ export function render(container, { store, lifeState, shell, esc }) {
           : `${runningTasks.length} tarefa em execução, ${pendingApprovals.length} aprovações Guardian aguardando sua decisão e ${s.projects.length} workspaces monitorados.`;
 
     const widgetOrder = Array.isArray(dc.widgetOrder)
-      ? dc.widgetOrder.filter((key) => key !== "focus")
+      ? dc.widgetOrder.filter((key) => key !== "focus" && key !== "notifications")
       : [
           "welcome",
           "overview",
@@ -85,7 +85,6 @@ export function render(container, { store, lifeState, shell, esc }) {
           "health",
           "pulse",
           "suggestion",
-          "notifications",
           "quick_terminal",
           "recent_chats",
         ];
@@ -398,32 +397,6 @@ export function render(container, { store, lifeState, shell, esc }) {
           </article>`;
       },
 
-      notifications: () => {
-        if (!w.notifications) return "";
-        const spanCls = layout === "core-hero" ? "col-span-6" : "col-span-3";
-        return `
-          <article class="panel ${spanCls}">
-            <header class="panel-head">
-              <div>
-                <h2 class="panel-title">Notificações</h2>
-              </div>
-              <span class="mono" style="font-size:10px;color:var(--text-muted);">${s.notifications.length} ATIVAS</span>
-            </header>
-            <div style="display:flex;flex-direction:column;gap:8px;">
-              ${s.notifications
-                .slice(0, 2)
-                .map(
-                  (n) => `
-                <a href="#${esc(n.route || "dashboard")}" class="panel-quiet" style="display:block;">
-                  <strong style="font-size:var(--text-xs);display:block;">${esc(n.title)}</strong>
-                  <span class="mono" style="font-size:10px;color:${n.level === "warning" ? "var(--state-warning)" : "var(--text-muted)"};">${esc(n.time)}</span>
-                </a>`
-                )
-                .join("")}
-            </div>
-          </article>`;
-      },
-
       telemetry_rings: () => {
         if (!w.telemetry_rings) return "";
         const spanCls = layout === "core-hero" ? "col-span-6" : "col-span-4";
@@ -707,7 +680,6 @@ export function render(container, { store, lifeState, shell, esc }) {
                 ["health", "Saúde do Sistema"],
                 ["pulse", "Pulse · Atividade"],
                 ["suggestion", "Sugestão do O.R.O.S."],
-                ["notifications", "Notificações"],
                 ["quick_terminal", "Terminal Rápido"],
                 ["recent_chats", "Conversas Recentes"],
               ]
