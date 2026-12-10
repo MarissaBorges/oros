@@ -73,7 +73,7 @@ export function render(container, { store, lifeState, shell, esc }) {
           : `${runningTasks.length} tarefa em execução, ${pendingApprovals.length} aprovações Guardian aguardando sua decisão e ${s.projects.length} workspaces monitorados.`;
 
     const widgetOrder = Array.isArray(dc.widgetOrder)
-      ? dc.widgetOrder
+      ? dc.widgetOrder.filter((key) => key !== "focus")
       : [
           "welcome",
           "overview",
@@ -81,7 +81,6 @@ export function render(container, { store, lifeState, shell, esc }) {
           "weekly_goal",
           "quick_actions",
           "knowledge_vault",
-          "focus",
           "projects",
           "health",
           "pulse",
@@ -273,36 +272,6 @@ export function render(container, { store, lifeState, shell, esc }) {
                   <span class="mono" style="font-size:10px;color:var(--state-success);">ATIVAS</span>
                 </div>
               </div>
-            </div>
-          </article>`;
-      },
-
-      focus: () => {
-        if (!w.focus) return "";
-        const spanCls = layout === "core-hero" ? "col-span-6" : "col-span-4";
-        return `
-          <article class="panel ${spanCls} dash-widget-md">
-            <header class="panel-head">
-              <div>
-                <h2 class="panel-title">Focus &amp; Tarefas</h2>
-                <p class="panel-sub">Bloco atual: ${s.focus.durationMin} min</p>
-              </div>
-              <a href="#tasks" class="mono" style="font-size:var(--text-2xs);color:var(--accent);">VER TASKS</a>
-            </header>
-            <div style="display:flex;flex-direction:column;gap:8px;">
-              ${s.tasks
-                .slice(0, 2)
-                .map(
-                  (t) => `
-                <div class="panel-quiet" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                  <div style="min-width:0;">
-                    <p style="margin:0;font-size:var(--text-xs);font-weight:600;">${esc(t.title)}</p>
-                    <span class="mono" style="font-size:10px;color:${t.state === "awaiting_approval" ? "var(--state-warning)" : "var(--accent)"};">${esc(t.state.toUpperCase())} · ${esc(t.permission)}</span>
-                  </div>
-                  <a href="#tasks" class="btn btn-sm">Abrir</a>
-                </div>`
-                )
-                .join("")}
             </div>
           </article>`;
       },
@@ -504,10 +473,10 @@ export function render(container, { store, lifeState, shell, esc }) {
           <article class="panel ${spanCls} dash-widget-md">
             <header class="panel-head">
               <div>
-                <h2 class="panel-title">Objetivo da Semana</h2>
-                <p class="panel-sub">${doneObjectives}/${objectives.length} etapas concluídas</p>
+                <h2 class="panel-title">Objetivos &amp; Tarefas</h2>
+                <p class="panel-sub">${doneObjectives}/${objectives.length} etapas concluídas · bloco Focus ${s.focus.durationMin} min</p>
               </div>
-              <a href="#focus" class="badge badge-accent">FOCUS</a>
+              <a href="#tasks" class="badge badge-accent">VER TAREFAS</a>
             </header>
             <div class="dash-goal-wrap">
               <svg class="dash-goal-ring" viewBox="0 0 84 84" aria-label="Progresso semanal: ${goalPct}%">
@@ -528,6 +497,25 @@ export function render(container, { store, lifeState, shell, esc }) {
                   .join("")}
               </div>
             </div>
+            <section class="dash-goal-task-list" aria-label="Resumo de tarefas">
+              <header style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <span class="kicker">FILA DE TAREFAS</span>
+                <span class="mono" style="font-size:10px;color:var(--text-muted);">${runningTasks.length} ativas · ${pendingApprovals.length} aguardando aprovação</span>
+              </header>
+              <div style="display:flex;flex-direction:column;gap:6px;">
+                ${s.tasks
+                  .slice(0, 2)
+                  .map((t) => `
+                    <div class="panel-quiet" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                      <div style="min-width:0;">
+                        <p style="margin:0;font-size:var(--text-xs);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(t.title)}</p>
+                        <span class="mono" style="font-size:10px;color:${t.state === "awaiting_approval" ? "var(--state-warning)" : t.state === "running" ? "var(--state-success)" : "var(--text-muted)"};">${esc(t.state.toUpperCase())} · ${esc(t.permission)}</span>
+                      </div>
+                      <a href="#tasks" class="btn btn-sm">Abrir</a>
+                    </div>`)
+                  .join("") || `<p class="panel-sub" style="margin:0;">Nenhuma tarefa na fila.</p>`}
+              </div>
+            </section>
             ${
               nextObjective
                 ? `<a href="#focus" class="panel-quiet" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
@@ -712,10 +700,9 @@ export function render(container, { store, lifeState, shell, esc }) {
                 ["welcome", "Card de Boas-Vindas & Núcleo"],
                 ["overview", "Resumo Operacional"],
                 ["telemetry_rings", "Telemetria Circular (Anéis)"],
-                ["weekly_goal", "Objetivo da Semana"],
+                ["weekly_goal", "Objetivos & Tarefas"],
                 ["quick_actions", "Ações Rápidas (6 Atalhos)"],
                 ["knowledge_vault", "Conhecimento · Vault"],
-                ["focus", "Focus & Compromissos"],
                 ["projects", "Observatório dev/"],
                 ["health", "Saúde do Sistema"],
                 ["pulse", "Pulse · Atividade"],

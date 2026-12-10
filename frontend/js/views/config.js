@@ -67,10 +67,9 @@ const WIDGET_LABELS = {
   welcome: "Card de Boas-Vindas & Núcleo",
   overview: "Resumo Operacional (KPIs)",
   telemetry_rings: "Telemetria Circular (Anéis CPU/RAM/GPU)",
-  weekly_goal: "Objetivo da Semana & Próxima Ação",
+  weekly_goal: "Objetivos & Tarefas (gráfico de progresso)",
   quick_actions: "Ações Rápidas (6 Atalhos)",
   knowledge_vault: "Conhecimento · Vault",
-  focus: "Focus & Tarefas Pendentes",
   projects: "Observatório /dev",
   health: "Saúde do Sistema (GPU/RAM)",
   pulse: "Pulse · Barramento de Eventos",
@@ -944,7 +943,9 @@ export function render(container, { store, lifeState, shell, esc }) {
   }
 
   function renderDashboardTab(dc, dw) {
-    const order = Array.isArray(dc.widgetOrder) ? dc.widgetOrder : Object.keys(WIDGET_LABELS);
+    const order = Array.isArray(dc.widgetOrder)
+      ? dc.widgetOrder.filter((key) => key !== "focus")
+      : Object.keys(WIDGET_LABELS);
     return `
       <section class="grid-12">
         <article class="panel col-span-6">
