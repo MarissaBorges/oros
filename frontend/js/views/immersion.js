@@ -29,6 +29,7 @@ const LIFE_STATE_LABELS = {
 
 export function render(container, { store, lifeState, shell, esc }) {
   let coreCtrl = null;
+  let coreCanvas = null;
   let immFxCtrl = null;
   let unsubLife = null;
   let unsubStore = null;
@@ -166,6 +167,8 @@ export function render(container, { store, lifeState, shell, esc }) {
   }
 
   function draw() {
+    // Preserve the live canvas/controller across UI redraws so the core simulation never restarts.
+    if (coreCtrl && coreCanvas?.parentNode) coreCanvas.remove();
     const s = store.state;
     const curLife = lifeState.getState();
     const meta = LIFE_STATES[curLife] || LIFE_STATES.idle;
@@ -344,16 +347,25 @@ export function render(container, { store, lifeState, shell, esc }) {
       fxDropdown.style.right = `${Math.max(8, stageRect.right - buttonRect.right) / scale}px`;
     }
 
-    coreCtrl?.destroy();
-    coreCtrl = mountOrosCore(container.querySelector("#imm-core-svg"), {
-      initialState: curLife,
-      preset: s.prefs.corePreset,
-      onTelemetry: ({ synapses, alignment, freq }) => {
-        const th = container.querySelector("#imm-tele-hud");
-        if (th) th.textContent = `· ${String(synapses).padStart(2, "0")}/48 · ${alignment}% · ${freq} Hz`;
-      },
-      onClick: () => window.orosTestApp?.rtVoice?.toggleSession?.(),
-    });
+    const coreSvg = container.querySelector("#imm-core-svg");
+    if (coreCtrl && coreCanvas && coreSvg) {
+      coreSvg.style.display = "none";
+      coreSvg.parentNode?.insertBefore(coreCanvas, coreSvg.nextSibling);
+      coreCtrl.resize?.();
+    } else if (coreSvg) {
+      coreCtrl = mountOrosCore(coreSvg, {
+        initialState: curLife,
+        preset: s.prefs.corePreset,
+        onTelemetry: ({ synapses, alignment, freq }) => {
+          const th = container.querySelector("#imm-tele-hud");
+          if (th) th.textContent = `· ${String(synapses).padStart(2, "0")}/48 · ${alignment}% · ${freq} Hz`;
+        },
+        onClick: () => window.orosTestApp?.rtVoice?.toggleSession?.(),
+      });
+      coreCanvas = coreSvg.nextElementSibling?.classList.contains("oros-core-canvas")
+        ? coreSvg.nextElementSibling
+        : null;
+    }
 
     immFxCtrl?.destroy();
     immFxCtrl = mountImmersionFx({

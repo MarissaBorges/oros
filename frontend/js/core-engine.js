@@ -179,7 +179,7 @@ function parseViewBox(vbStr) {
 }
 
 function createNoopController() {
-  return { setState() {}, setAudioLevel() {}, setPreset() {}, refreshColors() {}, syncMotion() {}, ping() {}, burst() {}, destroy() {} };
+  return { setState() {}, setAudioLevel() {}, setPreset() {}, refreshColors() {}, syncMotion() {}, resize() {}, ping() {}, burst() {}, destroy() {} };
 }
 
 function isMicCaptureState(state) {
@@ -1211,6 +1211,10 @@ export function mountOrosCore(svgEl, options = {}) {
       syncMotion();
     },
     syncMotion,
+    resize() {
+      updateCanvasSize();
+      stepFrame(performance.now());
+    },
     ping() {
       firePing();
       stepFrame(performance.now());
