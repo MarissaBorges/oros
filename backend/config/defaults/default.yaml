@@ -231,3 +231,18 @@ voice:
     short_pause_tolerance_ms: 320
     max_turn_seconds: 20.0
     allow_silent_profile_switch: false
+
+research_runtime:
+  enabled: true
+  searxng_url: http://127.0.0.1:8081
+  redis_url: redis://127.0.0.1:6379/0
+  qdrant_url: http://127.0.0.1:6333
+  qdrant_collection: oros_research
+  embedding_model: BAAI/bge-m3
+  reranker_model: BAAI/bge-reranker-v2-m3
+  max_parallel_queries: 5
+  cache_ttl_seconds: 86400
+  max_chars_per_source: 6000
+  allow_playwright_fallback: false
+  cloud_model_for_complex_reasoning: false
+  monthly_cloud_budget_usd: 10.0

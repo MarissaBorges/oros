@@ -1,0 +1,44 @@
+services:
+  searxng:
+    image: searxng/searxng:latest
+    container_name: oros-searxng
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./config/defaults/searxng:/etc/searxng:ro
+    environment:
+      - SEARXNG_BASE_URL=http://127.0.0.1:8081/
+    restart: unless-stopped
+    networks:
+      - oros-research
+
+  redis:
+    image: redis:7-alpine
+    container_name: oros-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - oros_redis_data:/data
+    restart: unless-stopped
+    networks:
+      - oros-research
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: oros-qdrant
+    ports:
+      - "6333:6333"
+    volumes:
+      - oros_qdrant_data:/storage
+    restart: unless-stopped
+    networks:
+      - oros-research
+
+networks:
+  oros-research:
+    driver: bridge
+
+volumes:
+  oros_redis_data:
+  oros_qdrant_data:

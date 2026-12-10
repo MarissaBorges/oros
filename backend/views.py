@@ -23,6 +23,7 @@ from .openjarvis_bridge import runtime_info
 from .orchestrator import run_orchestrator, scan_projects, warmup_llm_async
 from .rag import get_ollama_models, invalidate_source_cache, search_sources, select_best_chat_model
 from .research import create_report, extract as research_extract, search as research_search
+from .research_runtime.runtime import OROSResearchRuntime
 from .sentinel import snapshot as sentinel_snapshot
 from .telemetry import snapshot as telemetry_snapshot
 from .shell import run_command
@@ -50,6 +51,24 @@ FRONTEND = ROOT / "frontend"
 executor = ThreadPoolExecutor(max_workers=3)
 CONFIG_PATH = ROOT / "config" / "oros.json"
 CHAT_DB = ROOT / "data" / "chat-history.sqlite3"
+
+_research_runtime: OROSResearchRuntime | None = None
+
+
+def _get_research_runtime() -> OROSResearchRuntime:
+    """Instância compartilhada (lazy) do OROSResearchRuntime."""
+    global _research_runtime
+    if _research_runtime is None:
+        from backend.config.config_manager import ConfigManager
+
+        cm = ConfigManager()
+        cfg = cm.get()
+        _research_runtime = OROSResearchRuntime(
+            config_manager=cm,
+            max_parallel_queries=cfg.research_runtime.max_parallel_queries,
+            max_chars_per_source=cfg.research_runtime.max_chars_per_source,
+        )
+    return _research_runtime
 
 
 def _config():
@@ -461,29 +480,81 @@ def research(request):
     query = str(payload.get("query", "")).strip()
     if not query:
         return JsonResponse({"error": "Research query is required."}, status=400)
+    max_results = int(payload.get("max_results", 8))
+    save_to_vault = bool(payload.get("save_to_vault", True))
     try:
-        results = research_search(query, int(payload.get("max_results", 8)))
-        extracted = []
-        for result in results[: min(5, len(results))]:
-            try:
-                item = research_extract(result["url"])
-                if item["ok"]:
-                    extracted.append(item)
-            except Exception:
-                continue
+        # Caminho primário: O.R.O.S. Research Runtime (busca paralela + extração seletiva + Evidence Graph)
+        runtime = _get_research_runtime()
+        session_id = runtime.start(query)
+        session = runtime.execute(session_id)
+
+        results = [
+            {
+                "title": src.title,
+                "url": src.url,
+                "snippet": src.snippet or src.text[:300],
+                "source": src.source,
+            }
+            for src in session.sources[:max_results]
+        ]
+        extracted = [
+            {
+                "ok": True,
+                "url": src.url,
+                "title": src.title,
+                "text": src.text,
+                "snippet": src.snippet,
+                "isolated_record": src.isolated_record,
+                "source": src.source,
+            }
+            for src in session.sources
+        ]
         report = None
-        if payload.get("save_to_vault", True):
-            report = create_report(query, results, _vault().root)
+        if save_to_vault:
+            try:
+                report = create_report(query, results, _vault().root)
+            except Exception:
+                report = None
         return JsonResponse({
             "ok": True,
             "query": query,
+            "session_id": session_id,
             "results": results,
             "extracted": extracted,
             "report": report,
+            "evidence_graph": session.evidence_graph,
             "warning": "A fonte web não retornou resultados para essa consulta." if not results else "",
+            "runtime": "oros_research_runtime",
         })
     except Exception as exc:
-        return JsonResponse({"ok": False, "error": str(exc)}, status=502)
+        # Fallback legado (scraping direto DuckDuckGo) se o runtime estiver indisponível
+        try:
+            results = research_search(query, max_results)
+            extracted = []
+            for result in results[: min(5, len(results))]:
+                try:
+                    item = research_extract(result["url"])
+                    if item["ok"]:
+                        extracted.append(item)
+                except Exception:
+                    continue
+            report = None
+            if save_to_vault:
+                try:
+                    report = create_report(query, results, _vault().root)
+                except Exception:
+                    report = None
+            return JsonResponse({
+                "ok": True,
+                "query": query,
+                "results": results,
+                "extracted": extracted,
+                "report": report,
+                "warning": "A fonte web não retornou resultados para essa consulta." if not results else "",
+                "runtime": "legacy_duckduckgo_fallback",
+            })
+        except Exception as exc2:
+            return JsonResponse({"ok": False, "error": str(exc2)}, status=502)
 
 
 @csrf_exempt

@@ -165,6 +165,24 @@ class SpectorConfig(BaseContract):
     max_output_tokens: int = Field(default=512, ge=1, le=16384)
 
 
+class ResearchRuntimeConfig(BaseContract):
+    """Configuração do O.R.O.S. Research Runtime (Answer Engine compartilhado)."""
+
+    enabled: bool = True
+    searxng_url: str = Field(default="http://127.0.0.1:8081", min_length=1)
+    redis_url: str = Field(default="redis://127.0.0.1:6379/0", min_length=1)
+    qdrant_url: str = Field(default="http://127.0.0.1:6333", min_length=1)
+    qdrant_collection: str = Field(default="oros_research", min_length=1)
+    embedding_model: str = Field(default="BAAI/bge-m3", min_length=1)
+    reranker_model: str = Field(default="BAAI/bge-reranker-v2-m3", min_length=1)
+    max_parallel_queries: int = Field(default=5, ge=1, le=20)
+    cache_ttl_seconds: int = Field(default=86400, ge=60, le=604800)
+    max_chars_per_source: int = Field(default=6000, ge=200, le=20000)
+    allow_playwright_fallback: bool = False
+    cloud_model_for_complex_reasoning: bool = False
+    monthly_cloud_budget_usd: float = Field(default=10.0, ge=0.0)
+
+
 _PLAIN_API_KEY_RE = re.compile(
     r"(?:^|[\s=:])(?:sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|Bearer\s+[A-Za-z0-9._-]{16,})"
 )
@@ -267,4 +285,5 @@ class OrosConfig(BaseContract):
     speech: SpeechConfig = Field(default_factory=SpeechConfig)
     evolution: EvolutionConfig = Field(default_factory=EvolutionConfig)
     spector: SpectorConfig = Field(default_factory=SpectorConfig)
+    research_runtime: ResearchRuntimeConfig = Field(default_factory=ResearchRuntimeConfig)
     voice: VoiceConfig = Field(default_factory=VoiceConfig)
