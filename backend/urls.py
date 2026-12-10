@@ -10,6 +10,7 @@ urlpatterns = [
     path("api/foundation/health", views.foundation_health, name="foundation-health"),
     path("api/runtime/message", views.runtime_message, name="runtime-message"),
     path("api/runtime/tasks", views.runtime_tasks, name="runtime-tasks"),
+    path("api/runtime/tasks/submit", views.runtime_task_submit, name="runtime-task-submit"),
     path("api/runtime/tasks/<str:task_id>", views.runtime_task_detail, name="runtime-task-detail"),
     path("api/runtime/tasks/<str:task_id>/cancel", views.runtime_task_cancel, name="runtime-task-cancel"),
     path("api/runtime/tasks/<str:task_id>/pause", views.runtime_task_pause, name="runtime-task-pause"),

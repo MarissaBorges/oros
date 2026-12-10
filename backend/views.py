@@ -12,6 +12,7 @@ from django.http import FileResponse, HttpResponse, JsonResponse, StreamingHttpR
 from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 
 from .browser import find_chrome_debug_sessions, navigate_existing_browser
+from .contracts import PermissionLevel, Task
 from .coder import agy_status, get_agy_job, list_agy_jobs, run_antigravity_task, submit_agy_job
 from .context import active_window as context_active_window, snapshot as context_snapshot
 from .desktop import active_windows, capture_screen, find_window, focus_window, open_url
@@ -1102,6 +1103,79 @@ def runtime_tasks(request):
     app = get_application()
     tasks = app.background_runtime.list_tasks(state=state_filter)
     return JsonResponse({"ok": True, "tasks": [t.model_dump(mode="json") for t in tasks]})
+
+
+@csrf_exempt
+def runtime_task_submit(request):
+    """Submit an approved user task to the serialized Antigravity queue."""
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use POST."}, status=405)
+    from .app.bootstrap import get_application
+    from .tools.antigravity.adapter import AntigravityTaskRequest
+
+    payload = _json(request)
+    title = str(payload.get("title", "")).strip()
+    prompt = str(payload.get("prompt", title)).strip()
+    raw_project = str(payload.get("project_dir") or payload.get("project") or "").strip()
+    approval_id = str(payload.get("approval_id") or "").strip()
+    try:
+        permission = PermissionLevel(str(payload.get("permission", "P1")).upper())
+    except ValueError:
+        return JsonResponse({"ok": False, "error": "Permissão inválida."}, status=400)
+    if not title or not prompt or not raw_project:
+        return JsonResponse({"ok": False, "error": "Título, tarefa e projeto são obrigatórios."}, status=400)
+    if permission == PermissionLevel.P4:
+        return JsonResponse({"ok": False, "error": "Tarefas P4 não podem ser executadas pelo módulo Tasks."}, status=403)
+    if permission > PermissionLevel.P1:
+        if not approval_id:
+            return JsonResponse({"ok": False, "error": "Aprovação Guardian obrigatória para esta permissão."}, status=403)
+        approval = next((item for item in Guardian().audit(500) if item["id"] == approval_id), None)
+        if not approval or approval["status"] != "approved":
+            return JsonResponse({"ok": False, "error": "A aprovação Guardian ainda não foi concedida."}, status=403)
+        if approval["action"] != title or approval["resource"] != raw_project:
+            return JsonResponse({"ok": False, "error": "A aprovação Guardian não corresponde à tarefa e ao projeto enviados."}, status=403)
+
+    project_path = Path(raw_project).expanduser()
+    if not project_path.is_absolute():
+        candidate = Path.home() / "dev" / raw_project
+        project_path = candidate if candidate.is_dir() else ROOT / raw_project
+    try:
+        project_path = project_path.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return JsonResponse({"ok": False, "error": "Diretório do projeto não encontrado."}, status=400)
+    if not project_path.is_dir():
+        return JsonResponse({"ok": False, "error": "O projeto precisa ser um diretório."}, status=400)
+
+    app = get_application()
+    req = AntigravityTaskRequest(
+        prompt=prompt,
+        project_dir=str(project_path),
+        mode="accept-edits",
+        sandbox=True,
+        timeout_seconds=900,
+    )
+    task = Task(
+        description=prompt,
+        origin="tasks_module",
+        priority=3,
+        required_permissions=[permission],
+        required_resources={"exclusive_keys": ["tasks-module-serial"], "cpu_slots": 1},
+        metadata={
+            "title": title,
+            "project": str(project_path),
+            "guardian_id": approval_id or None,
+        },
+    )
+    queued, enqueued = app.background_runtime.submit_task(
+        task,
+        handler_name="antigravity_task",
+        handler_args={"request": req.model_dump(mode="json"), "approval_id": approval_id or None},
+        dedup_key=None,
+        recoverable=True,
+        idempotent=False,
+        pausable=True,
+    )
+    return JsonResponse({"ok": True, "enqueued": enqueued, "task": queued.model_dump(mode="json")}, status=202)
 
 
 def runtime_task_detail(request, task_id):

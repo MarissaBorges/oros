@@ -14,6 +14,8 @@ const STATE_LABELS = {
   failed: "FALHOU",
 };
 
+const guardianPermission = (riskLevel) => ["P0", "P2", "P3"][Number(riskLevel)] || "P3";
+
 export function render(container, { store, lifeState, shell, esc }) {
   let filter = "all";
   let viewMode = "list";
@@ -39,12 +41,13 @@ export function render(container, { store, lifeState, shell, esc }) {
             id: g.id,
             backendType: "guardian",
             title: g.action || "Aprovação Guardian",
-            project: "guardian",
+            project: g.resource || "oros",
+            resource: g.resource || "",
             state: "awaiting_approval",
             priority: "ALTA",
             due: g.created_at ? new Date(g.created_at * 1000).toLocaleTimeString("pt-BR") : "agora",
             estimate: "P3",
-            permission: "P3",
+            permission: guardianPermission(g.risk_level),
             evidence: "",
             vaultNoteId: "etapa-1-arquitetura",
             desc: `Recurso: ${g.resource || "sistema"}`,
@@ -54,16 +57,18 @@ export function render(container, { store, lifeState, shell, esc }) {
       if (guardRes.status === "fulfilled" && Array.isArray(guardRes.value?.audit)) {
         guardRes.value.audit.filter((g) => g.status === "approved" || g.status === "rejected").forEach((g) => {
           if (localTasks.some((task) => task.guardianId === g.id)) return;
+          if (rtRes.status === "fulfilled" && rtRes.value?.tasks?.some((task) => task.metadata?.guardian_id === g.id)) return;
           merged.push({
             id: g.id,
             backendType: "guardian",
             title: g.action || "Aprovação Guardian",
-            project: "guardian",
+            project: g.resource || "oros",
+            resource: g.resource || "",
             state: g.status === "approved" ? "approved" : "cancelled",
             priority: "MÉDIA",
             due: g.resolved_at ? new Date(g.resolved_at * 1000).toLocaleString("pt-BR") : "resolvida",
             estimate: "P0",
-            permission: g.risk_level || "P1",
+            permission: guardianPermission(g.risk_level),
             evidence: "",
             vaultNoteId: "politica-guardian",
             desc: g.status === "approved"
@@ -77,8 +82,8 @@ export function render(container, { store, lifeState, shell, esc }) {
           merged.push({
             id: t.id,
             backendType: "runtime",
-            title: t.title || t.task_type || t.id,
-            project: t.task_type || "runtime",
+            title: t.metadata?.title || t.title || t.description || t.id,
+            project: t.metadata?.project || t.task_type || "runtime",
             state: t.state || "queued",
             priority: "MÉDIA",
             due: t.updated_at ? String(t.updated_at).slice(11, 16) : "hoje",
@@ -87,6 +92,7 @@ export function render(container, { store, lifeState, shell, esc }) {
             evidence: Array.isArray(t.evidences) && t.evidences.length ? String(t.evidences[0].summary || "verificada") : "",
             vaultNoteId: "etapa-1-arquitetura",
             desc: t.description || `Tarefa do Background Runtime (${t.state}).`,
+            guardianId: t.metadata?.guardian_id || null,
           });
         });
       }
@@ -219,12 +225,17 @@ export function render(container, { store, lifeState, shell, esc }) {
                         selected.state === "awaiting_approval"
                           ? `<div class="panel-quiet" style="border-color:var(--state-warning);display:flex;flex-direction:column;gap:8px;">
                               <span class="kicker" style="color:var(--state-warning);">APROVAÇÃO GUARDIAN NECESSÁRIA (${esc(selected.permission)})</span>
-                              <p style="margin:0;font-size:var(--text-xs);color:var(--text-soft);">O modelo não pode autoconceder permissão. Autorize execução de uso único para prosseguir.</p>
+                              <p style="margin:0;font-size:var(--text-xs);color:var(--text-soft);">Ao aprovar, a tarefa será enviada ao Background Runtime. A fila serial evita execuções simultâneas.</p>
                               <div class="chip-row">
-                                <button type="button" id="t-approve-btn" class="btn btn-sm btn-primary">Aprovar Uso Único</button>
+                                <button type="button" id="t-approve-btn" class="btn btn-sm btn-primary">Aprovar e Enfileirar</button>
                                 <button type="button" id="t-reject-btn" class="btn btn-sm btn-danger">Rejeitar</button>
                               </div>
                             </div>`
+                          : selected.backendType === "guardian" && selected.state === "approved"
+                            ? `<div class="panel-quiet" style="display:flex;flex-direction:column;gap:8px;">
+                                <p style="margin:0;font-size:var(--text-xs);color:var(--text-soft);">Esta autorização foi aprovada antes da fila de tarefas estar ligada. Envie a tarefa autorizada agora.</p>
+                                <button type="button" id="t-enqueue-approved" class="btn btn-sm btn-primary">Enviar à Fila de Execução</button>
+                              </div>`
                           : ""
                       }
 
@@ -291,10 +302,18 @@ export function render(container, { store, lifeState, shell, esc }) {
           });
         }
       } else {
-        store.state.tasks.unshift({
-          id, title, project, state, priority: "MÉDIA", due: "hoje", estimate: "runtime", permission, evidence: "",
-          vaultNoteId: "etapa-1-arquitetura", desc: "Tarefa local; ainda não foi enviada ao Background Runtime.", backendType: "local",
-        });
+        try {
+          const queued = await apiPost("/api/runtime/tasks/submit", {
+            title, prompt: title, project_dir: project, permission,
+          });
+          selectedId = queued.task?.id || null;
+          showNewForm = false;
+          await syncTasksFromServer();
+          shell.notifyUser({ title: "Tarefa enfileirada", detail: `A execução de “${title}” entrou na fila serial do runtime.`, module: "Tasks", statusLabel: "Na fila", level: "success" });
+        } catch (err) {
+          shell.notifyUser({ title: "Não foi possível enfileirar", detail: err.message, module: "Tasks", level: "danger" });
+        }
+        return;
       }
       selectedId = id;
       showNewForm = false;
@@ -325,21 +344,44 @@ export function render(container, { store, lifeState, shell, esc }) {
       const guardianId = selected.guardianId || (selected.backendType === "guardian" ? selected.id : null);
       if (guardianId) {
         try {
-          await apiPost(`/api/guardian/${encodeURIComponent(guardianId)}/approve`, {});
+          if (selected.state === "awaiting_approval") {
+            await apiPost(`/api/guardian/${encodeURIComponent(guardianId)}/approve`, {});
+          }
+          await apiPost("/api/runtime/tasks/submit", {
+            title: selected.title,
+            prompt: selected.title,
+            project_dir: selected.resource || selected.project,
+            permission: selected.permission,
+            approval_id: guardianId,
+          });
+          store.state.tasks = store.state.tasks.filter((task) => task.guardianId !== guardianId);
         } catch (err) {
-          shell.notifyUser({ title: "Falha ao aprovar", detail: err.message, module: "Tasks", level: "danger" });
+          shell.notifyUser({ title: "Falha ao enfileirar tarefa", detail: err.message, module: "Tasks", level: "danger" });
           return;
         }
+      } else {
+        shell.notifyUser({ title: "Aprovação sem vínculo", detail: "Não foi possível identificar o registro Guardian para enfileirar esta tarefa.", module: "Tasks", level: "danger" });
+        return;
       }
-      selected.state = "approved";
-      selected.due = "aguardando tarefa de runtime";
-      selected.desc = `Permissão aprovada (${selected.permission}). A autorização não inicia a execução; o Background Runtime precisa receber a tarefa.`;
       lifeState.set("idle", { silentEvent: true });
       store.emitEvent("GUARDIAN", "approval.granted_single_use", { task: selected.id, permission: selected.permission }, 1.8);
-      store.notify("tasks");
-      shell.notifyUser({ title: "Permissão concedida", detail: `${selected.permission} autorizada; nenhuma execução foi iniciada.`, module: "Tasks", statusLabel: "Aprovada", level: "success" });
+      shell.notifyUser({ title: "Tarefa aprovada e enfileirada", detail: `A tarefa aguarda sua vez na fila serial de execução.`, module: "Tasks", statusLabel: "Na fila", level: "success" });
       await syncTasksFromServer();
       draw();
+    });
+
+    container.querySelector("#t-enqueue-approved")?.addEventListener("click", async () => {
+      if (!selected || selected.backendType !== "guardian") return;
+      try {
+        await apiPost("/api/runtime/tasks/submit", {
+          title: selected.title, prompt: selected.title,
+          project_dir: selected.resource || selected.project,
+          permission: selected.permission, approval_id: selected.id,
+        });
+        await syncTasksFromServer();
+      } catch (err) {
+        shell.notifyUser({ title: "Falha ao enfileirar tarefa", detail: err.message, module: "Tasks", level: "danger" });
+      }
     });
 
     container.querySelector("#t-reject-btn")?.addEventListener("click", () => {
