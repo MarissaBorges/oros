@@ -193,45 +193,6 @@
 
       <div id="notif-banner-slot" class="hidden"></div>
 
-      <!-- REALTIME VOICE HUD (F09 Full-Duplex SSE + PipeWire) -->
-      <section id="rt-voice-hud" class="rt-voice-hud" aria-label="Controle de Voz em Tempo Real">
-        <div class="rt-voice-row">
-          <span id="rt-voice-state-pill" class="rt-voice-state-pill" data-state="idle">IDLE</span>
-          <span id="rt-voice-mic-badge" class="badge" data-active="false">MIC LIVRE</span>
-          <button id="rt-voice-profile-btn" type="button" class="btn btn-sm" title="Alternar perfil Local / Híbrido">
-            <span id="rt-voice-profile-label">LOCAL</span>
-          </button>
-          <span id="rt-voice-fallback-badge" class="badge badge-warning" hidden>FALLBACK</span>
-          <div class="rt-voice-controls">
-            <button id="rt-voice-start-btn" type="button" class="btn btn-sm">Voz</button>
-            <button id="rt-voice-pause-btn" type="button" class="btn btn-sm" disabled>Pausar</button>
-            <button id="rt-voice-interrupt-btn" type="button" class="btn btn-sm btn-ghost" disabled>Interromper</button>
-          </div>
-          <div class="rt-voice-selectors">
-            <select id="voice-profile-select" class="field rt-voice-select" aria-label="Perfil de voz">
-              <option value="local">Local</option>
-              <option value="hybrid">Híbrido</option>
-            </select>
-            <select id="voice-language-select" class="field rt-voice-select" aria-label="Idioma ASR">
-              <option value="auto">Auto</option>
-              <option value="pt">PT-BR</option>
-              <option value="en">EN</option>
-            </select>
-            <select id="stt-model-select" class="field rt-voice-select" aria-label="Modelo Whisper">
-              <option value="small">Whisper small</option>
-              <option value="base">Whisper base</option>
-            </select>
-            <select id="voice-input-device" class="field rt-voice-select" aria-label="Microfone"></select>
-            <select id="voice-output-device" class="field rt-voice-select" aria-label="Saída de áudio"></select>
-          </div>
-        </div>
-        <div id="rt-voice-caption-bar" class="rt-voice-caption-bar" hidden>
-          <span id="rt-voice-caption-partial" class="mono"></span>
-          <span id="rt-voice-caption-final"></span>
-          <span id="rt-voice-error-banner" class="badge badge-danger" hidden></span>
-        </div>
-      </section>
-
       <main id="view-root" class="view-root" tabindex="-1"></main>
     </div>
 

@@ -123,7 +123,7 @@ class KnowledgeConfig(BaseContract):
 
 
 class SpeechConfig(BaseContract):
-    default_model: Literal["tiny", "base", "small", "medium"] = "small"
+    default_model: Literal["tiny", "base", "small", "medium"] = "base"
     device: Literal["cpu", "cuda", "auto"] = "cpu"
     compute_type: str = Field(default="int8", min_length=1)
     language: str = Field(default="pt", min_length=2, max_length=10)

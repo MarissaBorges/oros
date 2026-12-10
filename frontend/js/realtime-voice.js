@@ -3,32 +3,44 @@
 import { apiPost } from "./api-client.js";
 
 export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
-  const hud = document.getElementById("rt-voice-hud");
-  const statePill = document.getElementById("rt-voice-state-pill");
-  const micBadge = document.getElementById("rt-voice-mic-badge");
-  const profileBtn = document.getElementById("rt-voice-profile-btn");
-  const profileLabel = document.getElementById("rt-voice-profile-label");
-  const fallbackBadge = document.getElementById("rt-voice-fallback-badge");
-  const startBtn = document.getElementById("rt-voice-start-btn");
-  const pauseBtn = document.getElementById("rt-voice-pause-btn");
-  const interruptBtn = document.getElementById("rt-voice-interrupt-btn");
-  const captionBar = document.getElementById("rt-voice-caption-bar");
-  const captionPartial = document.getElementById("rt-voice-caption-partial");
-  const captionFinal = document.getElementById("rt-voice-caption-final");
-  const errorBanner = document.getElementById("rt-voice-error-banner");
-
-  const profileSelect = document.getElementById("voice-profile-select");
-  const langSelect = document.getElementById("voice-language-select");
-  const sttSelect = document.getElementById("stt-model-select");
-  const inputSelect = document.getElementById("voice-input-device");
-  const outputSelect = document.getElementById("voice-output-device");
+  const getElement = (id) => document.getElementById(id);
 
   let currentStatus = null;
   let eventSource = null;
   let currentAudio = null;
+  let sessionTogglePromise = null;
   const voiceQueue = [];
   let speakingNow = false;
   const captionListeners = new Set();
+
+  // Remove caracteres de controle, marcas de direção, zero-width e o caractere
+  // de substituição (U+FFFD) que podem chegar corrompidos via SSE/API e causar
+  // textos desconfigurados (ex.: "ɔ ɔ ɔ ... �") na interface.
+  function sanitizeText(value) {
+    if (value == null) return "";
+    const s = String(value);
+    return s
+      // caracteres de controle (exceto espaço, tab, nova linha)
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, "")
+      // marcas de direção / formatação bidi
+      .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")
+      // zero-width / BOM
+      .replace(/[\u200b\u200c\u200d\ufeff]/g, "")
+      // caractere de substituição UTF-8 inválido
+      .replace(/\ufffd/g, "")
+      // colapsa espaços em branco repetidos
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function sanitizeStreamText(value) {
+    if (value == null) return "";
+    return String(value)
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, "")
+      .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")
+      .replace(/[\u200b\u200c\u200d\ufeff]/g, "")
+      .replace(/\ufffd/g, "");
+  }
 
   function notifyUiVoiceActive(active) {
     const body = JSON.stringify({ active: Boolean(active) });
@@ -120,43 +132,26 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
 
   function renderRealtimeStatus(st) {
     currentStatus = st || null;
-    if (!hud || !st) return;
+    if (!st) return;
 
     const rawState = String(st.state || (st.active ? "listening" : "idle")).toLowerCase();
-    if (statePill) {
-      statePill.dataset.state = rawState;
-      statePill.textContent = rawState.toUpperCase();
-    }
-    if (micBadge) {
-      const micActive = Boolean(st.active && !st.paused);
-      micBadge.dataset.active = micActive ? "true" : "false";
-      micBadge.textContent = micActive ? "MIC ATIVO" : st.paused ? "PAUSADO" : "MIC LIVRE";
-    }
-    if (startBtn) {
-      startBtn.textContent = st.active ? "Parar" : "Voz";
-      startBtn.classList.toggle("btn-primary", Boolean(st.active));
-    }
-    if (pauseBtn) {
-      pauseBtn.disabled = !st.active;
-      pauseBtn.textContent = st.paused ? "Retomar" : "Pausar";
-    }
-    if (interruptBtn) {
-      interruptBtn.disabled = !st.active;
-    }
+    captionListeners.forEach((fn) => fn({ type: "state", state: rawState, active: Boolean(st.active) }));
     const activeProf = String(st.profile?.active_profile || "local").toLowerCase();
-    if (profileLabel) {
-      profileLabel.textContent = activeProf === "hybrid" ? "HÍBRIDO" : "LOCAL";
-    }
+    const profileSelect = getElement("voice-profile-select");
     if (profileSelect && (profileSelect.value !== activeProf)) {
       profileSelect.value = activeProf;
     }
-    if (fallbackBadge) {
-      fallbackBadge.hidden = !st.profile?.fallback_active;
+    const activeAsrModel = String(st.profile?.asr_model || "").toLowerCase();
+    const sttSelect = getElement("stt-model-select");
+    if (sttSelect && [...sttSelect.options].some((option) => option.value === activeAsrModel)) {
+      sttSelect.value = activeAsrModel;
     }
-    if (st.active && lifeState) {
+    if (st.active && !st.paused && lifeState) {
       const mapped =
         rawState === "speaking" ? "speaking" : rawState === "thinking" ? "thinking" : "listening";
       lifeState.set(mapped, { source: "VOICE", reason: `Realtime ${rawState}` });
+    } else if (lifeState && ["listening", "thinking", "speaking"].includes(lifeState.getState())) {
+      lifeState.set("idle", { source: "VOICE", reason: st.paused ? "Escuta pausada" : "Sessão encerrada" });
     }
     captionListeners.forEach((fn) => fn({ type: "status", status: st }));
   }
@@ -165,14 +160,9 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
     try {
       const data = await apiPost(url, body);
       if (data?.status) renderRealtimeStatus(data.status);
-      if (errorBanner) errorBanner.hidden = true;
       return data;
     } catch (err) {
-      if (errorBanner && captionBar) {
-        captionBar.hidden = false;
-        errorBanner.hidden = false;
-        errorBanner.textContent = err?.message || "Erro na sessão de voz.";
-      }
+      captionListeners.forEach((fn) => fn({ type: "error", message: sanitizeText(err?.message || "Erro na sessão de voz.") }));
       return null;
     }
   }
@@ -190,6 +180,8 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
       if (devRes.ok) {
         const devData = await devRes.json();
         const devices = Array.isArray(devData?.devices) ? devData.devices : [];
+        const inputSelect = getElement("voice-input-device");
+        const outputSelect = getElement("voice-output-device");
         if (inputSelect) {
           inputSelect.innerHTML = '<option value="">Padrão do sistema</option>';
           devices
@@ -197,9 +189,10 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
             .forEach((d) => {
               const opt = document.createElement("option");
               opt.value = d.device_id;
-              opt.textContent = `${d.name}${d.is_default ? " (padrão)" : ""}`;
+              opt.textContent = `${sanitizeText(d.name)}${d.is_default ? " (padrão)" : ""}`;
               inputSelect.appendChild(opt);
             });
+          inputSelect.value = store?.state?.prefs?.voiceInputDevice || "";
         }
         if (outputSelect) {
           outputSelect.innerHTML = '<option value="">Padrão do sistema</option>';
@@ -208,9 +201,10 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
             .forEach((d) => {
               const opt = document.createElement("option");
               opt.value = d.device_id;
-              opt.textContent = `${d.name}${d.is_default ? " (padrão)" : ""}`;
+              opt.textContent = `${sanitizeText(d.name)}${d.is_default ? " (padrão)" : ""}`;
               outputSelect.appendChild(opt);
             });
+          outputSelect.value = store?.state?.prefs?.voiceOutputDevice || "";
         }
       }
     } catch {
@@ -230,51 +224,40 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
             return;
           }
           const p = msg.payload || {};
-          if (msg.event_type === "voice.asr_partial" && captionBar) {
-            captionBar.hidden = false;
-            if (captionPartial) captionPartial.textContent = p.text || "";
-            captionListeners.forEach((fn) => fn({ type: "asr_partial", text: p.text || "" }));
-          } else if (msg.event_type === "voice.asr_final" && captionBar) {
-            captionBar.hidden = false;
-            if (captionFinal) captionFinal.textContent = p.text || "";
-            if (captionPartial) captionPartial.textContent = "";
+          if (msg.event_type === "voice.audio_level") {
+            const level = Number(p.level);
+            if (Number.isFinite(level)) captionListeners.forEach((fn) => fn({ type: "audio_level", level }));
+          } else if (msg.event_type === "voice.asr_partial") {
+            const text = sanitizeText(p.text || "");
+            captionListeners.forEach((fn) => fn({ type: "asr_partial", text }));
+          } else if (msg.event_type === "voice.asr_final") {
             captionListeners.forEach((fn) => fn({ type: "asr_final", text: p.text || "" }));
-          } else if (msg.event_type === "voice.state_changed" && p.state && statePill) {
+          } else if (msg.event_type === "voice.llm_chunk") {
+            captionListeners.forEach((fn) => fn({
+              type: "llm_chunk",
+              delta: sanitizeStreamText(p.delta || ""),
+              done: Boolean(p.done),
+              turnId: p.turn_id,
+            }));
+          } else if (msg.event_type === "voice.state_changed" && p.state) {
             const stLower = String(p.state).toLowerCase();
-            statePill.dataset.state = stLower;
-            statePill.textContent = stLower.toUpperCase();
-            if (currentStatus?.active && lifeState) {
+            captionListeners.forEach((fn) => fn({ type: "state", state: stLower, active: Boolean(currentStatus?.active) }));
+            if (currentStatus?.active && !currentStatus?.paused && lifeState) {
               const mapped =
                 stLower === "speaking" ? "speaking" : stLower === "thinking" ? "thinking" : "listening";
               lifeState.set(mapped, { source: "VOICE", reason: `Realtime ${stLower}` });
             }
           } else if (msg.event_type === "voice.profile_changed" && p.current) {
             const cur = String(p.current).toLowerCase();
-            if (profileLabel) profileLabel.textContent = cur === "hybrid" ? "HÍBRIDO" : "LOCAL";
+            const profileSelect = getElement("voice-profile-select");
             if (profileSelect) profileSelect.value = cur;
           } else if (msg.event_type === "voice.provider_fallback") {
-            if (fallbackBadge) {
-              fallbackBadge.hidden = false;
-              fallbackBadge.title = p.reason || "";
-            }
-            if (errorBanner && captionBar) {
-              captionBar.hidden = false;
-              errorBanner.hidden = false;
-              errorBanner.textContent = p.reason || msg.event_type;
-            }
+            captionListeners.forEach((fn) => fn({ type: "error", message: sanitizeText(p.reason || msg.event_type) }));
           } else if (msg.event_type === "voice.barge_in") {
-            if (statePill) {
-              statePill.dataset.state = "interrupted";
-              statePill.textContent = "INTERRUPTED";
-            }
-            if (captionPartial) captionPartial.textContent = "";
             stopSpeech();
           } else if (msg.event_type === "voice.error") {
-            if (errorBanner && captionBar) {
-              captionBar.hidden = false;
-              errorBanner.hidden = false;
-              errorBanner.textContent = p.error || p.component || "voice.error";
-            }
+            const message = sanitizeText(p.error || p.component || "voice.error");
+            captionListeners.forEach((fn) => fn({ type: "error", message }));
           } else if (
             msg.event_type === "voice.session_started" ||
             msg.event_type === "voice.session_stopped"
@@ -290,49 +273,63 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
     }
   }
 
-  startBtn?.addEventListener("click", async () => {
-    if (currentStatus?.active) {
-      await postRealtime("/api/voice/realtime/session/stop", {});
-    } else {
-      await postRealtime("/api/voice/realtime/session/start", {
-        profile: profileSelect?.value || undefined,
-        language: langSelect?.value || "auto",
-        input_device: inputSelect?.value || null,
-        output_device: outputSelect?.value || null,
-      });
+  async function toggleRealtimeSession() {
+    if (sessionTogglePromise) return sessionTogglePromise;
+    captionListeners.forEach((fn) => fn({ type: "session_pending", pending: true }));
+    const pendingRequest = (async () => {
+      if (!currentStatus) await loadRealtimeInitial();
+      const isActive = Boolean(currentStatus?.active);
+      const prefs = store?.state?.prefs || {};
+      return postRealtime(
+        isActive ? "/api/voice/realtime/session/stop" : "/api/voice/realtime/session/start",
+        isActive
+          ? {}
+          : {
+              profile: getElement("voice-profile-select")?.value || prefs.realtimeVoiceProfile || undefined,
+              language: getElement("voice-language-select")?.value || prefs.realtimeVoiceLanguage || "auto",
+              input_device: getElement("voice-input-device")?.value || prefs.voiceInputDevice || null,
+              output_device: getElement("voice-output-device")?.value || prefs.voiceOutputDevice || null,
+            }
+      );
+    })();
+    sessionTogglePromise = pendingRequest;
+    try {
+      return await pendingRequest;
+    } finally {
+      if (sessionTogglePromise === pendingRequest) sessionTogglePromise = null;
+      captionListeners.forEach((fn) => fn({ type: "session_pending", pending: false }));
     }
-  });
+  }
 
-  pauseBtn?.addEventListener("click", async () => {
+  async function togglePause() {
     if (currentStatus?.paused) {
       await postRealtime("/api/voice/realtime/session/resume", {});
-    } else {
+    } else if (currentStatus?.active) {
       await postRealtime("/api/voice/realtime/session/pause", {});
     }
-  });
+  }
 
-  interruptBtn?.addEventListener("click", async () => {
+  async function interruptSession() {
     stopSpeech();
     await postRealtime("/api/voice/realtime/session/interrupt", { reason: "ui_barge_in" });
-  });
+  }
 
-  profileBtn?.addEventListener("click", async () => {
-    const activeProf = String(currentStatus?.profile?.active_profile || "local").toLowerCase();
-    const target = activeProf === "hybrid" ? "local" : "hybrid";
-    await postRealtime("/api/voice/realtime/profile", { profile: target, reason: "ui_toggle" });
-  });
-
-  profileSelect?.addEventListener("change", async () => {
-    await postRealtime("/api/voice/realtime/profile", {
-      profile: profileSelect.value,
-      reason: "ui_settings_select",
-    });
-  });
-
-  sttSelect?.addEventListener("change", async () => {
-    const sttModel = sttSelect.value;
-    store?.updatePrefs?.({ sttModel });
-    await apiPost("/api/voice/config", { stt_model: sttModel }).catch(() => {});
+  document.addEventListener("change", (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLSelectElement)) return;
+    if (target.id === "voice-profile-select") {
+      store?.updatePrefs?.({ realtimeVoiceProfile: target.value });
+      postRealtime("/api/voice/realtime/profile", { profile: target.value, reason: "ui_settings_select" });
+    } else if (target.id === "voice-language-select") {
+      store?.updatePrefs?.({ realtimeVoiceLanguage: target.value });
+    } else if (target.id === "voice-input-device") {
+      store?.updatePrefs?.({ voiceInputDevice: target.value });
+    } else if (target.id === "voice-output-device") {
+      store?.updatePrefs?.({ voiceOutputDevice: target.value });
+    } else if (target.id === "stt-model-select") {
+      store?.updatePrefs?.({ sttModel: target.value });
+      apiPost("/api/voice/config", { stt_model: target.value }).catch(() => {});
+    }
   });
 
   // Warmup STT/TTS em segundo plano ao carregar
@@ -342,8 +339,10 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
 
   return {
     getStatus: () => currentStatus,
-    toggleSession: () => startBtn?.click(),
-    interrupt: () => interruptBtn?.click(),
+    get sessionPending() { return Boolean(sessionTogglePromise); },
+    toggleSession: toggleRealtimeSession,
+    pause: togglePause,
+    interrupt: interruptSession,
     enqueueSpeech,
     stopSpeech,
     onPrompt,

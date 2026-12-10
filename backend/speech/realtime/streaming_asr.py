@@ -422,7 +422,7 @@ class WindowedStreamingAsrEngine:
             if hasattr(self._metrics, "record_whisper"):
                 self._metrics.record_whisper(
                     latency_ms,
-                    model_name=str(decoded.get("model") or "small"),
+                    model_name=str(decoded.get("model") or "base"),
                     confidence=gate.confidence_score,
                     requires_confirmation=gate.requires_confirmation,
                 )

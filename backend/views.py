@@ -576,6 +576,16 @@ def voice_config_view(request):
         elevenlabs_voice_id=payload.get("elevenlabs_voice_id"),
         stt_model=payload.get("stt_model"),
     )
+    if payload.get("stt_model"):
+        from backend.app import bootstrap
+
+        if bootstrap._APP_SINGLETON is not None:
+            config_manager = bootstrap._APP_SINGLETON.context.config_manager
+            config_manager.update(
+                {"speech": {"default_model": cfg["stt_model"]}},
+                persist=config_manager._repository is not None,
+                updated_by="voice_settings",
+            )
     return JsonResponse({"ok": True, **cfg})
 
 

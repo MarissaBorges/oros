@@ -255,7 +255,7 @@ class FasterWhisperEngine:
         allow_llm_unload: bool = False,
     ) -> tuple[Any, SpeechVramPlan, str]:
         cfg = self._config.get()
-        target_model = (model_size or cfg.speech.default_model or "small").strip().lower()
+        target_model = (model_size or cfg.speech.default_model or "base").strip().lower()
         plan = self._vram_coordinator.plan(
             requested_device=requested_device,
             allow_llm_unload=allow_llm_unload,

@@ -93,7 +93,7 @@ class TranscriptionResult(BaseContract):
     raw_text: str = ""
     empty: bool = False
     language: str = "pt"
-    model: str = "small"
+    model: str = "base"
     device: str = "cpu"
     compute_type: str = "int8"
     duration_s: float = 0.0

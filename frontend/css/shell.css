@@ -829,6 +829,15 @@ html[data-ticks="on"] .corner-tick::after {
   justify-content: center;
 }
 
+/* Ícones Material Symbols: fallback defensivo quando o CDN do Google Fonts
+   não carrega (offline/bloqueado). Evita que ícones apareçam como glifos
+   estranhos (ex.: "ɔ ɔ ɔ ... �") renderizados por fontes do sistema. */
+.material-symbols-outlined {
+  font-family: "Material Symbols Outlined", system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+  font-variation-settings: "opsz" 20, "wght" 400, "FILL" 0, "GRAD" 0;
+  font-weight: 400;
+}
+
 /* Chips / Filter Pills */
 .chip-row {
   display: flex;
@@ -2210,81 +2219,6 @@ body.admire-bg .app-shell {
   .mobile-only {
     display: none !important;
   }
-}
-
-/* Realtime Voice HUD (F09 SSE + PipeWire) */
-.rt-voice-hud {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: 6px var(--space-5);
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in oklch, var(--surface-lowest) 82%, transparent);
-}
-
-.rt-voice-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.rt-voice-state-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 9px;
-  border-radius: var(--radius-full);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-soft);
-}
-
-.rt-voice-state-pill[data-state="listening"] {
-  color: var(--state-listening);
-  border-color: var(--state-listening);
-}
-
-.rt-voice-state-pill[data-state="thinking"] {
-  color: var(--state-processing);
-  border-color: var(--state-processing);
-}
-
-.rt-voice-state-pill[data-state="speaking"] {
-  color: var(--state-speaking);
-  border-color: var(--state-speaking);
-}
-
-.rt-voice-controls,
-.rt-voice-selectors {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.rt-voice-selectors {
-  margin-left: auto;
-}
-
-.rt-voice-select {
-  padding: 3px 8px;
-  font-size: 11px;
-  min-height: 28px;
-  max-width: 148px;
-}
-
-.rt-voice-caption-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--text-xs);
-  color: var(--text-soft);
-  padding-top: 2px;
 }
 
 .oros-prompt-note {

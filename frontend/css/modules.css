@@ -117,9 +117,29 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: calc(100dvh - 130px);
+  justify-content: flex-start;
+  gap: var(--space-1);
+  height: 100dvh;
+  padding-top: var(--space-1);
+  padding-bottom: calc(var(--space-2) + 70px);
+  box-sizing: border-box;
+  overflow: hidden;
+  position: relative;
+}
+
+.immersion-stage .module-toolbar {
+  gap: var(--space-1);
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+.immersion-stage .module-toolbar .chip-row {
+  gap: var(--space-1);
+}
+
+.immersion-stage .module-toolbar .badge {
+  font-size: var(--text-2xs);
+  padding: 2px 8px;
 }
 
 .immersion-grid {
@@ -127,14 +147,18 @@
   display: grid;
   grid-template-columns: minmax(195px, 260px) minmax(540px, 1fr) minmax(195px, 260px);
   grid-template-rows: auto auto;
-  gap: var(--space-3);
-  align-items: center;
+  gap: var(--space-2);
+  align-items: start;
+  max-height: 100%;
+  overflow: hidden;
 }
 
 .immersion-grid.zen-mode {
   grid-template-columns: 1fr;
   grid-template-rows: 1fr;
   justify-items: center;
+  align-items: center;
+  overflow: visible;
 }
 
 .immersion-center {
@@ -143,9 +167,10 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: var(--space-2);
   padding: var(--space-1);
+  max-height: 100%;
 }
 
 .immersion-grid.zen-mode .immersion-center {
@@ -154,8 +179,8 @@
 }
 
 .immersion-core-frame {
-  width: min(76vmin, 760px);
-  height: min(76vmin, 760px);
+  width: min(61vmin, 608px);
+  height: min(61vmin, 608px);
   border-radius: var(--radius-full);
   background: radial-gradient(circle at 50% 50%, color-mix(in oklch, var(--life-color, var(--accent)) 10%, transparent) 0%, transparent 70%);
   border: none;
@@ -171,8 +196,8 @@
 }
 
 .immersion-grid.zen-mode .immersion-core-frame {
-  width: min(90vmin, 920px);
-  height: min(90vmin, 920px);
+  width: min(76vmin, 880px);
+  height: min(76vmin, 880px);
 }
 
 .immersion-slot {
@@ -192,8 +217,8 @@
   }
   .immersion-center { grid-column: 1; grid-row: 1; }
   .immersion-core-frame {
-    width: min(92vw, 560px);
-    height: min(92vw, 560px);
+    width: min(74vw, 448px);
+    height: min(74vw, 448px);
   }
   .slot-tl, .slot-tr, .slot-bl, .slot-br {
     grid-column: 1;
@@ -207,6 +232,10 @@
   max-width: 720px;
   width: 100%;
   margin: 0 auto;
+  position: absolute;
+  bottom: var(--space-2);
+  left: 50%;
+  transform: translateX(-50%);
   background: var(--surface-low);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
@@ -214,6 +243,31 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  z-index: 10;
+}
+
+html[data-route="immersion"][data-immersion-zen="true"] .global-sidebar,
+html[data-route="immersion"][data-immersion-zen="true"] .global-header {
+  display: none !important;
+}
+
+html[data-route="immersion"][data-immersion-zen="true"] .view-root {
+  max-width: none;
+  height: calc(100dvh / var(--ui-scale, 1));
+  min-height: calc(100dvh / var(--ui-scale, 1));
+  padding: 0;
+  gap: 0;
+}
+
+html[data-route="immersion"][data-immersion-zen="true"] .immersion-stage {
+  height: calc(100dvh / var(--ui-scale, 1));
+  padding: var(--space-3);
+  background: var(--bg);
+}
+
+.imm-fx-dropdown {
+  max-height: min(70vh, 540px);
+  overflow-y: auto;
 }
 
 /* 3. TWO-COLUMN INSPECTOR LAYOUTS */

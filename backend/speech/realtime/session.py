@@ -94,6 +94,7 @@ class RealtimeVoiceSession:
         self._turn_done_event = threading.Event()
         self._turn_done_event.set()
         self._metrics = VoiceSessionMetricsSnapshot()
+        self._last_audio_level_emit_at = 0.0
 
     def _set_state(self, new_state: VoiceSessionState, *, reason: str = "") -> None:
         with self._lock:
@@ -302,6 +303,7 @@ class RealtimeVoiceSession:
             )
 
         events: list[AsrEvent] = []
+        self._publish_audio_level(vad_out.rms_energy)
         if vad_out.event == "speech_started":
             with self._lock:
                 self._turn_id += 1
@@ -351,6 +353,21 @@ class RealtimeVoiceSession:
             return events
 
         return events
+
+    def _publish_audio_level(self, rms_energy: float) -> None:
+        if self._dispatcher is None:
+            return
+        now = time.monotonic()
+        if now - self._last_audio_level_emit_at < 0.06:
+            return
+        self._last_audio_level_emit_at = now
+        level = min(1.0, max(0.0, float(rms_energy) * 12.0))
+        self._dispatcher.publish(
+            StandardEventType.VOICE_AUDIO_LEVEL,
+            session_id=self.session_id,
+            payload={"level": round(level, 4), "rms": round(float(rms_energy), 6)},
+            persistent=False,
+        )
 
     def _dispatch_asr_events(self, events: list[AsrEvent]) -> None:
         for ev in events:

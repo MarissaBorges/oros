@@ -179,7 +179,11 @@ function parseViewBox(vbStr) {
 }
 
 function createNoopController() {
-  return { setState() {}, setPreset() {}, refreshColors() {}, syncMotion() {}, ping() {}, burst() {}, destroy() {} };
+  return { setState() {}, setAudioLevel() {}, setPreset() {}, refreshColors() {}, syncMotion() {}, ping() {}, burst() {}, destroy() {} };
+}
+
+function isMicCaptureState(state) {
+  return state === "listening" || state === "recognizing";
 }
 
 export function mountOrosCore(svgEl, options = {}) {
@@ -284,6 +288,8 @@ export function mountOrosCore(svgEl, options = {}) {
     preset: options.preset || "full",
     time: 0,
     lastTime: performance.now(),
+    audioLevel: 0,
+    targetAudioLevel: 0,
     cur: {
       ringSpeed: 0.45,
       synapseSpeed: 0.75,
@@ -478,14 +484,18 @@ export function mountOrosCore(svgEl, options = {}) {
 
   function drawVoiceWaves(audioWave, primaryColor, secondaryColor, spriteHex) {
     const t = sim.time;
-    const targetSpeak = sim.state === "communicating" ? 1 : sim.state === "listening" ? 0.28 : 0;
-    speakFactor = lerp(speakFactor, targetSpeak, 0.08);
+    const micLevel = isMicCaptureState(sim.state) ? sim.audioLevel : 0;
+    const targetSpeak = sim.state === "communicating" ? 1 : micLevel;
+    const speakEase = targetSpeak > speakFactor ? 0.42 : 0.18;
+    speakFactor = lerp(speakFactor, targetSpeak, speakEase);
 
     const cadence = Math.max(
       0,
       Math.sin(t * 6.4) * 0.45 + Math.sin(t * 13.7 + 1.2) * 0.35 + Math.cos(t * 3.1) * 0.25 + 0.15
     );
-    const voiceEnergy = (0.32 + cadence * 0.98) * (0.45 + audioWave * 0.95);
+    const voiceEnergy = isMicCaptureState(sim.state)
+      ? micLevel
+      : (0.32 + cadence * 0.98) * (0.45 + audioWave * 0.95);
     const rBase = VW_BASE_RADIUS * sim.cur.contraction;
     const offlineDim = sim.state === "offline" ? 0.25 : 1.0;
 
@@ -507,7 +517,9 @@ export function mountOrosCore(svgEl, options = {}) {
           Math.cos(a * h3 + t * s3 + wave.phaseOffset) * 0.18 +
           Math.sin(a * h4 + t * s4) * 0.1;
 
-        const idleDisp = sim.state === "offline" ? 0 : Math.sin(a * h1 + t * 1.4 + wave.phaseOffset) * 1.8;
+        const idleDisp = sim.state === "offline" || isMicCaptureState(sim.state)
+          ? 0
+          : Math.sin(a * h1 + t * 1.4 + wave.phaseOffset) * 1.8;
         const speakDisp = waveSignal * spatialEnv * 39 * wave.ampMult * voiceEnergy;
         const targetR = rBase + wave.radiusOffset + lerp(idleDisp, speakDisp, speakFactor);
 
@@ -588,6 +600,9 @@ export function mountOrosCore(svgEl, options = {}) {
     sim.lastTime = now;
     sim.time += dt;
     frameTick += 1;
+    if (!isMicCaptureState(sim.state)) sim.targetAudioLevel = 0;
+    const levelEase = sim.targetAudioLevel > sim.audioLevel ? 0.55 : 0.20;
+    sim.audioLevel = lerp(sim.audioLevel, sim.targetAudioLevel, levelEase);
 
     const { primary, secondary, cfg } = targetColorsFor(sim.state);
     const targetPrimRgb = hexToRgb(primary);
@@ -622,7 +637,9 @@ export function mountOrosCore(svgEl, options = {}) {
       Math.sin(sim.time * 8.2) * 0.45 +
       Math.sin(sim.time * 15.4) * 0.35 +
       Math.cos(sim.time * 4.1) * 0.2;
-    const audioWave = Math.max(0, rawWave) * sim.cur.audioAmp;
+    const audioWave = isMicCaptureState(sim.state)
+      ? sim.audioLevel
+      : Math.max(0, rawWave) * sim.cur.audioAmp;
     const coreR = (8.5 + Math.sin(sim.time * 2.5) * 1.2 + audioWave * 9.5) * sim.cur.contraction;
     const haloR = coreR * 15.5;
 
@@ -1170,9 +1187,15 @@ export function mountOrosCore(svgEl, options = {}) {
     setState(next) {
       if (ORGANIC_CORE_MODES[next]) {
         sim.state = next;
+        if (!isMicCaptureState(next)) sim.targetAudioLevel = 0;
         stepFrame(performance.now());
         syncMotion();
       }
+    },
+    setAudioLevel(level) {
+      sim.targetAudioLevel = isMicCaptureState(sim.state)
+        ? Math.max(0, Math.min(1, Number(level) || 0))
+        : 0;
     },
     setPreset(presetId) {
       sim.preset = presetId || "full";

@@ -46,6 +46,7 @@ class StandardEventType(str, Enum):
     VOICE_PROVIDER_FALLBACK = "voice.provider_fallback"
     VOICE_ASR_PARTIAL = "voice.asr_partial"
     VOICE_ASR_FINAL = "voice.asr_final"
+    VOICE_AUDIO_LEVEL = "voice.audio_level"
     VOICE_SPEECH_STARTED = "voice.speech_started"
     VOICE_SPEECH_ENDED = "voice.speech_ended"
     VOICE_LLM_CHUNK = "voice.llm_chunk"

@@ -322,6 +322,36 @@ export function render(container, { store, lifeState, shell, esc }) {
       <section class="panel">
         <header class="panel-head">
           <div>
+            <h3 class="panel-title">Substituição Manual de Cores (Primária &amp; Secundária)</h3>
+            <p class="panel-sub">Aplicação instantânea na UI, Núcleo 3D, Pulse e nos ${BACKGROUND_MODES.length} fundos Canvas</p>
+          </div>
+          <button type="button" id="cfg-reset-colors" class="btn btn-sm btn-ghost">Usar Padrão do Tema</button>
+        </header>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+            <span style="font-size:var(--text-sm);font-weight:600;">Cor Primária</span>
+            <div class="chip-row">
+              ${PRIMARY_SWATCHES.map(
+                (col) => `<button type="button" class="swatch-btn ${p.accent === col ? "active" : ""}" data-pick-accent="${col}" title="${col || "Padrão do tema"}" style="background:${col || "var(--surface-highest)"};"></button>`
+              ).join("")}
+              <input id="cfg-accent-picker" type="color" class="color-picker-chip" value="${esc(p.accent || activeThemeMeta.p)}" title="Cor primária personalizada">
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+            <span style="font-size:var(--text-sm);font-weight:600;">Cor Secundária</span>
+            <div class="chip-row">
+              ${SECONDARY_SWATCHES.map(
+                (col) => `<button type="button" class="swatch-btn ${p.secondary === col ? "active" : ""}" data-pick-sec="${col}" title="${col || "Padrão do tema"}" style="background:${col || "var(--surface-highest)"};"></button>`
+              ).join("")}
+              <input id="cfg-sec-picker" type="color" class="color-picker-chip" value="${esc(p.secondary || activeThemeMeta.s)}" title="Cor secundária personalizada">
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <header class="panel-head">
+          <div>
             <h2 class="panel-title">Pacotes &amp; Temas Curados (${THEMES.length} Identidades Distintas)</h2>
             <p class="panel-sub">${asPack ? "Clicar em um cartão transforma paleta, arquitetura de UI, vidro/glow, fonte, fundo e notificação." : "Modo Paleta: aplica apenas as cores preservando arquitetura, óptica, fonte e boot."}</p>
           </div>
@@ -359,36 +389,6 @@ export function render(container, { store, lifeState, shell, esc }) {
             </button>`
             )
             .join("")}
-        </div>
-      </section>
-
-      <section class="panel">
-        <header class="panel-head">
-          <div>
-            <h3 class="panel-title">Substituição Manual de Cores (Primária &amp; Secundária)</h3>
-            <p class="panel-sub">Aplicação instantânea na UI, Núcleo 3D, Pulse e nos ${BACKGROUND_MODES.length} fundos Canvas</p>
-          </div>
-          <button type="button" id="cfg-reset-colors" class="btn btn-sm btn-ghost">Usar Padrão do Tema</button>
-        </header>
-        <div style="display:flex;flex-direction:column;gap:12px;">
-          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
-            <span style="font-size:var(--text-sm);font-weight:600;">Cor Primária</span>
-            <div class="chip-row">
-              ${PRIMARY_SWATCHES.map(
-                (col) => `<button type="button" class="swatch-btn ${p.accent === col ? "active" : ""}" data-pick-accent="${col}" title="${col || "Padrão do tema"}" style="background:${col || "var(--surface-highest)"};"></button>`
-              ).join("")}
-              <input id="cfg-accent-picker" type="color" class="color-picker-chip" value="${esc(p.accent || activeThemeMeta.p)}" title="Cor primária personalizada">
-            </div>
-          </div>
-          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
-            <span style="font-size:var(--text-sm);font-weight:600;">Cor Secundária</span>
-            <div class="chip-row">
-              ${SECONDARY_SWATCHES.map(
-                (col) => `<button type="button" class="swatch-btn ${p.secondary === col ? "active" : ""}" data-pick-sec="${col}" title="${col || "Padrão do tema"}" style="background:${col || "var(--surface-highest)"};"></button>`
-              ).join("")}
-              <input id="cfg-sec-picker" type="color" class="color-picker-chip" value="${esc(p.secondary || activeThemeMeta.s)}" title="Cor secundária personalizada">
-            </div>
-          </div>
         </div>
       </section>
     `;
@@ -729,17 +729,6 @@ export function render(container, { store, lifeState, shell, esc }) {
             </button>`
           ).join("")}
         </div>
-      </section>
-
-      <section class="panel-quiet" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
-        <div>
-          <strong style="font-size:var(--text-xs);">Vidro, Desfoque (Blur) &amp; Glow</strong>
-          <span style="display:block;font-size:11px;color:var(--text-soft);">BLUR ${Number(p.surfaceBlur ?? 14)}px · VIDRO ${Number(p.surfaceOpacity ?? 78)}% · GLOW ${Number(p.glowIntensity ?? 55)}% (configuração única em Fundos &amp; Atmosfera)</span>
-        </div>
-        <button type="button" id="cfg-jump-optics" class="btn btn-sm btn-secondary">
-          <span class="material-symbols-outlined" aria-hidden="true">blur_on</span>
-          <span>Ajustar Vidro &amp; Blur</span>
-        </button>
       </section>
 
       <section class="panel corner-tick no-tilt">
@@ -1178,6 +1167,34 @@ export function render(container, { store, lifeState, shell, esc }) {
             <option value="piper-cadu" ${p.voiceProfile === "piper-cadu" ? "selected" : ""}>Piper PT-BR : cadu-medium (Offline)</option>
             <option value="edge-tts" ${p.voiceProfile === "edge-tts" ? "selected" : ""}>Edge Neural PT-BR (Online fallback)</option>
           </select>
+          <h3 class="panel-title" style="font-size:var(--text-sm);margin:12px 0 0;">Voz em tempo real</h3>
+          <div class="grid-2" style="gap:8px;">
+            <label class="field-label">Perfil ASR
+              <select id="voice-profile-select" class="field" aria-label="Perfil ASR">
+                <option value="local" ${(p.realtimeVoiceProfile || "local") === "local" ? "selected" : ""}>Local</option>
+                <option value="hybrid" ${p.realtimeVoiceProfile === "hybrid" ? "selected" : ""}>Híbrido</option>
+              </select>
+            </label>
+            <label class="field-label">Idioma de entrada
+              <select id="voice-language-select" class="field" aria-label="Idioma de entrada">
+                <option value="auto" ${(p.realtimeVoiceLanguage || "auto") === "auto" ? "selected" : ""}>Detectar automaticamente</option>
+                <option value="pt" ${p.realtimeVoiceLanguage === "pt" ? "selected" : ""}>Português (Brasil)</option>
+                <option value="en" ${p.realtimeVoiceLanguage === "en" ? "selected" : ""}>English</option>
+              </select>
+            </label>
+            <label class="field-label">Modelo Whisper
+              <select id="stt-model-select" class="field" aria-label="Modelo Whisper">
+                <option value="base" ${(p.sttModel || "base") === "base" ? "selected" : ""}>Whisper base</option>
+                <option value="small" ${p.sttModel === "small" ? "selected" : ""}>Whisper small</option>
+              </select>
+            </label>
+            <label class="field-label">Microfone
+              <select id="voice-input-device" class="field" aria-label="Microfone"><option value="">Padrão do sistema</option></select>
+            </label>
+            <label class="field-label">Saída de áudio
+              <select id="voice-output-device" class="field" aria-label="Saída de áudio"><option value="">Padrão do sistema</option></select>
+            </label>
+          </div>
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <span style="font-size:var(--text-xs);">Velocidade de fala (<span id="cfg-speech-val">${p.speechRate}</span>x)</span>
             <input id="cfg-speech-rate" type="range" min="0.8" max="1.4" step="0.1" value="${p.speechRate}" style="width:140px;">
@@ -1722,13 +1739,6 @@ export function render(container, { store, lifeState, shell, esc }) {
         draw();
       });
     });
-    container.querySelector("#cfg-jump-optics")?.addEventListener("click", () => {
-      activeSection = "fundos";
-      draw();
-      requestAnimationFrame(() => {
-        container.querySelector("#cfg-optics-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
-      });
-    });
     container.querySelector("#cfg-jump-bgs")?.addEventListener("click", () => {
       activeSection = "fundos";
       draw();
@@ -1843,6 +1853,7 @@ export function render(container, { store, lifeState, shell, esc }) {
       store.updatePrefs({ wakeWord: enabled });
       apiPost("/api/voice/wake/toggle", { enabled }).catch(() => {});
     });
+    window.orosTestApp?.rtVoice?.refreshDevices?.();
     container.querySelector("#cfg-test-voice")?.addEventListener("click", () => {
       lifeState.set("communicating", { source: "VOICE", reason: "Teste de síntese Piper", durationMs: 1300 });
       window.orosTestApp?.rtVoice?.enqueueSpeech?.("Pronto para servir, Senhor.");

@@ -158,7 +158,7 @@ knowledge:
   backup_before_edit: true
 
 speech:
-  default_model: small
+  default_model: base
   device: cpu
   compute_type: int8
   language: pt

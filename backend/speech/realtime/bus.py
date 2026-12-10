@@ -15,6 +15,7 @@ from .protocols import BoundedEventQueue
 _HIGH_FREQUENCY_EVENTS = frozenset(
     {
         StandardEventType.VOICE_ASR_PARTIAL.value,
+        StandardEventType.VOICE_AUDIO_LEVEL.value,
         StandardEventType.VOICE_LLM_CHUNK.value,
         StandardEventType.VOICE_TTS_CHUNK.value,
     }

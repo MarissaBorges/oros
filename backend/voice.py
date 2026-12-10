@@ -52,7 +52,7 @@ ALLOWED_WHISPER_MODELS = ("small", "base", "tiny", "medium")
 
 def _normalize_whisper_model(name: str | None) -> str:
     val = (name or "").strip().lower()
-    return val if val in ALLOWED_WHISPER_MODELS else "small"
+    return val if val in ALLOWED_WHISPER_MODELS else "base"
 
 
 def _resolve_default_whisper_model() -> str:
@@ -68,7 +68,7 @@ def _resolve_default_whisper_model() -> str:
                     return saved
         except (OSError, json.JSONDecodeError):
             pass
-    return "small"
+    return "base"
 
 
 def _optimal_cpu_threads() -> int:
@@ -342,7 +342,7 @@ def load_voice_config() -> dict[str, Any]:
         "voice": DEFAULT_TTS_VOICE,
         "rate": "+2%",
         "elevenlabs_voice_id": "JBFqnCBsd6RMkjVDRZzb",
-        "stt_model": "small",
+        "stt_model": "base",
     }
     if VOICE_SETTINGS_FILE.is_file():
         try:
@@ -354,7 +354,7 @@ def load_voice_config() -> dict[str, Any]:
     # Migrate broken legacy voice ID if still saved
     if default.get("voice") == "pt-BR-FabioNeural":
         default["voice"] = DEFAULT_TTS_VOICE
-    default["stt_model"] = _normalize_whisper_model(str(default.get("stt_model") or "small"))
+    default["stt_model"] = _normalize_whisper_model(str(default.get("stt_model") or "base"))
     default["elevenlabs_configured"] = bool(get_elevenlabs_api_key())
     return default
 

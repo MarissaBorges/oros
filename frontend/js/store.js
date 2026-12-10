@@ -704,7 +704,7 @@ class OrosStore {
       cornerTicks: Boolean(p.cornerTicks),
       scanlines: Boolean(p.scanlines),
       bootOnLoad: Boolean(p.bootOnLoad),
-      sttModel: p.sttModel || "small",
+      sttModel: p.sttModel || "base",
       voice: p.ttsVoice || "en-AU-WilliamMultilingualNeural",
     };
   }

@@ -13,6 +13,19 @@ const SLOT_OFFSET = {
   bl: "translate(-24px, 16px) scale(0.95)",
   br: "translate(24px, 16px) scale(0.95)",
 };
+const SLOT_KEYS = ["tl", "tr", "bl", "br"];
+const LIFE_STATE_LABELS = {
+  idle: "REPOUSO",
+  listening: "OUVINDO",
+  thinking: "PROCESSANDO",
+  executing: "EXECUTANDO",
+  communicating: "FALANDO",
+  speaking: "FALANDO",
+  alert: "ALERTA",
+  error: "ERRO",
+  offline: "OFFLINE",
+  attention: "ATENÇÃO",
+};
 
 export function render(container, { store, lifeState, shell, esc }) {
   let coreCtrl = null;
@@ -20,14 +33,23 @@ export function render(container, { store, lifeState, shell, esc }) {
   let unsubLife = null;
   let unsubStore = null;
   let zenMode = false;
-  const hiddenSlots = new Set();
+  let immFxMenuOpen = false;
+  const hiddenSlots = new Set(SLOT_KEYS);
   let lastUserLine = "Valide os contratos da Etapa 1 e mantenha o áudio em PipeWire.";
   let lastOrosLine = "Contratos verificados, Senhor. 14 testes unitários passaram e a nota do Vault está pronta no quadrante.";
+  let voiceReplyDraft = "";
   let diffApplied = false;
-  let voiceTimer = null;
   let cycleTimers = [];
+  let collisionFrame = null;
+  const slotResizeObserver = typeof ResizeObserver === "undefined"
+    ? null
+    : new ResizeObserver(scheduleSlotCollisionResolution);
   let stopOrosFx = null;
   let stopHudFx = null;
+
+  function getUiScale() {
+    return Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1;
+  }
 
   function clearCycleTimers() {
     cycleTimers.forEach((id) => clearTimeout(id));
@@ -45,15 +67,116 @@ export function render(container, { store, lifeState, shell, esc }) {
     );
   }
 
+  // Corrige colisões reais entre as áreas dos quadrantes, inclusive com os efeitos de hover.
+  function resolveSlotCollisions() {
+    const allSlots = SLOT_KEYS.map((k) => container.querySelector(`#imm-slot-${k}`)).filter(Boolean);
+    allSlots.forEach((el) => { el.style.translate = "0px 0px"; });
+    const slots = allSlots.filter((el) => !el.classList.contains("hidden"));
+    if (slots.length < 2) return;
+    const rects = slots.map((el) => {
+      const r = el.getBoundingClientRect();
+      return { el, left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    });
+    const offsets = new Map();
+    for (const el of slots) offsets.set(el, { x: 0, y: 0 });
+
+    for (let pass = 0; pass < 8; pass++) {
+      let collided = false;
+      for (let i = 0; i < rects.length; i++) {
+        for (let j = i + 1; j < rects.length; j++) {
+          const a = rects[i];
+          const b = rects[j];
+          const oa = offsets.get(a.el);
+          const ob = offsets.get(b.el);
+          const overlapX = Math.min(a.right + oa.x, b.right + ob.x) - Math.max(a.left + oa.x, b.left + ob.x);
+          const overlapY = Math.min(a.bottom + oa.y, b.bottom + ob.y) - Math.max(a.top + oa.y, b.top + ob.y);
+          if (overlapX <= 0 || overlapY <= 0) continue;
+
+          collided = true;
+          if (overlapX < overlapY) {
+            const direction = (a.left + a.right) <= (b.left + b.right) ? -1 : 1;
+            const push = (overlapX + 8) / 2;
+            oa.x += direction * push;
+            ob.x -= direction * push;
+          } else {
+            const direction = (a.top + a.bottom) <= (b.top + b.bottom) ? -1 : 1;
+            const push = (overlapY + 8) / 2;
+            oa.y += direction * push;
+            ob.y -= direction * push;
+          }
+        }
+      }
+      if (!collided) break;
+    }
+
+    const scale = getUiScale();
+    SLOT_KEYS.forEach((key) => {
+      const el = container.querySelector(`#imm-slot-${key}`);
+      const off = el && offsets.get(el);
+      if (el) el.style.translate = off ? `${off.x / scale}px ${off.y / scale}px` : "0px 0px";
+    });
+  }
+
+  function scheduleSlotCollisionResolution() {
+    if (collisionFrame !== null) return;
+    collisionFrame = requestAnimationFrame(() => {
+      collisionFrame = null;
+      resolveSlotCollisions();
+    });
+  }
+
+  function summonSlotsForReply(userText, orosText) {
+    const subject = `${userText || ""} ${orosText || ""}`
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    const rules = [
+      ["tl", /\b(codig\w*|arquivo\w*|diff|backend|implement\w*|commit\w*|git)\b/],
+      ["tr", /\b(test\w*|pytest|terminal\w*|erro\w*|log\w*|execu\w*|build|process\w*)\b/],
+      ["bl", /\b(memoria\w*|vault|nota\w*|conhec\w*|contrato\w*|document\w*|plano\w*)\b/],
+    ];
+    hiddenSlots.delete("br");
+    rules.forEach(([key, pattern]) => {
+      if (pattern.test(subject)) hiddenSlots.delete(key);
+    });
+  }
+
+  function syncVoiceButton(status, pending = false) {
+    const button = container.querySelector("#imm-mic-btn");
+    const active = Boolean(status?.active && !status?.paused);
+    const paused = Boolean(status?.active && status?.paused);
+    if (button) {
+      button.disabled = pending;
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+      button.setAttribute("aria-label", pending ? "Atualizando captura de voz" : active ? "Parar de ouvir" : paused ? "Retomar captura" : "Iniciar captura de voz");
+      button.title = pending ? "Atualizando captura de voz…" : active ? "Parar de ouvir" : paused ? "Retomar captura" : "Iniciar captura de voz";
+      button.style.borderColor = active ? "var(--state-listening)" : "";
+      button.style.color = active ? "var(--state-listening)" : "";
+      const icon = button.querySelector(".material-symbols-outlined");
+      if (icon) icon.textContent = active ? "graphic_eq" : paused ? "play_arrow" : "mic";
+    }
+    const pauseButton = container.querySelector("#imm-voice-pause-btn");
+    if (pauseButton) {
+      pauseButton.disabled = pending || !status?.active;
+      pauseButton.textContent = paused ? "Retomar" : "Pausar";
+      pauseButton.setAttribute("aria-label", paused ? "Retomar escuta" : "Pausar escuta");
+    }
+    const interruptButton = container.querySelector("#imm-voice-interrupt-btn");
+    if (interruptButton) interruptButton.disabled = pending || !status?.active;
+  }
+
   function draw() {
     const s = store.state;
     const curLife = lifeState.getState();
     const meta = LIFE_STATES[curLife] || LIFE_STATES.idle;
-    const isListening = curLife === "listening";
+    const rtVoice = window.orosTestApp?.rtVoice;
+    const rtStatus = rtVoice?.getStatus?.();
+    const isListening = rtStatus ? Boolean(rtStatus.active && !rtStatus.paused) : curLife === "listening";
     const activeImmFx = s.prefs.immersionFx || "holodeck-halo";
+    document.documentElement.dataset.immersionZen = zenMode ? "true" : "false";
 
     container.innerHTML = `
-      <div class="immersion-stage" id="imm-stage-root">
+      <div class="immersion-stage" id="imm-stage-root" data-immersion-active="true">
         <canvas id="imm-fx-canvas" class="imm-fx-canvas" aria-hidden="true"></canvas>
 
         <div class="module-toolbar" style="position:relative;z-index:2;">
@@ -67,8 +190,35 @@ export function render(container, { store, lifeState, shell, esc }) {
               <span class="material-symbols-outlined" aria-hidden="true">${zenMode ? "close_fullscreen" : "open_in_full"}</span>
               <span>${zenMode ? "Sair do Modo Zen" : "Modo Zen (Imersão Pura)"}</span>
             </button>
+            <button type="button" id="imm-fx-menu-btn" class="btn btn-sm" title="Efeitos de Imersão" aria-label="Abrir efeitos de imersão" aria-controls="imm-fx-dropdown" aria-expanded="${immFxMenuOpen ? "true" : "false"}">
+              <span class="material-symbols-outlined" aria-hidden="true">menu</span>
+            </button>
           </div>
         </div>
+
+        ${immFxMenuOpen ? `
+        <div class="imm-fx-dropdown" id="imm-fx-dropdown" role="menu" style="position:absolute;top:0;right:0;transform-origin:top right;background:color-mix(in oklch, var(--surface) 92%, transparent);border:1px solid var(--border);border-radius:var(--radius-md);padding:8px;z-index:21;box-shadow:0 4px 12px color-mix(in oklch, black 15%, transparent);min-width:210px;pointer-events:auto;">
+          <div style="font-size:var(--text-2xs);font-weight:600;color:var(--text-soft);margin-bottom:8px;padding:0 10px;">EFEITOS DE FUNDO</div>
+          ${IMMERSION_FX_MODES.map(
+            (m) => `<button type="button" role="menuitem" class="imm-fx-option" data-pick-imm-fx-menu="${esc(m.id)}" style="display:flex;justify-content:space-between;align-items:center;width:100%;padding:8px 12px;background:${activeImmFx === m.id ? "color-mix(in oklch, var(--accent) 12%, transparent)" : "transparent"};border:none;border-radius:var(--radius-sm);color:var(--text);cursor:pointer;font-size:var(--text-xs);pointer-events:auto;">
+              <span>${esc(m.name)}</span>
+              <span style="font-size:10px;color:var(--text-muted);">${esc(m.tag)}</span>
+            </button>`
+          ).join("")}
+          <div style="border-top:1px solid var(--border);margin:8px 0;padding-top:8px;">
+            <div style="font-size:var(--text-2xs);font-weight:600;color:var(--text-soft);margin-bottom:8px;padding:0 10px;">AÇÕES</div>
+            <button type="button" role="menuitem" class="imm-fx-option" id="imm-fx-supernova-btn" style="display:flex;justify-content:space-between;align-items:center;width:100%;padding:8px 12px;background:transparent;border:none;border-radius:var(--radius-sm);color:var(--text);cursor:pointer;font-size:var(--text-xs);pointer-events:auto;">
+              <span>Supernova Ping</span>
+              <span style="font-size:10px;color:var(--text-muted);">FLASH</span>
+            </button>
+            <button type="button" role="menuitem" class="imm-fx-option" id="imm-fx-cycle-btn" style="display:flex;justify-content:space-between;align-items:center;width:100%;padding:8px 12px;background:transparent;border:none;border-radius:var(--radius-sm);color:var(--text);cursor:pointer;font-size:var(--text-xs);pointer-events:auto;">
+              <span>Ciclo Cognitivo</span>
+              <span style="font-size:10px;color:var(--text-muted);">SEQ</span>
+            </button>
+          </div>
+        </div>
+        ` : ""
+        }
 
         <div class="immersion-grid ${zenMode ? "zen-mode" : ""}" style="position:relative;z-index:2;">
           <!-- SLOT TL: CODE / DIFF -->
@@ -93,31 +243,15 @@ export function render(container, { store, lifeState, shell, esc }) {
           <!-- CENTER: NÚCLEO OFICIAL nucleo_orbital_oros -->
           <section class="immersion-center" aria-label="Núcleo central do O.R.O.S.">
             <div class="chip-row">
+              <span id="imm-state-badge" class="badge" style="font-size:var(--text-2xs);padding:2px 8px;">${LIFE_STATE_LABELS[curLife] || curLife.toUpperCase()}</span>
               <span id="imm-state-hud" class="mono" style="font-size:var(--text-2xs);color:${meta.color || "var(--accent)"};">${esc(meta.hud)}</span>
               <span id="imm-tele-hud" class="mono" style="font-size:var(--text-2xs);color:var(--text-muted);">· 14/48 · 34.2% · 14.8 Hz</span>
+              <span id="imm-voice-feedback" class="badge badge-danger hidden" role="status"></span>
             </div>
 
             <div id="imm-core-frame" class="immersion-core-frame" title="Clique no Núcleo para alternar captura de voz (Alt+V) · Arraste para girar 3D">
               <div id="imm-core-halo" class="imm-core-halo" aria-hidden="true"></div>
               <svg id="imm-core-svg" style="width:100%;height:100%;position:relative;z-index:2;" role="img" aria-label="Núcleo sináptico-orbital centralizado"></svg>
-            </div>
-
-            <div class="imm-fx-controls">
-              <div class="chip-row" style="justify-content:center;">
-                ${IMMERSION_FX_MODES.map(
-                  (m) => `<button type="button" class="chip ${activeImmFx === m.id ? "active" : ""}" data-pick-imm-fx="${esc(m.id)}" title="${esc(m.desc)}">${esc(m.name)}</button>`
-                ).join("")}
-              </div>
-              <div class="chip-row" style="justify-content:center;">
-                <button type="button" id="imm-supernova-btn" class="btn btn-sm btn-secondary">
-                  <span class="material-symbols-outlined" aria-hidden="true">flare</span>
-                  <span>Supernova Ping</span>
-                </button>
-                <button type="button" id="imm-cycle-btn" class="btn btn-sm">
-                  <span class="material-symbols-outlined" aria-hidden="true">cycle</span>
-                  <span>Ciclo Cognitivo</span>
-                </button>
-              </div>
             </div>
 
             <p class="mono" style="margin:0;font-size:var(--text-2xs);color:var(--text-muted);">
@@ -171,7 +305,7 @@ export function render(container, { store, lifeState, shell, esc }) {
               <button type="button" data-hide-slot="br" class="btn btn-sm btn-ghost">Ocultar</button>
             </header>
             <div style="display:flex;flex-direction:column;gap:6px;font-size:var(--text-xs);">
-              <p style="margin:0;color:var(--text-soft);"><strong>Senhor:</strong> ${esc(lastUserLine)}</p>
+              <p style="margin:0;color:var(--text-soft);"><strong>Senhor:</strong> <span id="imm-user-line">${esc(lastUserLine)}</span></p>
               <p style="margin:0;font-size:var(--text-xs);"><strong style="color:var(--accent);">O.R.O.S.:</strong> <span id="imm-oros-line">${esc(lastOrosLine)}</span></p>
             </div>
             <footer class="module-toolbar">
@@ -183,14 +317,32 @@ export function render(container, { store, lifeState, shell, esc }) {
 
         <!-- MULTIMODAL PROMPT BAR -->
         <form id="imm-prompt-form" class="prompt-dock">
-          <button type="button" id="imm-mic-btn" class="icon-btn" title="${isListening ? "Encerrar captura" : "Falar com o O.R.O.S."}" style="${isListening ? "border-color:var(--state-listening);color:var(--state-listening);" : ""}">
+          <button type="button" id="imm-mic-btn" class="icon-btn" title="${isListening ? "Parar de ouvir" : "Iniciar captura de voz"}" aria-label="${isListening ? "Parar de ouvir" : "Iniciar captura de voz"}" aria-pressed="${isListening ? "true" : "false"}" style="${isListening ? "border-color:var(--state-listening);color:var(--state-listening);" : ""}">
             <span class="material-symbols-outlined" aria-hidden="true">${isListening ? "graphic_eq" : "mic"}</span>
           </button>
+          <button type="button" id="imm-voice-pause-btn" class="btn btn-sm btn-ghost" ${rtStatus?.active ? "" : "disabled"}>${rtStatus?.paused ? "Retomar" : "Pausar"}</button>
+          <button type="button" id="imm-voice-interrupt-btn" class="btn btn-sm btn-ghost" ${rtStatus?.active ? "" : "disabled"}>Interromper</button>
           <input id="imm-prompt-input" class="cmd-input" placeholder="Fale ou digite para o O.R.O.S. atualizar os quadrantes ao redor do Núcleo...">
           <button type="submit" class="btn btn-primary btn-sm">Enviar</button>
         </form>
       </div>
     `;
+
+    SLOT_KEYS.forEach((key) => {
+      const slot = container.querySelector(`#imm-slot-${key}`);
+      if (slot) slotResizeObserver?.observe(slot);
+    });
+    syncVoiceButton(rtStatus, Boolean(rtVoice?.sessionPending));
+    const stageEl = container.querySelector("#imm-stage-root");
+    const fxDropdown = container.querySelector("#imm-fx-dropdown");
+    const fxButton = container.querySelector("#imm-fx-menu-btn");
+    if (stageEl && fxDropdown && fxButton) {
+      const stageRect = stageEl.getBoundingClientRect();
+      const buttonRect = fxButton.getBoundingClientRect();
+      const scale = getUiScale();
+      fxDropdown.style.top = `${(buttonRect.bottom - stageRect.top + 6) / scale}px`;
+      fxDropdown.style.right = `${Math.max(8, stageRect.right - buttonRect.right) / scale}px`;
+    }
 
     coreCtrl?.destroy();
     coreCtrl = mountOrosCore(container.querySelector("#imm-core-svg"), {
@@ -200,7 +352,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         const th = container.querySelector("#imm-tele-hud");
         if (th) th.textContent = `· ${String(synapses).padStart(2, "0")}/48 · ${alignment}% · ${freq} Hz`;
       },
-      onClick: () => runVoiceCycle(),
+      onClick: () => window.orosTestApp?.rtVoice?.toggleSession?.(),
     });
 
     immFxCtrl?.destroy();
@@ -210,47 +362,6 @@ export function render(container, { store, lifeState, shell, esc }) {
       haloEl: container.querySelector("#imm-core-halo"),
       store,
       lifeState,
-    });
-
-    container.querySelectorAll("[data-pick-imm-fx]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const modeId = btn.getAttribute("data-pick-imm-fx");
-        store.updatePrefs({ immersionFx: modeId });
-        immFxCtrl?.setMode(modeId);
-        container.querySelectorAll("[data-pick-imm-fx]").forEach((b) => {
-          b.classList.toggle("active", b.getAttribute("data-pick-imm-fx") === modeId);
-        });
-        immFxCtrl?.pulseBurst();
-      });
-    });
-
-    container.querySelector("#imm-supernova-btn")?.addEventListener("click", () => {
-      coreCtrl?.burst(1.25);
-      immFxCtrl?.pulseBurst();
-      lifeState.pulseAttention("Supernova Ping na Câmara");
-      store.emitEvent("CORE", "core.supernova_ping", { fx: store.state.prefs.immersionFx }, 1.2);
-    });
-
-    container.querySelector("#imm-cycle-btn")?.addEventListener("click", () => {
-      clearCycleTimers();
-      const seq = [
-        { delay: 0, st: "listening", reason: "Ciclo: escuta ativa" },
-        { delay: 1100, st: "thinking", reason: "Ciclo: raciocínio neural" },
-        { delay: 2200, st: "executing", reason: "Ciclo: orquestrando ferramentas" },
-        { delay: 3300, st: "communicating", reason: "Ciclo: síntese vocal Piper" },
-        { delay: 4600, st: "idle", reason: "Ciclo concluído" },
-      ];
-      seq.forEach((step) => {
-        cycleTimers.push(
-          setTimeout(() => {
-            lifeState.set(step.st, { source: "IMMERSION", reason: step.reason });
-            if (step.st === "thinking" || step.st === "communicating") {
-              coreCtrl?.burst(0.75);
-              immFxCtrl?.pulseBurst();
-            }
-          }, step.delay)
-        );
-      });
     });
 
     container.querySelector("#imm-toggle-zen")?.addEventListener("click", () => {
@@ -263,7 +374,7 @@ export function render(container, { store, lifeState, shell, esc }) {
       zenMode = false;
       hiddenSlots.clear();
       draw();
-      ["tl", "tr", "bl", "br"].forEach((k) => animateSlotReveal(container.querySelector(`#imm-slot-${k}`), k));
+      SLOT_KEYS.forEach((k) => animateSlotReveal(container.querySelector(`#imm-slot-${k}`), k));
     });
 
     container.querySelectorAll("[data-hide-slot]").forEach((btn) => {
@@ -306,7 +417,13 @@ export function render(container, { store, lifeState, shell, esc }) {
     });
 
     container.querySelector("#imm-open-dock")?.addEventListener("click", () => shell.openVaultDock("etapa-1-arquitetura"));
-    container.querySelector("#imm-mic-btn")?.addEventListener("click", () => runVoiceCycle());
+    container.querySelector("#imm-mic-btn")?.addEventListener("click", () => {
+      const rt = window.orosTestApp?.rtVoice;
+      if (rt?.getStatus?.()?.paused) rt.pause?.();
+      else rt?.toggleSession?.();
+    });
+    container.querySelector("#imm-voice-pause-btn")?.addEventListener("click", () => window.orosTestApp?.rtVoice?.pause?.());
+    container.querySelector("#imm-voice-interrupt-btn")?.addEventListener("click", () => window.orosTestApp?.rtVoice?.interrupt?.());
 
     const promptInp = container.querySelector("#imm-prompt-input");
     promptInp?.addEventListener("focus", () => lifeState.pulseAttention("Foco no prompt da Câmara"));
@@ -317,6 +434,7 @@ export function render(container, { store, lifeState, shell, esc }) {
       if (!text) return;
       promptInp.value = "";
       lastUserLine = text;
+      lastOrosLine = "Processando sua solicitação…";
       lifeState.set("thinking", { source: "ORCHESTRATOR", reason: `Processando "${text}"` });
       coreCtrl?.burst(0.8);
       immFxCtrl?.pulseBurst();
@@ -327,6 +445,7 @@ export function render(container, { store, lifeState, shell, esc }) {
       } catch {
         lastOrosLine = `Compreendido, Senhor. Artefatos sincronizados para "${text}" (modo local).`;
       }
+      summonSlotsForReply(text, lastOrosLine);
       lifeState.set("communicating", { source: "VOICE", reason: "Resposta vocal", durationMs: 1400 });
       draw();
       const lineEl = container.querySelector("#imm-oros-line");
@@ -335,50 +454,106 @@ export function render(container, { store, lifeState, shell, esc }) {
         stopOrosFx = typewriteOnce(lineEl, lastOrosLine, { store, speedMs: 22 });
       }
     });
-  }
 
-  function runVoiceCycle() {
-    const rt = window.orosTestApp?.rtVoice;
-    if (rt && typeof rt.toggleSession === "function") {
-      rt.toggleSession();
-      return;
-    }
-    clearTimeout(voiceTimer);
-    if (lifeState.getState() === "listening") {
-      lifeState.set("thinking", { source: "VOICE", reason: "Transcrevendo entrada VAD" });
-      voiceTimer = setTimeout(() => {
-        lastUserLine = "OROS, confirmar prontidão da GPU e aprovações.";
-        lastOrosLine = "GTX 1650 estável em 2.6 GB VRAM, Senhor. Há 2 aprovações Guardian aguardando.";
-        lifeState.set("communicating", { source: "VOICE", reason: "Síntese Piper PT-BR", durationMs: 1600 });
-        draw();
-        const lineEl = container.querySelector("#imm-oros-line");
-        if (lineEl) {
-          stopOrosFx?.();
-          stopOrosFx = typewriteOnce(lineEl, lastOrosLine, { store, speedMs: 22 });
-        }
-      }, 850);
-      return;
-    }
-    lifeState.set("listening", { source: "VOICE", reason: "Escuta ativa na Câmara" });
-    draw();
+    resolveSlotCollisions();
   }
 
   draw();
 
+  let voiceReplyPending = false;
+  function finishVoiceReply() {
+    const answer = voiceReplyDraft.trim();
+    if (!voiceReplyPending || !answer) return;
+    voiceReplyPending = false;
+    lastOrosLine = answer;
+    summonSlotsForReply(lastUserLine, answer);
+    draw();
+  }
+
   const unsubRtVoice = window.orosTestApp?.rtVoice?.subscribe?.((ev) => {
+    if (ev?.type === "status") {
+      syncVoiceButton(ev.status, Boolean(window.orosTestApp?.rtVoice?.sessionPending));
+      if (ev.status?.active) container.querySelector("#imm-voice-feedback")?.classList.add("hidden");
+      if (!ev.status?.active || ev.status?.paused) coreCtrl?.setAudioLevel?.(0);
+      if (ev.status?.active && !ev.status?.paused && ev.status?.state === "listening") finishVoiceReply();
+      return;
+    }
+    if (ev?.type === "state") {
+      if (!["listening", "recognizing"].includes(ev.state)) coreCtrl?.setAudioLevel?.(0);
+      if (ev.state === "listening") finishVoiceReply();
+      return;
+    }
+    if (ev?.type === "audio_level") {
+      coreCtrl?.setAudioLevel?.(ev.level);
+      return;
+    }
+    if (ev?.type === "session_pending") {
+      syncVoiceButton(window.orosTestApp?.rtVoice?.getStatus?.(), ev.pending);
+      return;
+    }
+    if (ev?.type === "error") {
+      const feedback = container.querySelector("#imm-voice-feedback");
+      if (feedback) {
+        feedback.textContent = ev.message || "Falha na captura de voz.";
+        feedback.classList.remove("hidden");
+      }
+      if (voiceReplyPending) {
+        voiceReplyPending = false;
+        lastOrosLine = ev.message || "O.R.O.S. não conseguiu processar a resposta de voz.";
+        const answerLine = container.querySelector("#imm-oros-line");
+        if (answerLine) answerLine.textContent = lastOrosLine;
+      }
+      return;
+    }
+    if (ev?.type === "asr_partial" && ev.text) {
+      lastUserLine = ev.text;
+      if (!voiceReplyPending) {
+        voiceReplyDraft = "";
+        voiceReplyPending = true;
+        lastOrosLine = "Processando sua fala…";
+      }
+      const line = container.querySelector("#imm-user-line");
+      const answerLine = container.querySelector("#imm-oros-line");
+      if (answerLine) answerLine.textContent = lastOrosLine;
+      if (line) {
+        line.textContent = ev.text;
+      } else {
+        hiddenSlots.delete("br");
+        draw();
+      }
+      return;
+    }
     if (ev?.type === "asr_final" && ev.text) {
       lastUserLine = ev.text;
+      voiceReplyDraft = "";
+      voiceReplyPending = true;
+      lastOrosLine = "Processando sua solicitação…";
+      hiddenSlots.delete("br");
       draw();
+      return;
+    }
+    if (ev?.type === "llm_chunk") {
+      if (ev.delta) voiceReplyDraft += ev.delta;
+      const line = container.querySelector("#imm-oros-line");
+      if (line && voiceReplyDraft) line.textContent = voiceReplyDraft;
+      if (ev.done) finishVoiceReply();
     }
   });
 
   unsubLife = lifeState.subscribe((nextState, meta) => {
     coreCtrl?.setState(nextState);
     const hud = container.querySelector("#imm-state-hud");
+    const badge = container.querySelector("#imm-state-badge");
     if (hud) {
       hud.style.color = meta.color || "var(--accent)";
       stopHudFx?.();
       stopHudFx = scrambleReveal(hud, meta.hud, { store, durationMs: 220 });
+    }
+    if (badge) {
+      badge.textContent = LIFE_STATE_LABELS[nextState] || nextState.toUpperCase();
+      badge.style.background = meta.color ? `color-mix(in oklch, ${meta.color} 15%, transparent)` : "var(--surface)";
+      badge.style.color = meta.color || "var(--text-soft)";
+      badge.style.border = meta.color ? `1px solid ${meta.color}` : "1px solid var(--border)";
     }
   });
 
@@ -392,9 +567,105 @@ export function render(container, { store, lifeState, shell, esc }) {
     }
   });
 
+  // Event delegation para o dropdown, pois draw() recria seus controles.
+  const fxMenuClickHandler = (e) => {
+    if (e.target?.closest("#imm-fx-menu-btn")) {
+      e.stopPropagation();
+      immFxMenuOpen = !immFxMenuOpen;
+      draw();
+      return;
+    }
+
+    const option = e.target?.closest("[data-pick-imm-fx-menu]");
+    if (option) {
+      e.stopPropagation();
+      const modeId = option.getAttribute("data-pick-imm-fx-menu");
+      store.updatePrefs({ immersionFx: modeId });
+      immFxCtrl?.setMode(modeId);
+      immFxMenuOpen = false;
+      draw();
+      immFxCtrl?.pulseBurst();
+      shell.notifyUser({
+        title: "Efeito de Imersão",
+        detail: `Modo: ${IMMERSION_FX_MODES.find((m) => m.id === modeId)?.name || modeId}`,
+        module: "Immersion",
+        statusLabel: "FX",
+        level: "info",
+      });
+      return;
+    }
+
+    if (e.target?.closest("#imm-fx-supernova-btn")) {
+      e.stopPropagation();
+      coreCtrl?.burst(1.25);
+      immFxCtrl?.pulseBurst();
+      lifeState.pulseAttention("Supernova Ping na Câmara");
+      immFxMenuOpen = false;
+      draw();
+      shell.notifyUser({
+        title: "Supernova Ping",
+        detail: "Onda de choque emitida do Núcleo.",
+        module: "Immersion",
+        statusLabel: "FX",
+        level: "info",
+      });
+      return;
+    }
+
+    if (e.target?.closest("#imm-fx-cycle-btn")) {
+      e.stopPropagation();
+      clearCycleTimers();
+      const seq = [
+        { delay: 0, st: "listening", reason: "Ciclo: escuta ativa" },
+        { delay: 1100, st: "thinking", reason: "Ciclo: raciocínio neural" },
+        { delay: 2200, st: "executing", reason: "Ciclo: orquestrando ferramentas" },
+        { delay: 3300, st: "communicating", reason: "Ciclo: síntese vocal Piper" },
+        { delay: 4600, st: "idle", reason: "Ciclo concluído" },
+      ];
+      seq.forEach((step) => {
+        cycleTimers.push(
+          setTimeout(() => {
+            lifeState.set(step.st, { source: "IMMERSION", reason: step.reason });
+            if (step.st === "thinking" || step.st === "communicating") {
+              coreCtrl?.burst(0.75);
+              immFxCtrl?.pulseBurst();
+            }
+          }, step.delay)
+        );
+      });
+      immFxMenuOpen = false;
+      draw();
+      shell.notifyUser({
+        title: "Ciclo Cognitivo",
+        detail: "Sequência de estados iniciada.",
+        module: "Immersion",
+        statusLabel: "FX",
+        level: "info",
+      });
+      return;
+    }
+
+    // Fecha o menu ao clicar fora
+    if (!immFxMenuOpen) return;
+    const dropdown = container.querySelector("#imm-fx-dropdown");
+    const btn = container.querySelector("#imm-fx-menu-btn");
+    if (dropdown && !dropdown.contains(e.target) && e.target !== btn) {
+      immFxMenuOpen = false;
+      draw();
+    }
+  };
+  document.addEventListener("click", fxMenuClickHandler);
+  container.addEventListener("pointermove", scheduleSlotCollisionResolution);
+  window.addEventListener("resize", scheduleSlotCollisionResolution);
+
   return () => {
-    clearTimeout(voiceTimer);
     clearCycleTimers();
+    if (collisionFrame !== null) cancelAnimationFrame(collisionFrame);
+    container.removeEventListener("pointermove", scheduleSlotCollisionResolution);
+    window.removeEventListener("resize", scheduleSlotCollisionResolution);
+    document.removeEventListener("click", fxMenuClickHandler);
+    slotResizeObserver?.disconnect();
+    delete document.documentElement.dataset.immersionZen;
     stopOrosFx?.();
     stopHudFx?.();
     immFxCtrl?.destroy();

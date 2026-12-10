@@ -1524,7 +1524,7 @@ html[data-ambient-fx="breathing-border"] .ambient-fx-layer {
 
 /* Chrome Targets: Sidebar, Header, Dock, Dialogs, Popovers, Notifications, Voice HUD */
 html:not([data-reduce-transparency="on"]):is([data-blur-targets="all"], [data-blur-targets="chrome"])
-  :is(.global-sidebar, .global-header, .rt-voice-hud, .vault-dock.open, .cmd-dialog, .popover-menu, .oros-notif-card, .knowledge-floating-pill, .prompt-dock) {
+  :is(.global-sidebar, .global-header, .vault-dock.open, .cmd-dialog, .popover-menu, .oros-notif-card, .knowledge-floating-pill, .prompt-dock) {
   background-color: color-mix(in oklch, var(--surface-low) var(--fx-chrome-alpha), transparent);
   backdrop-filter: blur(var(--fx-blur)) saturate(var(--fx-saturate));
   -webkit-backdrop-filter: blur(var(--fx-blur)) saturate(var(--fx-saturate));
@@ -1563,7 +1563,7 @@ html:not([data-reduce-transparency="on"]):is([data-blur-targets="all"], [data-bl
 }
 
 /* Explicit Blur Off overrides any uiStyle default backdrop-filter */
-html[data-blur-targets="off"] :is(.global-sidebar, .global-header, .rt-voice-hud, .vault-dock, .panel, .panel-quiet, .vault-explorer, .vault-stage, .kv-top-bar, .kv-inspector, .kv-book-card, .cmd-backdrop, .cmd-dialog, .popover-menu, .oros-notif-card) {
+html[data-blur-targets="off"] :is(.global-sidebar, .global-header, .vault-dock, .panel, .panel-quiet, .vault-explorer, .vault-stage, .kv-top-bar, .kv-inspector, .kv-book-card, .cmd-backdrop, .cmd-dialog, .popover-menu, .oros-notif-card) {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -1721,7 +1721,7 @@ html[data-glow-style="off"] :is(.btn-primary, .btn-secondary, .nav-item[aria-cur
 }
 
 /* Reduced Transparency accessibility override always wins */
-html[data-reduce-transparency="on"] :is(.global-sidebar, .global-header, .rt-voice-hud, .vault-dock, .panel, .panel-quiet, .cmd-backdrop, .cmd-dialog, .popover-menu, .oros-notif-card, .optics-preview-card) {
+html[data-reduce-transparency="on"] :is(.global-sidebar, .global-header, .vault-dock, .panel, .panel-quiet, .cmd-backdrop, .cmd-dialog, .popover-menu, .oros-notif-card, .optics-preview-card) {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
