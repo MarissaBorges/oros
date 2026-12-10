@@ -16,11 +16,19 @@ from backend.config.config_manager import ConfigManager
 from backend.contracts.common import BaseContract, utc_now
 from backend.contracts.policies import PermissionLevel
 from backend.knowledge.context_manager import sanitize_source_id
+from backend.research_runtime.connectors import SearchConnector
 from backend.security.execution_gateway import ActionOutcome
 from backend.security.input_validation import isolate_external
 
 SearchCallable = Callable[[str, int], list[dict[str, Any]]]
 ExtractCallable = Callable[[str, int], dict[str, Any]]
+
+
+def _default_search_connector(
+    config_manager: ConfigManager | None,
+) -> SearchConnector:
+    """Conector padrão: SearXNG com fallback DuckDuckGo e validação SSRF."""
+    return SearchConnector(config_manager=config_manager)
 
 _BLOCKED_HOSTNAMES = frozenset(
     {
@@ -121,7 +129,13 @@ def build_web_search_handler(
     allow_in_strict_offline: bool = False,
 ) -> Callable[[dict[str, Any]], ActionOutcome]:
     """Create the ExecutionGateway-backed handler for ``web_search``."""
-    runner = search_fn or legacy_research.search
+    runner = search_fn
+    if runner is None:
+        connector = _default_search_connector(config_manager)
+
+        def runner(query: str, max_results: int) -> list[dict[str, Any]]:
+            results = connector.search(query, limit=max_results)
+            return [r.to_dict() for r in results]
 
     def _handle(args: dict[str, Any]) -> ActionOutcome:
         req = WebSearchInput.model_validate(args)
@@ -212,7 +226,12 @@ def build_web_extract_handler(
     allow_in_strict_offline: bool = False,
 ) -> Callable[[dict[str, Any]], ActionOutcome]:
     """Create the ExecutionGateway-backed handler for ``web_extract``."""
-    runner = extract_fn or legacy_research.extract
+    runner = extract_fn
+    if runner is None:
+        connector = _default_search_connector(config_manager)
+
+        def runner(url: str, max_chars: int = 6000) -> dict[str, Any]:
+            return connector.extract(url, max_chars=max_chars)
 
     def _handle(args: dict[str, Any]) -> ActionOutcome:
         req = WebExtractInput.model_validate(args)
