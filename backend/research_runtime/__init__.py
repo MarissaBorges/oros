@@ -7,6 +7,7 @@ módulos sem duplicar lógica de pesquisa.
 
 from .connectors import SearchConnector, SearchResult
 from .extractor import ContentExtractor
+from .hybrid_retriever import HybridRetriever, SemanticRanker, RankedPassage
 from .runtime import OROSResearchRuntime, ResearchSession, PlannedQuery, ExtractedSource
 
 __all__ = [
@@ -17,4 +18,7 @@ __all__ = [
     "SearchConnector",
     "SearchResult",
     "ContentExtractor",
+    "HybridRetriever",
+    "SemanticRanker",
+    "RankedPassage",
 ]

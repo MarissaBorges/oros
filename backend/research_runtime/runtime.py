@@ -23,6 +23,7 @@ from backend.config.config_manager import ConfigManager
 from backend.contracts.common import make_id, utc_now
 from backend.research_runtime.connectors import SearchConnector, SearchResult
 from backend.research_runtime.extractor import ContentExtractor
+from backend.research_runtime.hybrid_retriever import HybridRetriever, SemanticRanker
 from backend.security.input_validation import EXTERNAL_DATA_RULE, isolate_external
 
 
@@ -98,6 +99,11 @@ class OROSResearchRuntime:
         self.enable_adaptive = enable_adaptive
         self.connector = SearchConnector(config_manager=config_manager)
         self.extractor = ContentExtractor(max_chars=max_chars_per_source)
+        self.retriever = HybridRetriever(
+            semantic_ranker=SemanticRanker(),
+            lexical_weight=0.4,
+            semantic_weight=0.6,
+        )
         self._sessions: dict[str, ResearchSession] = {}
 
     # ------------------------------------------------------------------ Query Planner
@@ -253,6 +259,24 @@ class OROSResearchRuntime:
                 if src.url not in seen_urls:
                     session.sources.append(src)
                     seen_urls.add(src.url)
+
+        # 3.5. Re-rankagem híbrida (lexical + semântica) das fontes
+        if session.sources:
+            passages = [
+                {
+                    "text": src.text,
+                    "url": src.url,
+                    "title": src.title,
+                    "source": src.source,
+                }
+                for src in session.sources
+            ]
+            ranked = self.retriever.retrieve(session.query, passages, top_k=len(passages))
+            score_by_url = {r.url: r.score for r in ranked}
+            session.sources.sort(
+                key=lambda s: score_by_url.get(s.url, 0.0),
+                reverse=True,
+            )
 
         # 4. Evidence Graph
         session.evidence_graph = self._build_evidence_graph(session)
