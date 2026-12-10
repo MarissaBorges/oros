@@ -1,0 +1,9 @@
+server:
+  secret: "oros-s3cr3t-k3y-2026-local-only-change-in-production"
+  bind_address: "0.0.0.0:8080"
+  base_url: "http://127.0.0.1:8081/"
+  default_doi_resolver: "https://doi.org"
+
+search:
+  safe_search: 0
+  autocomplete: ""

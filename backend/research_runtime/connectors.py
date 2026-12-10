@@ -89,14 +89,21 @@ class SearchConnector:
             return False
 
     def search(self, query: str, limit: int | None = None) -> list[SearchResult]:
-        """Busca consultas no SearXNG; fallback para DuckDuckGo se indisponível."""
+        """Busca consultas no SearXNG; fallback para DuckDuckGo se indisponível.
+
+        Nunca lança exceção: se todas as fontes falharem, retorna lista vazia
+        para que a pesquisa continue sem quebrar o fluxo do Answer Engine.
+        """
         limit = limit or self.max_results
         # SearXNG primário (estruturado, sem scraping de DOM alheio)
         try:
             return self._search_searxng(query, limit)
         except Exception as exc:  # noqa: BLE001
             # Fallback para o scraping direto do DDG (mesmo comportamento legado)
-            return self._search_ddg(query, limit)
+            try:
+                return self._search_ddg(query, limit)
+            except Exception:  # noqa: BLE001
+                return []
 
     def _search_searxng(self, query: str, limit: int) -> list[SearchResult]:
         url = f"{self.searxng_url}/search"

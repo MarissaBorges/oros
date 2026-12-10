@@ -10,6 +10,8 @@ services:
       - SEARXNG_BASE_URL=${SEARXNG_BASE_URL}
       - SEARXNG_SECRET=${SEARXNG_SECRET}
       - SEARXNG_CONTACT_URL=${SEARXNG_CONTACT_URL}
+    volumes:
+      - ./config/defaults/searxng/settings.yml:/etc/searxng/settings.yml:ro
     restart: unless-stopped
     networks:
       - oros-research
