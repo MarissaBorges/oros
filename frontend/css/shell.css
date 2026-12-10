@@ -612,7 +612,6 @@ html[data-route="knowledge"] .view-root {
 
 html[data-route="chat"] .view-root {
   max-width: none;
-  height: auto;
   min-height: 0;
   overflow: hidden;
 }
