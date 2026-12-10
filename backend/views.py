@@ -473,7 +473,14 @@ def research(request):
         report = None
         if payload.get("save_to_vault", True):
             report = create_report(query, results, _vault().root)
-        return JsonResponse({"ok": True, "query": query, "results": results, "extracted": extracted, "report": report})
+        return JsonResponse({
+            "ok": True,
+            "query": query,
+            "results": results,
+            "extracted": extracted,
+            "report": report,
+            "warning": "A fonte web não retornou resultados para essa consulta." if not results else "",
+        })
     except Exception as exc:
         return JsonResponse({"ok": False, "error": str(exc)}, status=502)
 

@@ -29,21 +29,71 @@ class _TextParser(HTMLParser):
                 self.links.append(href)
 
 
+class _DuckDuckGoResultsParser(HTMLParser):
+    """Parse result anchors by class, independent of HTML attribute order."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.results: list[dict[str, str]] = []
+        self._capture: str | None = None
+        self._depth = 0
+        self._parts: list[str] = []
+        self._href = ""
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        attributes = dict(attrs)
+        classes = set((attributes.get("class") or "").split())
+        if self._capture:
+            self._depth += 1
+            return
+        if tag.lower() == "a" and classes.intersection({"result__a", "result__title"}):
+            self._capture = "title"
+            self._depth = 1
+            self._parts = []
+            self._href = attributes.get("href") or ""
+        elif classes.intersection({"result__snippet", "result-snippet"}):
+            self._capture = "snippet"
+            self._depth = 1
+            self._parts = []
+
+    def handle_endtag(self, tag: str) -> None:
+        if not self._capture:
+            return
+        self._depth -= 1
+        if self._depth > 0:
+            return
+        value = " ".join(" ".join(self._parts).split())
+        if self._capture == "title" and value and self._href:
+            self.results.append({"title": value, "url": html.unescape(self._href), "snippet": ""})
+        elif self._capture == "snippet" and value and self.results:
+            self.results[-1]["snippet"] = value
+        self._capture = None
+        self._parts = []
+        self._href = ""
+
+    def handle_data(self, data: str) -> None:
+        if self._capture and data.strip():
+            self._parts.append(data.strip())
+
+
 def search(query: str, max_results: int = 8) -> list[dict]:
     url = f"https://html.duckduckgo.com/html/?q={quote_plus(query)}"
     request = Request(url, headers={"User-Agent": "Mozilla/5.0 OROSResearch/1.0"})
-    results = []
     with urlopen(request, timeout=30) as response:
         raw = response.read().decode("utf-8", errors="replace")
-    for match in re.finditer(r'<a rel="nofollow" class="result__a" href="([^"]+)">(.*?)</a>', raw, re.I | re.S):
-        target = html.unescape(match.group(1))
-        title = re.sub(r"<[^>]+>", "", html.unescape(match.group(2))).strip()
-        snippet_match = re.search(r'<a rel="nofollow" class="result__snippet"[^>]*>(.*?)</a>', raw[match.end():], re.I | re.S)
-        snippet = re.sub(r"<[^>]+>", "", html.unescape(snippet_match.group(1))).strip() if snippet_match else ""
+    parser = _DuckDuckGoResultsParser()
+    parser.feed(raw)
+    if not parser.results and re.search(r"anomaly\.js|captcha|unfortunately, bots|automated requests", raw, re.IGNORECASE):
+        raise RuntimeError("DuckDuckGo bloqueou a consulta com uma verificação anti-bot.")
+    results = []
+    for item in parser.results:
+        target = item["url"]
         if target.startswith("//duckduckgo.com/l/?"):
             from urllib.parse import parse_qs, urlparse
             target = parse_qs(urlparse(target).query).get("uddg", [target])[0]
-        results.append({"title": title, "url": target, "snippet": snippet})
+        if not target.startswith(("https://", "http://")):
+            continue
+        results.append({"title": item["title"], "url": target, "snippet": item["snippet"]})
         if len(results) >= max_results:
             break
     return results

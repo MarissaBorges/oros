@@ -65,14 +65,14 @@ class WebSearchConnector:
             "query": query, "max_results": min(limit, 20)})}}
         observation = self.tools.execute(call, allowed_names={"web_search"}, task_id=task_id, specialist="knowledge")
         if observation.status != "completed" or not observation.allowed:
-            # Graceful degradation: governed web search unavailable means no candidates,
-            # not a fatal run failure. The run simply yields 0 hits for this query.
-            return []
+            raise RuntimeError(observation.error or f"web_search gateway status: {observation.status}")
         payload = observation.result
         if isinstance(payload, str):
             payload = json.loads(payload)
         if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
             raise ValueError("Invalid web search response")
+        if payload.get("error"):
+            raise RuntimeError(str(payload["error"]))
         if payload.get("trust") != "untrusted":
             raise ValueError("Web search source trust marker missing")
         candidates = []
@@ -239,10 +239,10 @@ class DiscoveryEngine:
         except Exception as exc:
             with self.repository.db.transaction() as conn:
                 changed = conn.execute("UPDATE spector_discovery_query SET status='failed',error=? WHERE id=? AND status='running' AND attempts=?",
-                                       (type(exc).__name__, query_id, claim_attempt))
+                                       (f"{type(exc).__name__}: {str(exc)[:240]}", query_id, claim_attempt))
                 if changed.rowcount:
                     conn.execute("UPDATE spector_discovery_run SET status='partial',last_error=?,updated_at=? WHERE id=? AND status='running'",
-                                 (type(exc).__name__, utc_now().isoformat(), run_id))
+                                 (f"{type(exc).__name__}: {str(exc)[:240]}", utc_now().isoformat(), run_id))
         return self.get_run(run_id)
 
     def _query_active(self, run_id: str, query_id: str, attempt: int) -> bool:

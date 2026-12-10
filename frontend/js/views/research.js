@@ -145,13 +145,15 @@ export function render(container, { store, lifeState, shell, esc }) {
         newReport = {
           id,
           mode: selectedMode,
-          status: "CONCLUÍDA",
+          status: sources.length ? "CONCLUÍDA" : "SEM RESULTADOS",
           time: "agora",
           tokens: 960,
           sha256: "live",
           projectId: "oros",
           title: q,
-          summary1: `Pesquisa executada via /api/research com ${sources.length} resultados e ${(res.extracted || []).length} extrações.`,
+          summary1: sources.length
+            ? `Pesquisa concluída com ${sources.length} resultados e ${(res.extracted || []).length} extrações.`
+            : (res.warning || "A fonte web respondeu sem resultados."),
           summary2: res.report?.path ? `Relatório salvo no Vault em ${res.report.path}.` : "Pronto para envio ao Vault.",
           sources: sources.length ? sources : [{ num: 1, title: "Pesquisa sem resultados externos", kind: "INFO", excerpt: q }],
         };
