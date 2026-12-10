@@ -81,15 +81,15 @@ const WIDGET_LABELS = {
 };
 
 const STUDIO_SECTIONS = [
-  { id: "arquitetura", label: "Desenhos, Fontes & Escala", icon: "architecture" },
-  { id: "temas", label: "Temas, Pacotes & Cores", icon: "palette" },
-  { id: "fundos", label: "Fundos & Atmosfera", icon: "blur_on" },
-  { id: "boot", label: "Boot, Boas-Vindas & Núcleo", icon: "rocket_launch" },
-  { id: "animacoes", label: "Acervo de Animações", icon: "auto_awesome" },
-  { id: "notificacoes", label: "Notificações", icon: "notifications_active" },
-  { id: "dashboard", label: "Dashboard & Card", icon: "dashboard_customize" },
-  { id: "acessibilidade", label: "Acessibilidade & Som", icon: "accessibility_new" },
-  { id: "sistema", label: "Voz, IA & Sistema", icon: "tune" },
+  { id: "arquitetura", label: "Desenho & Escala", title: "Desenhos, fontes e escala", icon: "architecture" },
+  { id: "temas", label: "Temas & Cores", title: "Temas, pacotes e cores", icon: "palette" },
+  { id: "fundos", label: "Fundos", title: "Fundos e atmosfera", icon: "blur_on" },
+  { id: "boot", label: "Boot & Núcleo", title: "Boot, boas-vindas e núcleo", icon: "rocket_launch" },
+  { id: "animacoes", label: "Animações", title: "Acervo de animações", icon: "auto_awesome" },
+  { id: "notificacoes", label: "Notificações", title: "Notificações", icon: "notifications_active" },
+  { id: "dashboard", label: "Dashboard", title: "Dashboard e cards", icon: "dashboard_customize" },
+  { id: "acessibilidade", label: "Acessibilidade", title: "Acessibilidade e som", icon: "accessibility_new" },
+  { id: "sistema", label: "Voz & IA", title: "Voz, IA e sistema", icon: "tune" },
 ];
 
 const PRIMARY_SWATCHES = ["", "#00f0ff", "#2effb2", "#f59e0b", "#a855f7", "#ff2e63", "#ff2222", "#ff5533", "#2db2ff", "#4eff88", "#e2e8f0", "#b82810"];
@@ -149,7 +149,7 @@ export function render(container, { store, lifeState, shell, esc }) {
       <nav class="studio-subnav" aria-label="Categorias de personalização">
         ${STUDIO_SECTIONS.map(
           (sec) => `
-          <button type="button" class="studio-subtab ${activeSection === sec.id ? "active" : ""}" data-studio-sec="${sec.id}">
+          <button type="button" class="studio-subtab ${activeSection === sec.id ? "active" : ""}" data-studio-sec="${sec.id}" title="${esc(sec.title)}" aria-label="${esc(sec.title)}">
             <span class="material-symbols-outlined" style="font-size:16px;" aria-hidden="true">${sec.icon}</span>
             <span>${esc(sec.label)}</span>
           </button>`
