@@ -558,6 +558,82 @@ def research(request):
 
 
 @csrf_exempt
+def research_stream(request):
+    """Pesquisa com streaming de progresso via SSE (Server-Sent Events).
+
+    Envia eventos incrementais: planning, searching, adaptive_search,
+    reranking, evidence, completed. O frontend pode renderizar cada etapa
+    à medida que ocorre, sem esperar a pesquisa inteira terminar.
+    """
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST."}, status=405)
+    payload = _json(request)
+    query = str(payload.get("query", "")).strip()
+    if not query:
+        return JsonResponse({"error": "Research query is required."}, status=400)
+    max_results = int(payload.get("max_results", 8))
+    save_to_vault = bool(payload.get("save_to_vault", True))
+
+    def event_stream():
+        runtime = _get_research_runtime()
+        session_id = runtime.start(query)
+        yield f"data: {json.dumps({'event': 'started', 'session_id': session_id, 'query': query}, ensure_ascii=False)}\n\n"
+        try:
+            for event_name, data in runtime._execute_stream(
+                runtime._sessions[session_id]
+            ):
+                payload_out = {"event": event_name, **data}
+                if event_name == "completed":
+                    # Adiciona campos esperados pelo frontend (results/extracted/report)
+                    session = runtime._sessions[session_id]
+                    results = [
+                        {
+                            "title": src.title,
+                            "url": src.url,
+                            "snippet": src.snippet or src.text[:300],
+                            "source": src.source,
+                        }
+                        for src in session.sources[:max_results]
+                    ]
+                    extracted = [
+                        {
+                            "ok": True,
+                            "url": src.url,
+                            "title": src.title,
+                            "text": src.text,
+                            "snippet": src.snippet,
+                            "isolated_record": src.isolated_record,
+                            "source": src.source,
+                        }
+                        for src in session.sources
+                    ]
+                    report = None
+                    if save_to_vault:
+                        try:
+                            report = create_report(query, results, _vault().root)
+                        except Exception:
+                            report = None
+                    payload_out["results"] = results
+                    payload_out["extracted"] = extracted
+                    payload_out["report"] = report
+                    payload_out["warning"] = (
+                        "A fonte web não retornou resultados para essa consulta."
+                        if not results
+                        else ""
+                    )
+                    payload_out["runtime"] = "oros_research_runtime"
+                yield f"data: {json.dumps(payload_out, ensure_ascii=False)}\n\n"
+        except Exception as exc:
+            yield f"data: {json.dumps({'event': 'error', 'error': str(exc)}, ensure_ascii=False)}\n\n"
+
+    return StreamingHttpResponse(
+        event_stream(),
+        content_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@csrf_exempt
 def code_task(request):
     if request.method != "POST":
         return JsonResponse({"error": "Use POST."}, status=405)

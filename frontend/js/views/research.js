@@ -1,6 +1,6 @@
 /* Module 05: Research & Synthesis (Real /api/research + Vault Persistence + Checkpoints) */
 
-import { apiPost } from "../api-client.js";
+import { apiPost, streamPostSse } from "../api-client.js";
 
 export function render(container, { store, lifeState, shell, esc }) {
   const modes = ["Síntese Profunda", "Comparativo Técnico", "Apenas Vault Local", "Web + Papers"];
@@ -135,28 +135,57 @@ export function render(container, { store, lifeState, shell, esc }) {
       const id = "res-" + Date.now();
       let newReport = null;
       try {
-        const res = await apiPost("/api/research", { query: q, max_results: 6, save_to_vault: true });
-        const sources = (res.results || []).map((r, idx) => ({
-          num: idx + 1,
-          title: r.title || r.url || `Fonte ${idx + 1}`,
-          kind: "WEB",
-          excerpt: r.snippet || r.url || "",
-        }));
-        newReport = {
-          id,
-          mode: selectedMode,
-          status: sources.length ? "CONCLUÍDA" : "SEM RESULTADOS",
-          time: "agora",
-          tokens: 960,
-          sha256: "live",
-          projectId: "oros",
-          title: q,
-          summary1: sources.length
-            ? `Pesquisa concluída com ${sources.length} resultados e ${(res.extracted || []).length} extrações.`
-            : (res.warning || "A fonte web respondeu sem resultados."),
-          summary2: res.report?.path ? `Relatório salvo no Vault em ${res.report.path}.` : "Pronto para envio ao Vault.",
-          sources: sources.length ? sources : [{ num: 1, title: "Pesquisa sem resultados externos", kind: "INFO", excerpt: q }],
-        };
+        await streamPostSse("/api/research/stream", { query: q, max_results: 6, save_to_vault: true }, {
+          onEvent: (eventName, data) => {
+            if (eventName === "searching") {
+              lifeState.set("thinking", {
+                source: "RESEARCH",
+                reason: `Encontradas ${data.sources_found || 0} fontes…`,
+              });
+            }
+            if (eventName === "completed") {
+              newReport = {
+                id,
+                mode: selectedMode,
+                status: (data.results && data.results.length) ? "CONCLUÍDA" : "SEM RESULTADOS",
+                time: "agora",
+                tokens: 960,
+                sha256: "live",
+                projectId: "oros",
+                title: q,
+                summary1: (data.results && data.results.length)
+                  ? `Pesquisa concluída com ${data.results.length} resultados e ${(data.extracted || []).length} extrações.`
+                  : (data.warning || "A fonte web respondeu sem resultados."),
+                summary2: data.report?.path ? `Relatório salvo no Vault em ${data.report.path}.` : "Pronto para envio ao Vault.",
+                sources: (data.results && data.results.length)
+                  ? data.results.map((r, idx) => ({
+                      num: idx + 1,
+                      title: r.title || r.url || `Fonte ${idx + 1}`,
+                      kind: "WEB",
+                      excerpt: r.snippet || r.url || "",
+                    }))
+                  : [{ num: 1, title: "Pesquisa sem resultados externos", kind: "INFO", excerpt: q }],
+              };
+            }
+            draw();
+          },
+        });
+        // Se o stream fechou sem evento completed (edge case), monta um report mínimo
+        if (!newReport) {
+          newReport = {
+            id,
+            mode: selectedMode,
+            status: "SEM RESULTADOS",
+            time: "agora",
+            tokens: 0,
+            sha256: "local",
+            projectId: "oros",
+            title: q,
+            summary1: "A pesquisa não retornou resultados.",
+            summary2: "Tente novamente com outro termo.",
+            sources: [],
+          };
+        }
       } catch (err) {
         shell.notifyUser({ title: "Pesquisa offline/erro", detail: err.message, module: "Research", level: "warning" });
         newReport = {
@@ -172,9 +201,6 @@ export function render(container, { store, lifeState, shell, esc }) {
           summary2: "Tente novamente com rede ativa ou use o modo Vault Local.",
           sources: [],
         };
-      } finally {
-        searching = false;
-        lifeState.set("idle", { silentEvent: true });
       }
 
       store.state.researchReports.unshift(newReport);
@@ -182,6 +208,8 @@ export function render(container, { store, lifeState, shell, esc }) {
       highlightedSourceNum = null;
       store.emitEvent("RESEARCH", "knowledge_research.completed", { query: q }, 41.2);
       store.notify("research");
+      searching = false;
+      lifeState.set("idle", { silentEvent: true });
       draw();
     });
 

@@ -253,20 +253,33 @@ class OROSResearchRuntime:
         self._sessions[session_id] = session
         return session_id
 
-    def execute(self, session_id: str) -> ResearchSession:
-        """Executa a pesquisa planejada de forma síncrona (wrapper ao async)."""
-        session = self._sessions.get(session_id)
-        if session is None:
-            raise ValueError(f"Sessão de pesquisa não encontrada: {session_id}")
+    def _execute_stream(self, session: ResearchSession):
+        """Generator que executa a pesquisa fase a fase, emitindo eventos de progresso.
+
+        Yields tuplas (event_name, data) que o endpoint SSE pode enviar ao frontend.
+        """
         if session.status != "running":
-            return session
+            return
 
         # 1. Busca paralela das consultas planejadas
+        yield ("planning", {
+            "session_id": session.id,
+            "query": session.query,
+            "planned_queries": [q.__dict__ for q in session.planned_queries],
+        })
         search_results = asyncio.run(self.run_parallel(session.planned_queries))
 
         # 2. Extração de conteúdo das fontes encontradas
         sources = self._extract_sources(search_results)
         session.sources = sources
+        yield ("searching", {
+            "session_id": session.id,
+            "sources_found": len(sources),
+            "sources": [
+                {"title": s.title, "url": s.url, "snippet": s.snippet, "source": s.source}
+                for s in session.sources
+            ],
+        })
 
         # 3. Busca adaptativa (iterativa) se necessário
         if self._needs_more_search(session):
@@ -274,12 +287,17 @@ class OROSResearchRuntime:
             complementary = self.plan_queries(f"{session.query} aprofundamento evidências")
             extra = asyncio.run(self.run_parallel(complementary[:3]))
             extra_sources = self._extract_sources(extra)
-            # Mescla fontes novas sem duplicar
             seen_urls = {s.url for s in session.sources}
             for src in extra_sources:
                 if src.url not in seen_urls:
                     session.sources.append(src)
                     seen_urls.add(src.url)
+            yield ("adaptive_search", {
+                "session_id": session.id,
+                "extra_sources": len(extra_sources),
+                "total_sources": len(session.sources),
+                "missing": session.missing,
+            })
 
         # 3.5. Re-rankagem híbrida (lexical + semântica) das fontes
         if session.sources:
@@ -298,6 +316,14 @@ class OROSResearchRuntime:
                 key=lambda s: score_by_url.get(s.url, 0.0),
                 reverse=True,
             )
+            yield ("reranking", {
+                "session_id": session.id,
+                "ranked_sources": [
+                    {"url": r.url, "title": r.title, "score": r.score,
+                     "lexical_score": r.lexical_score, "semantic_score": r.semantic_score}
+                    for r in ranked
+                ],
+            })
 
         # 4. Evidence Graph (via Evidence Verifier)
         self.evidence_verifier.claims = []
@@ -315,6 +341,11 @@ class OROSResearchRuntime:
         self.evidence_verifier.detect_contradictions()
         session.evidence_graph = self.evidence_verifier.to_graph()
         session.contradictions = self.evidence_verifier.contradictions
+        yield ("evidence", {
+            "session_id": session.id,
+            "evidence_graph": session.evidence_graph,
+            "contradictions": session.contradictions,
+        })
 
         # 5. Persistência no Knowledge Memory (Qdrant + Vault)
         if self.knowledge_memory is not None and self.knowledge_memory.is_available():
@@ -337,6 +368,22 @@ class OROSResearchRuntime:
 
         session.status = "completed"
         session.completed_at = utc_now().isoformat()
+        yield ("completed", {
+            "session_id": session.id,
+            "status": session.status,
+            "sources": [s.to_dict() if hasattr(s, "to_dict") else s.__dict__ for s in session.sources],
+            "evidence_graph": session.evidence_graph,
+        })
+
+    def execute(self, session_id: str) -> ResearchSession:
+        """Executa a pesquisa planejada de forma síncrona (consome o generator)."""
+        session = self._sessions.get(session_id)
+        if session is None:
+            raise ValueError(f"Sessão de pesquisa não encontrada: {session_id}")
+        if session.status != "running":
+            return session
+        for _event, _data in self._execute_stream(session):
+            pass  # executa todas as fases sem emitir para o frontend
         return session
 
     def get(self, session_id: str) -> ResearchSession | None:

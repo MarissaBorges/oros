@@ -19,7 +19,12 @@ import httpx
 from backend.config.config_manager import ConfigManager
 from backend.contracts.common import utc_now
 from backend.security.input_validation import isolate_external
-from backend.tools.web import validate_public_http_url
+
+
+def _validate_url(url: str) -> str:
+    from backend.tools.web import validate_public_http_url
+
+    return validate_public_http_url(url)
 
 
 class SearchResult:
@@ -109,7 +114,7 @@ class SearchConnector:
         for item in data.get("results", [])[:limit]:
             raw_url = str(item.get("url") or "").strip()
             try:
-                safe_url = validate_public_http_url(raw_url)
+                safe_url = _validate_url(raw_url)
             except Exception:
                 continue
             title = str(item.get("title") or safe_url).strip() or safe_url
@@ -133,7 +138,7 @@ class SearchConnector:
         for item in raw:
             raw_url = str(item.get("url") or "").strip()
             try:
-                safe_url = validate_public_http_url(raw_url)
+                safe_url = _validate_url(raw_url)
             except Exception:
                 continue
             title = str(item.get("title") or safe_url).strip() or safe_url
@@ -152,6 +157,7 @@ class SearchConnector:
             return self._extract_direct(safe_url, max_chars)
 
     def _extract_searxng(self, url: str, max_chars: int) -> dict[str, Any]:
+        safe_url = _validate_url(url)
         with httpx.Client(timeout=self.timeout) as client:
             resp = client.get(
                 f"{self.searxng_url}/extract",

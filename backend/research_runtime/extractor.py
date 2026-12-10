@@ -20,7 +20,12 @@ except Exception:  # pragma: no cover - dependência opcional
     _HAS_TRAFILATURA = False
 
 from backend.security.input_validation import isolate_external
-from backend.tools.web import validate_public_http_url
+
+
+def _validate_url(url: str) -> str:
+    from backend.tools.web import validate_public_http_url
+
+    return validate_public_http_url(url)
 
 
 class ContentExtractor:
@@ -32,7 +37,7 @@ class ContentExtractor:
 
     def extract(self, url: str) -> dict[str, Any]:
         """Retorna dict com ok, url, title, text e isolated_record."""
-        safe_url = validate_public_http_url(url)
+        safe_url = _validate_url(url)
 
         # Tenta Trafilatura (extração de artigo/notícia)
         if _HAS_TRAFILATURA:
