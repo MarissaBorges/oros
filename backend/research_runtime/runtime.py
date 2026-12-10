@@ -13,8 +13,11 @@ Não depende de navegador por padrão; Playwright fica como último recurso (des
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -22,8 +25,10 @@ import httpx
 from backend.config.config_manager import ConfigManager
 from backend.contracts.common import make_id, utc_now
 from backend.research_runtime.connectors import SearchConnector, SearchResult
+from backend.research_runtime.evidence import EvidenceVerifier
 from backend.research_runtime.extractor import ContentExtractor
 from backend.research_runtime.hybrid_retriever import HybridRetriever, SemanticRanker
+from backend.research_runtime.knowledge_memory import KnowledgeMemory, ResearchRecord
 from backend.security.input_validation import EXTERNAL_DATA_RULE, isolate_external
 
 
@@ -104,6 +109,22 @@ class OROSResearchRuntime:
             lexical_weight=0.4,
             semantic_weight=0.6,
         )
+        self.evidence_verifier = EvidenceVerifier()
+        self.knowledge_memory = None
+        if config_manager is not None:
+            cfg = config_manager.get()
+            if cfg.research_runtime.enabled:
+                vault_root = None
+                try:
+                    vault_root = Path(cfg.knowledge.vault_path)
+                except Exception:
+                    vault_root = None
+                self.knowledge_memory = KnowledgeMemory(
+                    qdrant_url=cfg.research_runtime.qdrant_url,
+                    collection=cfg.research_runtime.qdrant_collection,
+                    vault_root=vault_root,
+                    ttl_days=cfg.research_runtime.cache_ttl_seconds // 86400 or 30,
+                )
         self._sessions: dict[str, ResearchSession] = {}
 
     # ------------------------------------------------------------------ Query Planner
@@ -278,8 +299,42 @@ class OROSResearchRuntime:
                 reverse=True,
             )
 
-        # 4. Evidence Graph
-        session.evidence_graph = self._build_evidence_graph(session)
+        # 4. Evidence Graph (via Evidence Verifier)
+        self.evidence_verifier.claims = []
+        for idx, src in enumerate(session.sources, start=1):
+            self.evidence_verifier.add_claim(
+                claim_type=f"source_{idx}",
+                value=src.text[:200],
+                excerpt=src.snippet or src.text[:200],
+                source_url=src.url,
+                source_title=src.title,
+                kind="source_observation",
+                confidence=0.5,
+            )
+        self.evidence_verifier.verify_independent()
+        self.evidence_verifier.detect_contradictions()
+        session.evidence_graph = self.evidence_verifier.to_graph()
+        session.contradictions = self.evidence_verifier.contradictions
+
+        # 5. Persistência no Knowledge Memory (Qdrant + Vault)
+        if self.knowledge_memory is not None and self.knowledge_memory.is_available():
+            try:
+                sha = hashlib.sha256(
+                    json.dumps(session.evidence_graph, ensure_ascii=False, sort_keys=True).encode()
+                ).hexdigest()
+                record = ResearchRecord(
+                    id=session.id,
+                    query=session.query,
+                    sources=[s.to_dict() if hasattr(s, "to_dict") else s.__dict__ for s in session.sources],
+                    evidence_graph=session.evidence_graph,
+                    created_at=session.created_at,
+                    expires_at=None,
+                    sha256=sha,
+                )
+                self.knowledge_memory.store(record)
+            except Exception:  # pragma: no cover - falha de persistência não bloqueia
+                pass
+
         session.status = "completed"
         session.completed_at = utc_now().isoformat()
         return session
