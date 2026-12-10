@@ -60,6 +60,7 @@ urlpatterns = [
     path("api/code/jobs/<str:job_id>", views.code_job_detail, name="code-job-detail"),
     path("api/voice/status", views.voice_status_view, name="voice-status"),
     path("api/voice/config", views.voice_config_view, name="voice-config"),
+    path("api/personality/config", views.personality_config_view, name="personality-config"),
     path("api/voice/realtime/status", views.voice_realtime_status_view, name="voice-realtime-status"),
     path("api/voice/realtime/session/start", views.voice_realtime_session_start_view, name="voice-realtime-start"),
     path("api/voice/realtime/session/pause", views.voice_realtime_session_pause_view, name="voice-realtime-pause"),

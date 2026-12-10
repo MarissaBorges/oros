@@ -49,6 +49,7 @@ class RoutingConfig(BaseContract):
 
 class PersonalityConfig(BaseContract):
     current_tone: Literal["adaptive", "direct", "technical", "formal", "casual"] = "adaptive"
+    custom_instructions: str = Field(default="", max_length=1000)
     humor_level: float = Field(default=0.35, ge=0.0, le=1.0)
     sarcasm_level: float = Field(default=0.15, ge=0.0, le=1.0)
     empathy_level: float = Field(default=0.70, ge=0.0, le=1.0)

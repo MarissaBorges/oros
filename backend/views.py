@@ -603,6 +603,36 @@ def voice_config_view(request):
 
 
 @csrf_exempt
+def personality_config_view(request):
+    from backend.app import bootstrap
+
+    app = bootstrap._APP_SINGLETON
+    if app is None:
+        return JsonResponse({"ok": False, "error": "Configuração de personalidade indisponível."}, status=503)
+    config_manager = app.context.config_manager
+
+    if request.method == "GET":
+        return JsonResponse({"ok": True, "custom_instructions": config_manager.get().personality.custom_instructions})
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use GET ou POST."}, status=405)
+
+    payload = _json(request)
+    instructions = payload.get("custom_instructions", "")
+    if not isinstance(instructions, str) or len(instructions) > 1000:
+        return JsonResponse({"ok": False, "error": "As instruções devem ter até 1000 caracteres."}, status=400)
+
+    try:
+        updated = config_manager.update(
+            {"personality": {"custom_instructions": instructions.strip()}},
+            persist=config_manager._repository is not None,
+            updated_by="memory_personality_editor",
+        )
+    except (ValueError, TypeError) as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse({"ok": True, "custom_instructions": updated.personality.custom_instructions})
+
+
+@csrf_exempt
 def user_preferences_view(request):
     """Load or save full UI & voice customizations to data/user.json."""
     if request.method == "GET":

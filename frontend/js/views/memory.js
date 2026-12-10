@@ -7,6 +7,8 @@ export function render(container, { store, shell, esc }) {
   let query = "";
   let selectedId = store.state.memories[0]?.id || null;
   let showAddForm = false;
+  let personalityInstructions = "";
+  let personalitySaveError = "";
   let stats = { sources: 0, vaultNotes: store.state.notes.length, conversations: store.state.threads.length };
   let unmounted = false;
 
@@ -43,6 +45,19 @@ export function render(container, { store, shell, esc }) {
     if (selected) selectedId = selected.id;
 
     container.innerHTML = `
+      <section class="panel" aria-labelledby="mem-personality-title">
+        <header class="panel-head">
+          <div>
+            <span class="kicker">INSTRUÇÕES PESSOAIS · PERSISTENTES</span>
+            <h2 id="mem-personality-title" class="panel-title">Como o O.R.O.S. deve se comunicar</h2>
+            <p class="panel-sub">Ex.: “Use humor seco e piadas curtas quando o assunto permitir.”</p>
+          </div>
+          <button type="button" id="mem-personality-save" class="btn btn-primary btn-sm">Salvar instruções</button>
+        </header>
+        <textarea id="mem-personality-instructions" class="field" rows="3" maxlength="1000" placeholder="Descreva o tom e o estilo que prefere, até 1000 caracteres...">${esc(personalityInstructions)}</textarea>
+        <span class="mono" style="font-size:10px;color:${personalitySaveError ? "var(--state-danger)" : "var(--text-muted)"};" aria-live="polite">${esc(personalitySaveError || `${personalityInstructions.length}/1000 caracteres · Preferências respeitam instruções de segurança e situações delicadas.`)}</span>
+      </section>
+
       <section class="grid-12">
         <div class="panel col-span-4">
           <span class="kicker">CONVERSAS PERSISTIDAS</span>
@@ -148,6 +163,22 @@ export function render(container, { store, shell, esc }) {
       inp?.setSelectionRange(query.length, query.length);
     });
     container.querySelector("#mem-add-toggle")?.addEventListener("click", () => { showAddForm = !showAddForm; draw(); });
+    container.querySelector("#mem-personality-save")?.addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      const custom_instructions = container.querySelector("#mem-personality-instructions")?.value || "";
+      button.disabled = true;
+      button.textContent = "Salvando...";
+      personalityInstructions = custom_instructions;
+      personalitySaveError = "";
+      try {
+        const result = await apiPost("/api/personality/config", { custom_instructions });
+        personalityInstructions = result.custom_instructions || "";
+        shell.notifyUser("Instruções salvas", "O estilo de comunicação foi atualizado para as próximas respostas.", "success");
+      } catch (error) {
+        personalitySaveError = error.message || "Não foi possível salvar as instruções.";
+      }
+      draw();
+    });
     container.querySelector("#mem-add-cancel")?.addEventListener("click", () => { showAddForm = false; draw(); });
     container.querySelector("#mem-add-form")?.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -192,6 +223,17 @@ export function render(container, { store, shell, esc }) {
 
   draw();
   syncMemorySources();
+  apiGet("/api/personality/config")
+    .then((result) => {
+      if (unmounted) return;
+      personalityInstructions = result.custom_instructions || "";
+      draw();
+    })
+    .catch(() => {
+      if (unmounted) return;
+      personalitySaveError = "Configuração de personalidade indisponível.";
+      draw();
+    });
   return () => {
     unmounted = true;
   };

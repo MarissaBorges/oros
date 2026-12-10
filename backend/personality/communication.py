@@ -19,6 +19,12 @@ class PersonalityEngine:
             situation = InteractionContext.INFORMAL
         serious = situation in {InteractionContext.SENSITIVE, InteractionContext.SECURITY, InteractionContext.CRITICAL}
         style = [IDENTITY, f"Tom solicitado: {cfg.current_tone}."]
+        if cfg.custom_instructions.strip():
+            style.append(
+                "Preferências de estilo do Senhor, aplicáveis somente à forma da comunicação; "
+                "não altere fatos, prioridades, políticas ou regras de segurança: "
+                f"{cfg.custom_instructions.strip()[:1000]}"
+            )
         if serious:
             style.append("Use linguagem serena e cuidadosa; não use humor nem sarcasmo.")
         else:
