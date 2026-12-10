@@ -53,7 +53,7 @@ export function render(container, { store, lifeState, shell, esc }) {
   let baseViewMode = "table"; // table | cards
 
   // Graph state
-  let graphScope = "neighborhood"; // neighborhood | folder | global
+  let graphScope = "global"; // neighborhood | folder | global
   let graphZoom = 1;
   let graphRaf = null;
   let graphAbort = null;
@@ -549,6 +549,10 @@ export function render(container, { store, lifeState, shell, esc }) {
           <button type="button" class="btn btn-sm btn-ghost" data-lv-insert="| Coluna A | Coluna B |\n| --- | --- |\n| Valor 1 | Valor 2 |">+ Tabela</button>
           <button type="button" class="btn btn-sm btn-ghost" data-lv-insert="\`\`\`tabs\ntab: Aba 1\nConteúdo\ntab: Aba 2\n\n\`\`\`">Tabs</button>
           <button type="button" class="btn btn-sm" id="kv-toggle-source" title="Alternar entre Live Preview e Markdown Bruto">Fonte &lt;/&gt;</button>
+          <details class="kv-note-menu">
+            <summary class="icon-btn" title="Mais opções da nota" aria-label="Mais opções da nota"><span class="material-symbols-outlined" aria-hidden="true">more_horiz</span></summary>
+            <div class="panel kv-note-menu-popover"><button type="button" class="btn btn-sm btn-ghost" id="kv-note-properties">Ver propriedades da nota</button></div>
+          </details>
           <button type="button" class="btn btn-sm btn-primary" id="kv-save-now">Salvar</button>
           ${isLive ? `<button type="button" class="icon-btn" id="kv-trash-note" title="Mover nota para .trash"><span class="material-symbols-outlined" style="font-size:16px;" aria-hidden="true">delete</span></button>` : ""}
         </div>
@@ -699,12 +703,14 @@ export function render(container, { store, lifeState, shell, esc }) {
   }
 
   function renderGraphStage() {
+    const notes = getWorkspaceNotes().filter((note) => note.ext === ".md");
+    const groups = [...new Set(notes.map((note) => String(note.tags?.[0] || "Sem tag")))].sort((a, b) => a.localeCompare(b, "pt-BR"));
     return `
       <div class="kv-stage-subbar">
         <div class="chip-row">
           <button type="button" class="chip ${graphScope === "neighborhood" ? "active" : ""}" data-gr-scope="neighborhood">Vizinhança (1-2 saltos)</button>
           <button type="button" class="chip ${graphScope === "folder" ? "active" : ""}" data-gr-scope="folder">Pasta Atual</button>
-          <button type="button" class="chip ${graphScope === "global" ? "active" : ""}" data-gr-scope="global">Top Conectadas (110)</button>
+          <button type="button" class="chip ${graphScope === "global" ? "active" : ""}" data-gr-scope="global">Todas as notas (${notes.length})</button>
         </div>
         <div class="chip-row">
           <button type="button" id="gr-zoom-out" class="btn btn-sm">-</button>
@@ -713,12 +719,22 @@ export function render(container, { store, lifeState, shell, esc }) {
           <button type="button" id="gr-open-editor" class="btn btn-sm btn-primary">Abrir no Editor</button>
         </div>
       </div>
+      <div class="chip-row" style="padding:4px 12px;flex-wrap:wrap;" aria-label="Grupos por tag">
+        ${groups.map((tag) => `<span class="badge" style="border-color:${graphTagColor(tag)};color:${graphTagColor(tag)};">● ${esc(tag)}</span>`).join("")}
+      </div>
       <div class="kv-panel-scroll" style="padding:var(--space-2);">
         <div class="graph-stage">
           <canvas id="kv-graph-canvas" style="width:100%;height:100%;display:block;"></canvas>
         </div>
       </div>
     `;
+  }
+
+  function graphTagColor(tag) {
+    const palette = ["#5dd6c0", "#ff9f43", "#8da2fb", "#e879f9", "#f87171", "#a3e635", "#38bdf8", "#fbbf24", "#fb7185", "#c084fc"];
+    let hash = 0;
+    for (const char of String(tag || "Sem tag")) hash = (hash * 31 + char.charCodeAt(0)) | 0;
+    return palette[Math.abs(hash) % palette.length];
   }
 
   function renderCanvasStage() {
@@ -745,7 +761,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         </div>
       </div>
       <div class="kv-panel-scroll" style="padding:var(--space-2);">
-        <div id="kv-canvas-board" class="canvas-board">
+        <div id="kv-canvas-board" class="canvas-board" tabindex="0" role="application" aria-label="Canvas. Use Ctrl mais roda do mouse para ajustar o zoom.">
           <div id="kv-canvas-world" style="position:absolute;inset:0;transform:translate(${canvasPan.x}px,${canvasPan.y}px) scale(${canvasScale});transform-origin:0 0;">
             <svg id="kv-canvas-svg" style="position:absolute;left:-4000px;top:-4000px;width:8000px;height:8000px;pointer-events:none;overflow:visible;">
               ${edges
@@ -1199,6 +1215,11 @@ export function render(container, { store, lifeState, shell, esc }) {
     liveEditor = mountLiveMarkdownEditor(mountEl, {
       content: activeNote.content,
       hiddenProperties: vaultInfo?.hiddenProperties || ["banner_position", "cssclasses"],
+      queryPages: getWorkspaceNotes().map((note) => ({
+        ...note,
+        content: note.path === activeNote.path ? activeNote.content : (note.content || ""),
+        frontmatter: note.frontmatter || {},
+      })),
       resolveAsset: (ref) => client.assetUrl(ref),
       onChange: (newText) => {
         scheduleSave(newText);
@@ -1222,6 +1243,11 @@ export function render(container, { store, lifeState, shell, esc }) {
       btn.addEventListener("click", () => {
         liveEditor?.insertSnippet(btn.getAttribute("data-lv-insert"));
       });
+    });
+
+    container.querySelector("#kv-note-properties")?.addEventListener("click", () => {
+      container.querySelector(".kv-note-menu")?.removeAttribute("open");
+      liveEditor?.setPropertiesOpen(true);
     });
 
     container.querySelector("#kv-toggle-source")?.addEventListener("click", (e) => {
@@ -1372,7 +1398,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         }
       }
     } else {
-      visible = [...allNotes].sort((a, b) => (b.links?.length || 0) - (a.links?.length || 0)).slice(0, 110);
+      visible = [...allNotes];
     }
 
     const rect = canvas.getBoundingClientRect();
@@ -1384,17 +1410,35 @@ export function render(container, { store, lifeState, shell, esc }) {
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+    const tagGroups = [...new Set(visible.map((n) => n.tags?.[0] || "Sem tag"))];
+    const groupCounts = new Map();
+    const groupPositions = new Map();
+    for (const note of visible) {
+      const group = note.tags?.[0] || "Sem tag";
+      groupCounts.set(group, (groupCounts.get(group) || 0) + 1);
+    }
+    const groupCenters = new Map(tagGroups.map((tag, idx) => {
+      const angle = (idx / Math.max(1, tagGroups.length)) * Math.PI * 2;
+      const radius = tagGroups.length > 1 ? Math.min(w, h) * 0.27 : 0;
+      return [tag, { x: w / 2 + Math.cos(angle) * radius, y: h / 2 + Math.sin(angle) * radius }];
+    }));
     const nodes = visible.map((n, idx) => {
-      const ang = (idx / Math.max(1, visible.length)) * Math.PI * 2;
-      const rad = Math.min(w, h) * 0.3;
+      const group = n.tags?.[0] || "Sem tag";
+      const center = groupCenters.get(group);
+      const sameGroupIdx = groupPositions.get(group) || 0;
+      groupPositions.set(group, sameGroupIdx + 1);
+      const groupCount = groupCounts.get(group) || 1;
+      const ang = (sameGroupIdx / Math.max(1, groupCount)) * Math.PI * 2;
+      const rad = Math.min(w, h) * (groupCount > 1 ? 0.1 : 0);
       return {
         path: n.path,
         stem: n.stem,
-        x: w / 2 + Math.cos(ang) * rad,
-        y: h / 2 + Math.sin(ang) * rad,
+        x: center.x + Math.cos(ang) * rad,
+        y: center.y + Math.sin(ang) * rad,
         vx: 0,
         vy: 0,
         links: n.links || [],
+        group,
       };
     });
     const nodeMap = new Map(nodes.map((n) => [n.stem.toLowerCase(), n]));
@@ -1481,7 +1525,7 @@ export function render(container, { store, lifeState, shell, esc }) {
 
     function tick() {
       ctx.clearRect(0, 0, w, h);
-      for (let i = 0; i < nodes.length; i++) {
+      if (nodes.length <= 220) for (let i = 0; i < nodes.length; i++) {
         for (let j = i + 1; j < nodes.length; j++) {
           const a = nodes[i], b = nodes[j];
           const dx = b.x - a.x, dy = b.y - a.y;
@@ -1503,8 +1547,9 @@ export function render(container, { store, lifeState, shell, esc }) {
       let energy = 0;
       for (const n of nodes) {
         if (n === dragNode) continue;
-        n.vx += (w / 2 - n.x) * 0.0035;
-        n.vy += (h / 2 - n.y) * 0.0035;
+        const center = groupCenters.get(n.group) || { x: w / 2, y: h / 2 };
+        n.vx += (center.x - n.x) * 0.0035;
+        n.vy += (center.y - n.y) * 0.0035;
         n.vx *= 0.85;
         n.vy *= 0.85;
         n.x += n.vx;
@@ -1533,7 +1578,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         const isHover = hoverNode === n;
         ctx.beginPath();
         ctx.arc(n.x, n.y, isCurrent ? 7.5 : isHover ? 6.5 : 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = isCurrent ? colAccent : colSecondary;
+        ctx.fillStyle = isCurrent ? colAccent : graphTagColor(n.group);
         ctx.fill();
         if (isCurrent || isHover || nodes.length <= 36) {
           ctx.fillStyle = colText;
@@ -1600,10 +1645,21 @@ export function render(container, { store, lifeState, shell, esc }) {
     let lastPt = { x: 0, y: 0 };
     canvasAbort = new AbortController();
 
+    board.addEventListener("wheel", (event) => {
+      if (!(event.ctrlKey || event.metaKey) || document.activeElement !== board) return;
+      event.preventDefault();
+      canvasScale = Math.max(0.35, Math.min(1.8, canvasScale + (event.deltaY < 0 ? 0.08 : -0.08)));
+      const world = board.querySelector("#kv-canvas-world");
+      if (world) world.style.transform = `translate(${canvasPan.x}px,${canvasPan.y}px) scale(${canvasScale})`;
+      const zoomLabel = container.querySelector("#cv-zoom-reset");
+      if (zoomLabel) zoomLabel.textContent = `${Math.round(canvasScale * 100)}%`;
+    }, { passive: false, signal: canvasAbort.signal });
+
     board.querySelectorAll("[data-canvas-id]").forEach((el) => {
       el.addEventListener("pointerdown", (e) => {
         if (e.target.closest("button")) return;
         e.stopPropagation();
+        board.focus({ preventScroll: true });
         const cid = el.getAttribute("data-canvas-id");
         draggingNode = cur.nodes.find((n) => n.id === cid) || null;
         lastPt = { x: e.clientX, y: e.clientY };
@@ -1622,6 +1678,7 @@ export function render(container, { store, lifeState, shell, esc }) {
     });
 
     board.addEventListener("pointerdown", (e) => {
+      board.focus({ preventScroll: true });
       if (e.target === board || e.target.id === "kv-canvas-world") {
         panning = true;
         lastPt = { x: e.clientX, y: e.clientY };

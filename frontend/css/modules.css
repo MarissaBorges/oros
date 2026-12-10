@@ -605,6 +605,23 @@ html[data-route="immersion"][data-immersion-zen="true"] .immersion-stage {
   flex-direction: column;
   gap: 8px;
 }
+.lv-props-overlay {
+  position: fixed;
+  z-index: 1200;
+  top: 84px;
+  left: 50%;
+  width: min(760px, calc(100vw - 32px));
+  max-height: min(72vh, 680px);
+  overflow: auto;
+  transform: translateX(-50%);
+  box-shadow: 0 18px 64px rgba(0, 0, 0, .48);
+}
+.lv-dataview-result { margin: 8px 0; }
+.canvas-board:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.kv-note-menu { position: relative; }
+.kv-note-menu > summary { display: grid; place-items: center; list-style: none; cursor: pointer; }
+.kv-note-menu > summary::-webkit-details-marker { display: none; }
+.kv-note-menu-popover { position: absolute; z-index: 20; right: 0; top: calc(100% + 6px); min-width: 190px; padding: 6px; }
 .lv-props-head {
   display: flex;
   align-items: center;

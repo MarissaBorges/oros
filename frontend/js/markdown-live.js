@@ -471,7 +471,7 @@ function renderTabsBlock(inner, ctx, activeTabIdx = 0) {
                   b.type === "line"
                     ? renderSingleLineHtml(b.raw, ctx)
                     : b.type === "plugin-widget"
-                      ? renderPluginWidget(b.lang, b.inner)
+                      ? renderPluginWidget(b.lang, b.inner, ctx.queryPages)
                       : `<pre class="lv-code">${escHtml(b.raw)}</pre>`
                 )
                 .join("")
@@ -509,7 +509,7 @@ function renderMultiColumnBlock(raw, ctx) {
     </div>`;
 }
 
-function renderPluginWidget(lang, inner) {
+function renderPluginWidget(lang, inner, queryPages = []) {
   const icons = {
     dataview: "table_chart",
     dataviewjs: "javascript",
@@ -518,6 +518,7 @@ function renderPluginWidget(lang, inner) {
     tracker: "analytics",
     chart: "bar_chart",
   };
+  const result = renderDataviewResult(lang, inner, queryPages);
   return `
     <div class="lv-plugin-widget">
       <div class="lv-plugin-head">
@@ -530,8 +531,80 @@ function renderPluginWidget(lang, inner) {
           <button type="button" class="lv-block-edit-btn">Editar</button>
         </div>
       </div>
+      ${result}
       <pre class="lv-plugin-code mono" hidden>${escHtml(inner)}</pre>
     </div>`;
+}
+
+function renderDataviewResult(lang, source, pages) {
+  if (lang !== "dataview" && lang !== "dataviewjs") return "";
+  const query = String(source || "").trim();
+  const supported = lang === "dataview"
+    ? /^(LIST|TABLE|TASK)\b/i.test(query)
+    : /\bdv\.(list|table|taskList)\s*\(/i.test(query);
+  if (!supported) return `<div class="lv-dataview-result lv-muted">Consulta ${escHtml(lang)} fora do subconjunto suportado. O código está disponível em “Ver código”.</div>`;
+  const available = (pages || []).filter((page) => page.ext === ".md");
+  const sourceMatch = query.match(/\bFROM\s+("[^"]+"|'[^']+'|#[\w/-]+)/i) || query.match(/dv\.pages\(\s*(["'][^"']+["'])\s*\)/i);
+  const sourceValue = sourceMatch?.[1]?.replace(/^['"]|['"]$/g, "") || "";
+  let rows = available;
+  if (sourceValue.startsWith("#")) {
+    const tag = sourceValue.slice(1).toLowerCase();
+    rows = rows.filter((page) => (page.tags || []).some((item) => String(item).toLowerCase() === tag));
+  } else if (sourceValue) {
+    const folder = sourceValue.replace(/^\//, "").toLowerCase();
+    rows = rows.filter((page) => String(page.folder || "").toLowerCase() === folder || String(page.folder || "").toLowerCase().startsWith(`${folder}/`));
+  }
+  const where = query.match(/\bWHERE\s+([\w.-]+)\s*(=|!=|>=|<=|>|<)\s*("[^"]*"|'[^']*'|\d+(?:\.\d+)?|true|false)/i);
+  if (where) {
+    const [, key, op, rawValue] = where;
+    const expected = rawValue.replace(/^['"]|['"]$/g, "");
+    rows = rows.filter((page) => {
+      const value = key === "file.name" ? page.stem : key === "file.folder" ? page.folder : key === "file.path" ? page.path : page.frontmatter?.[key];
+      if (op === "=") return String(value ?? "").toLowerCase() === expected.toLowerCase();
+      if (op === "!=") return String(value ?? "").toLowerCase() !== expected.toLowerCase();
+      const a = Number(value), b = Number(expected);
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+      return op === ">" ? a > b : op === "<" ? a < b : op === ">=" ? a >= b : a <= b;
+    });
+  }
+  const sort = query.match(/\bSORT\s+([\w.-]+)(?:\s+(ASC|DESC))?/i);
+  if (sort) {
+    const [, key, direction] = sort;
+    rows = [...rows].sort((a, b) => {
+      const value = (page) => key === "file.name" ? page.stem : key === "file.folder" ? page.folder : key === "file.path" ? page.path : page.frontmatter?.[key];
+      return String(value(a) ?? "").localeCompare(String(value(b) ?? ""), "pt-BR", { numeric: true }) * (direction?.toUpperCase() === "DESC" ? -1 : 1);
+    });
+  }
+  const limit = query.match(/\bLIMIT\s+(\d+)/i);
+  if (limit) rows = rows.slice(0, Number(limit[1]));
+
+  let columns = [];
+  const table = query.match(/^TABLE(?:\s+WITHOUT\s+ID)?\s+(.+?)\s+FROM\b/i);
+  if (table) columns = table[1].split(",").map((part) => part.trim());
+  const jsTable = lang === "dataviewjs" && /dv\.table\s*\(/.test(query);
+  const jsList = lang === "dataviewjs" && /dv\.list\s*\(/.test(query);
+  const isList = /^LIST\b/i.test(query) || jsList;
+  const isTask = /^TASK\b/i.test(query) || /dv\.taskList\s*\(/.test(query);
+  if (isTask) {
+    const tasks = rows.flatMap((page) => (page.content || "").split(/\r?\n/).map((line) => ({ page, line: line.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/) })).filter((item) => item.line));
+    if (!tasks.length) return `<div class="lv-dataview-result lv-muted">Nenhuma tarefa encontrada (${rows.length} notas consultadas).</div>`;
+    return `<ul class="lv-dataview-result">${tasks.map(({ page, line }) => `<li>${line[1].toLowerCase() === "x" ? "☑" : "☐"} ${escHtml(line[2])} <span class="lv-muted">— ${escHtml(page.stem)}</span></li>`).join("")}</ul>`;
+  }
+  if (isList) {
+    const property = (jsList ? query.match(/\.map\(\s*(?:p|page)\s*=>\s*(?:p|page)\.([\w.]+)/)?.[1] : query.match(/^LIST\s+([\w.]+)/i)?.[1]) || "file.name";
+    const value = (page) => property === "file.name" ? page.stem : property === "file.link" ? page.stem : property === "file.path" ? page.path : property === "file.folder" ? page.folder : property === "file.tags" || property === "tags" ? (page.tags || []).join(", ") : page.frontmatter?.[property] ?? "";
+    return rows.length ? `<ul class="lv-dataview-result">${rows.map((page) => `<li>${escHtml(String(value(page)))}</li>`).join("")}</ul>` : `<div class="lv-dataview-result lv-muted">Consulta executada: 0 notas.</div>`;
+  }
+  if (jsTable) {
+    const labelList = query.match(/dv\.table\s*\(\s*\[([^\]]*)\]/s)?.[1];
+    const fields = labelList ? labelList.split(",").map((part) => part.trim().replace(/^['"]|['"]$/g, "")).filter(Boolean) : [];
+    if (fields.length) columns = fields;
+  }
+  const jsFieldList = jsTable ? query.match(/\.map\(\s*(?:p|page)\s*=>\s*\[([^\]]*)\]\s*\)/s)?.[1] : "";
+  const jsFields = jsFieldList ? jsFieldList.split(",").map((part) => part.trim().replace(/^(?:p|page)\./, "").replace(/^['"]|['"]$/g, "")) : [];
+  if (!columns.length) columns = ["file.name", "file.folder", "file.tags"];
+  const fieldValue = (page, key) => key === "file.name" || key === "file.link" ? page.stem : key === "file.path" ? page.path : key === "file.folder" ? page.folder : key === "file.tags" || key === "tags" ? (page.tags || []).join(", ") : page.frontmatter?.[key] ?? "";
+  return `<div class="lv-dataview-result lv-table-scroll"><table class="lv-table"><thead><tr>${columns.map((column) => `<th>${escHtml(column.replace(/^file\./, ""))}</th>`).join("")}</tr></thead><tbody>${rows.map((page) => `<tr>${columns.map((column, idx) => `<td>${escHtml(String(fieldValue(page, jsFields[idx] || column)))}</td>`).join("")}</tr>`).join("")}</tbody></table>${rows.length ? "" : `<div class="lv-muted">Consulta executada: 0 notas.</div>`}</div>`;
 }
 
 function renderTableBlock(raw, ctx, { borderless = false, editing = false } = {}) {
@@ -640,7 +713,7 @@ function renderBlockStatic(block, ctx, options = {}) {
     case "multi-column":
       return renderMultiColumnBlock(block.raw, ctx);
     case "plugin-widget":
-      return renderPluginWidget(block.lang, block.inner);
+      return renderPluginWidget(block.lang, block.inner, ctx.queryPages);
     case "code":
       return `
         <div class="lv-code-wrap">
@@ -663,6 +736,7 @@ function renderBlockStatic(block, ctx, options = {}) {
 export function mountLiveMarkdownEditor(container, {
   content = "",
   hiddenProperties = ["banner_position", "cssclasses"],
+  queryPages = [],
   resolveAsset = null,
   onChange = () => {},
   onOutlineChange = () => {},
@@ -681,7 +755,7 @@ export function mountLiveMarkdownEditor(container, {
   let showHiddenProps = false;
   let tabStateByBlock = {};
 
-  const inlineCtx = { resolveAsset };
+  const inlineCtx = { resolveAsset, queryPages };
   const cssClasses = Array.isArray(state.props.cssclasses)
     ? state.props.cssclasses.map((c) => String(c).toLowerCase())
     : String(state.props.cssclasses || "").toLowerCase().split(/\s+/);
@@ -740,19 +814,20 @@ export function mountLiveMarkdownEditor(container, {
         </div>`;
     }
 
-    if (state.hasFrontmatter || state.entries.length) {
+    if ((state.hasFrontmatter || state.entries.length) && propsExpanded) {
       const hiddenSet = new Set(hiddenProperties || []);
       const visibleEntries = state.entries.filter((e) => showHiddenProps || !hiddenSet.has(e.key));
       const hiddenCount = state.entries.length - state.entries.filter((e) => !hiddenSet.has(e.key)).length;
 
       html += `
-        <div class="lv-props-card">
+        <div class="lv-props-card lv-props-overlay" role="dialog" aria-label="Propriedades da nota">
           <div class="lv-props-head">
             <button type="button" id="lv-toggle-props" class="lv-props-toggle">
               <span class="material-symbols-outlined" aria-hidden="true">${propsExpanded ? "expand_more" : "chevron_right"}</span>
               <span class="kicker">PROPRIEDADES (${visibleEntries.length})</span>
             </button>
             <div class="chip-row">
+              <button type="button" id="lv-props-close" class="icon-btn" title="Fechar propriedades"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
               ${hiddenCount > 0 && propsExpanded ? `<button type="button" id="lv-props-hidden" class="btn btn-sm btn-ghost">${showHiddenProps ? "Ocultar sistema" : `+${hiddenCount} ocultas`}</button>` : ""}
               ${propsExpanded ? `<button type="button" id="lv-props-raw-btn" class="btn btn-sm btn-ghost">${propsRawMode ? "Visual" : "YAML"}</button>` : ""}
               ${propsExpanded && !propsRawMode ? `<button type="button" id="lv-props-add-btn" class="btn btn-sm btn-ghost">+ Propriedade</button>` : ""}
@@ -865,6 +940,10 @@ export function mountLiveMarkdownEditor(container, {
   function bindHeaderEvents() {
     container.querySelector("#lv-toggle-props")?.addEventListener("click", () => {
       propsExpanded = !propsExpanded;
+      render();
+    });
+    container.querySelector("#lv-props-close")?.addEventListener("click", () => {
+      propsExpanded = false;
       render();
     });
     container.querySelector("#lv-props-hidden")?.addEventListener("click", () => {
@@ -1247,6 +1326,10 @@ export function mountLiveMarkdownEditor(container, {
 
   return {
     getContent: buildFullContent,
+    setPropertiesOpen(flag) {
+      propsExpanded = Boolean(flag);
+      render();
+    },
     setSourceMode(flag) {
       sourceMode = Boolean(flag);
       activeIdx = -1;
