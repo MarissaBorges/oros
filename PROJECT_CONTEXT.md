@@ -12,8 +12,8 @@
 ## 2. Technology stack
 - Languages: Python 3.12 (`>=3.12,<3.14`), vanilla JS/HTML/CSS (13 OKLCH themes), Node.js (`@whiskeysockets/baileys`).
 - Frameworks: Django (`django>=5`, 6.1.3), Pydantic v2 (`>=2.7`), vendored OpenJarvis (`vendor/OpenJarvis/src`).
-- Infra: SQLite (WAL + FTS5), Ollama CUDA, `llama.cpp` (`1.1.0-dev`, CUDA `sm_75`, GTX 1650 4 GB), PipeWire, Hyprland, PyYAML.
-- Tooling: `uv` (`uv.lock`), `pytest>=8`, `httpx`, `requests`, `faster-whisper`, `piper-tts`, `edge-tts`.
+- Infra: SQLite (WAL + FTS5), Ollama CUDA, `llama.cpp` (`1.1.0-dev`, CUDA `sm_75`, GTX 1650 4 GB), PipeWire, Hyprland, PyYAML; SearXNG, Redis, Qdrant (Research Runtime, via Docker).
+- Tooling: `uv` (`uv.lock`), `pytest>=8`, `httpx`, `requests`, `faster-whisper`, `piper-tts`, `edge-tts`, `trafilatura`, `beautifulsoup4`, `qdrant-client`, `redis`, `crawl4ai`.
 
 ## 3. Architecture
 - Entry points: `backend/manage.py` & `urls.py` (Django REST/SSE + SPA), `backend/app/{bootstrap,lifecycle}.py` (modular lifecycle), `backend/wake_daemon.py` (PipeWire wake daemon), `services/spector-whatsapp-bridge/` (Node Baileys bridge).
@@ -60,7 +60,7 @@
 - Local services: `ollama.service`, `oros-server.service`, `oros-wake.service`, Baileys bridge (`services/spector-whatsapp-bridge/`).
 
 ## 8. Current capabilities
-- Implemented: Etapa 1 foundation ([etapa-1-wbs.md](.session-manager/notes/etapa-1-wbs.md)); Etapa 2 runtime, tools & `InferenceManager` ([etapa-2-wbs.md](.session-manager/notes/etapa-2-wbs.md)); Full-Duplex Voice Runtime ([docs/voice/README.md](docs/voice/README.md)); Spector F00–F20 offline + Baileys bridge ([docs/spector/OPERATIONS.md](docs/spector/OPERATIONS.md)); Frontend v2 + Vault Bridge ([docs/FRONTEND_V2_MIGRATION.md](docs/FRONTEND_V2_MIGRATION.md)).
+- Implemented: Etapa 1 foundation ([etapa-1-wbs.md](.session-manager/notes/etapa-1-wbs.md)); Etapa 2 runtime, tools & `InferenceManager` ([etapa-2-wbs.md](.session-manager/notes/etapa-2-wbs.md)); Full-Duplex Voice Runtime ([docs/voice/README.md](docs/voice/README.md)); Spector F00–F20 offline + Baileys bridge ([docs/spector/OPERATIONS.md](docs/spector/OPERATIONS.md)); Frontend v2 + Vault Bridge ([docs/FRONTEND_V2_MIGRATION.md](docs/FRONTEND_V2_MIGRATION.md)); O.R.O.S. Research Runtime (Answer Engine + Search as Code + Evidence Graph + Knowledge Memory) com SearXNG/Redis/Qdrant, busca paralela, recuperação híbrida BM25+semântica, streaming SSE `/api/research/stream`, checkpoints SHA-256 no Vault ([ADR-0007](.session-manager/decisions/0007-research-runtime-answer-engine.md)).
 - Pending: `OROS-F27` real-mic WER corpus & live PipeWire/Ollama/OpenAI voice checks ([LIMITATIONS_AND_PENDENCIES.md](docs/voice/LIMITATIONS_AND_PENDENCIES.md)); Spector external checks (`SPECTOR-VAL-01`, live WhatsApp QR, browser visual audit); `OROS-UI-V2-01` Knowledge polish; legacy Django/OpenJarvis unification.
 - Planned: Cloud enhancements, semantic memory, broad MCP ecosystem ([docs/ROADMAP.md](docs/ROADMAP.md)).
 

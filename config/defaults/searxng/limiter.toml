@@ -1,0 +1,9 @@
+# Rate limiter para o SearXNG do O.R.O.S.
+[global]
+limit_rate = 1000
+
+[backend]
+limit_rate = 1000
+
+[frontend]
+limit_rate = 1000

@@ -9,6 +9,7 @@ services:
     environment:
       - SEARXNG_BASE_URL=${SEARXNG_BASE_URL}
       - SEARXNG_SECRET=${SEARXNG_SECRET}
+      - SEARXNG_CONTACT_URL=${SEARXNG_CONTACT_URL}
     restart: unless-stopped
     networks:
       - oros-research
