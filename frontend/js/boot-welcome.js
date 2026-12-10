@@ -18,7 +18,6 @@ export const BOOT_STYLES = [
   { id: "waveform-lock", name: "Sintonia Acústica 14.8 Hz", cat: "JARVIS / Core", tag: "ÁUDIO", desc: "Espectro harmônico travando na frequência portadora do núcleo." },
 
   // Portadas do OROS Atual (13 Canvas HD)
-  { id: "synaptic", name: "Sincronização Sináptica HD", cat: "Canvas Sci-Fi", tag: "NEURAL", desc: "Filamentos neurais convergem em Canvas para acender o núcleo." },
   { id: "artemis-telemetry", name: "Artemis Launch Sequence", cat: "Canvas Sci-Fi", tag: "AEROSPACE", desc: "Arco telemétrico aeroespacial, checklist nominal e leitura de prontidão." },
   { id: "monolith-slice", name: "Monolith Reveal", cat: "Canvas Sci-Fi", tag: "EDITORIAL", desc: "Corte arquitetônico minimalista com feixe luminoso e assinatura OROS." },
   { id: "brutalist-bios", name: "IND.GRID Terminal BIOS", cat: "Terminal", tag: "SECTOR_7", desc: "Log de inicialização em grade brutalista com autoridade verificada." },
@@ -37,7 +36,6 @@ export const BOOT_STYLES = [
 ];
 
 export const CANVAS_BOOT_IDS = new Set([
-  "synaptic",
   "artemis-telemetry",
   "monolith-slice",
   "brutalist-bios",
@@ -197,25 +195,117 @@ function playCanvasBootSequence({ overlayEl, bootStyle, speed, store, fast, task
       const cy = h / 2;
 
       if (bootStyle === "singularity") {
+        const collapseEase = p < 0.55 ? p / 0.55 : 1;
+        const explodeEase = p > 0.55 ? (p - 0.55) / 0.45 : 0;
+
         for (const pt of seeds) {
-          const radius = pt.r * (1 - ease * 0.88) + 14;
-          const angle = pt.a + p * 6.5 * pt.spd;
+          const angle = pt.a + p * 10 * pt.spd + collapseEase * 4;
+          const r = pt.r * (1 - collapseEase * 0.92) + 6;
+          const x = cx + Math.cos(angle) * r;
+          const y = cy + Math.sin(angle) * r * 0.55;
+          const size = pt.sz * (1 - collapseEase * 0.7) + 0.5;
+
           ctx.beginPath();
           ctx.fillStyle = pt.sz > 2 ? accent : accent2;
-          ctx.globalAlpha = 0.25 + p * 0.75;
-          ctx.arc(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius * 0.62, pt.sz, 0, Math.PI * 2);
+          ctx.globalAlpha = 0.35 + collapseEase * 0.5;
+          ctx.arc(x, y, size, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (collapseEase > 0.3) {
+            ctx.beginPath();
+            ctx.moveTo(cx + Math.cos(pt.a) * pt.r, cy + Math.sin(pt.a) * pt.r * 0.55);
+            ctx.lineTo(x, y);
+            ctx.strokeStyle = accent;
+            ctx.globalAlpha = 0.15 + collapseEase * 0.25;
+            ctx.lineWidth = 0.8;
+            ctx.stroke();
+          }
+        }
+
+        const horizonRad = 30 + (1 - collapseEase) * 120;
+        ctx.beginPath();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 3;
+        ctx.globalAlpha = 0.6 + collapseEase * 0.4;
+        ctx.arc(cx, cy, horizonRad, 0, Math.PI * 2);
+        ctx.stroke();
+
+        const coreRad = 4 + collapseEase * 16 + explodeEase * 10;
+        const gCore = ctx.createRadialGradient(cx, cy, 1, cx, cy, coreRad);
+        gCore.addColorStop(0, "#0a0a0a");
+        gCore.addColorStop(0.35, accent);
+        gCore.addColorStop(0.7, accent2);
+        gCore.addColorStop(1, "transparent");
+        ctx.fillStyle = gCore;
+        ctx.globalAlpha = 0.9;
+        ctx.beginPath();
+        ctx.arc(cx, cy, coreRad, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (collapseEase > 0.6) {
+          const tension = (collapseEase - 0.6) / 0.4;
+          const gFlash = ctx.createRadialGradient(cx, cy, 2, cx, cy, 60 * tension);
+          gFlash.addColorStop(0, "#ffffff");
+          gFlash.addColorStop(0.5, accent);
+          gFlash.addColorStop(1, "transparent");
+          ctx.fillStyle = gFlash;
+          ctx.globalAlpha = tension * 0.8;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 60 * tension, 0, Math.PI * 2);
           ctx.fill();
         }
-        const flash = p > 0.78 ? (p - 0.78) / 0.22 : 0;
-        const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, 42 + flash * 180);
-        g.addColorStop(0, "#ffffff");
-        g.addColorStop(0.3, accent);
-        g.addColorStop(1, "transparent");
-        ctx.fillStyle = g;
-        ctx.globalAlpha = 0.85;
-        ctx.beginPath();
-        ctx.arc(cx, cy, 42 + flash * 180, 0, Math.PI * 2);
-        ctx.fill();
+
+        if (explodeEase > 0) {
+          const shockR = 20 + explodeEase * Math.min(w, h) * 0.9;
+          const gShock = ctx.createRadialGradient(cx, cy, 2, cx, cy, shockR);
+          gShock.addColorStop(0, "rgba(255,255,255,0.9)");
+          gShock.addColorStop(0.25, "rgba(0,240,255,0.5)");
+          gShock.addColorStop(1, "transparent");
+          ctx.fillStyle = gShock;
+          ctx.globalAlpha = 0.85 * (1 - explodeEase * 0.4);
+          ctx.beginPath();
+          ctx.arc(cx, cy, shockR, 0, Math.PI * 2);
+          ctx.fill();
+
+          for (let i = 0; i < 12; i++) {
+            const a = (i / 12) * Math.PI * 2 + explodeEase * 0.5;
+            const dist = explodeEase * 260;
+            const ex = cx + Math.cos(a) * dist;
+            const ey = cy + Math.sin(a) * dist;
+            const s = 3 * (1 - explodeEase * 0.5);
+            ctx.beginPath();
+            ctx.fillStyle = i % 2 === 0 ? accent : accent2;
+            ctx.globalAlpha = 0.95 - explodeEase;
+            ctx.arc(ex, ey, s, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(cx + Math.cos(a) * 20, cy + Math.sin(a) * 20);
+            ctx.lineTo(ex, ey);
+            ctx.strokeStyle = i % 2 === 0 ? accent : accent2;
+            ctx.globalAlpha = 0.4 * (1 - explodeEase);
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          }
+        }
+
+        if (explodeEase > 0.15) {
+          const txtAlpha = Math.min(1, (explodeEase - 0.15) / 0.35);
+          const scaleTxt = 1 + (1 - txtAlpha) * 0.8;
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(scaleTxt, scaleTxt);
+          ctx.font = "700 34px JetBrains Mono, monospace";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = "#ffffff";
+          ctx.globalAlpha = txtAlpha * 0.95;
+          ctx.fillText("SINGULARIDADE COLAPSADA", 0, 8);
+          ctx.font = "500 13px JetBrains Mono, monospace";
+          ctx.fillStyle = accent;
+          ctx.globalAlpha = txtAlpha * 0.7;
+          ctx.fillText("NÚCLEO REINICIADO · O.R.O.S. v2 ONLINE", 0, 30);
+          ctx.restore();
+        }
       } else if (bootStyle === "dyson") {
         for (let i = 0; i < 6; i++) {
           ctx.save?.();
@@ -313,65 +403,152 @@ function playCanvasBootSequence({ overlayEl, bootStyle, speed, store, fast, task
         }
       } else if (bootStyle === "decrypt") {
         const target = "O R O S   N E U R A L   C O R E";
-        const chars = "01#$%@&*∆ΩΣλ";
+        const chars = "01#$%@&*∆ΩΣλ◊▩▤▥▦▧▨▩";
+        const gridRows = 14;
+        const gridCols = 24;
+        const cellW = w / gridCols;
+        const cellH = h / gridRows;
+
+        // Matriz de glifos caindo ao redor (estilo cripto/quantum)
+        ctx.fillStyle = accent2;
+        ctx.globalAlpha = 0.12;
+        ctx.font = `600 ${Math.max(10, cellH * 0.85)}px JetBrains Mono, monospace`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        for (let r = 0; r < gridRows; r++) {
+          for (let c = 0; c < gridCols; c++) {
+            const seed = (r * 13 + c * 7 + Math.floor(now / 60)) % chars.length;
+            const yy = cellH * r + cellH / 2 + Math.sin(now * 0.002 + r) * 12;
+            const isTargetZone = Math.abs(cy - yy) < cellH * 2 && Math.abs(cx - (cellW * c + cellW / 2)) < cellW * 2;
+            ctx.globalAlpha = isTargetZone ? 0.0 : 0.10;
+            ctx.fillStyle = isTargetZone ? "transparent" : accent2;
+            ctx.fillText?.(chars[seed], cellW * c + cellW / 2, yy);
+          }
+        }
+
+        // Linhas de decodização horizontal convergindo para o centro
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1.2;
+        for (let i = 0; i < 6; i++) {
+          const yy = cy - 60 + i * 24;
+          const len = ease * 340;
+          ctx.beginPath();
+          ctx.moveTo(cx - len, yy);
+          ctx.lineTo(cx + len, yy);
+          ctx.globalAlpha = 0.35 + (i % 2) * 0.15;
+          ctx.stroke();
+        }
+
+        // Texto alvo com scramble quântico progressivo
         let out = "";
         for (let i = 0; i < target.length; i++) {
           if (target[i] === " ") out += " ";
-          else if (p > (i / target.length) * 0.82) out += target[i];
-          else out += chars[(i * 7 + Math.floor(now / 45)) % chars.length];
+          else if (p > (i / target.length) * 0.78) out += target[i];
+          else out += chars[(i * 9 + Math.floor(now / 40)) % chars.length];
         }
-        ctx.font = "600 24px JetBrains Mono, monospace";
+        ctx.font = "700 28px JetBrains Mono, monospace";
         ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = accent;
+        ctx.globalAlpha = 0.98;
+        ctx.fillText?.(out, cx, cy - 10);
+
+        // Barra de progresso de decriptação
+        ctx.fillStyle = accent2;
+        ctx.globalAlpha = 0.30;
+        ctx.fillRect(cx - 200, cy + 34, 400 * ease, 3);
         ctx.fillStyle = accent;
         ctx.globalAlpha = 0.95;
-        ctx.fillText?.(out, cx, cy);
-        ctx.fillStyle = accent2;
-        ctx.globalAlpha = 0.35;
-        ctx.fillRect(cx - 180, cy + 22, 360 * ease, 2);
+        ctx.fillRect(cx - 200, cy + 34, 400 * ease, 3);
+
         ctx.textAlign = "start";
+        ctx.textBaseline = "alphabetic";
       } else if (bootStyle === "lidar") {
+        const maxR = Math.min(w, h) * 0.18;
         const scanY = cy - 150 + ease * 300;
-        for (let row = -6; row <= 6; row++) {
-          const ry = cy + row * 22;
-          if (ry > scanY) continue;
+        const rings = 6;
+        // Varredura volumétrica com múltiplas varreduras concêntricas
+        for (let r = 1; r <= rings; r++) {
+          const rad = maxR * (r / rings);
           ctx.beginPath();
-          for (let col = -9; col <= 9; col++) {
-            const x = cx + col * 24;
-            const dist = Math.hypot(col * 24, row * 22);
-            const dome = Math.max(0, 1 - dist / 180) * -48;
+          ctx.strokeStyle = r % 2 === 0 ? accent2 : accent;
+          ctx.lineWidth = 1.2;
+          ctx.globalAlpha = 0.18 + (r / rings) * 0.25;
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        for (let row = -8; row <= 8; row++) {
+          const ry = cy + row * 20;
+          if (ry > scanY + 40) continue;
+          ctx.beginPath();
+          for (let col = -10; col <= 10; col++) {
+            const x = cx + col * 22;
+            const dist = Math.hypot(col * 22, row * 20);
+            const dome = Math.max(0, 1 - dist / 200) * -40;
             const y = ry + dome;
-            if (col === -9) ctx.moveTo(x, y);
+            if (col === -10) ctx.moveTo(x, y);
             else ctx.lineTo(x, y);
           }
           ctx.strokeStyle = accent;
-          ctx.globalAlpha = 0.45;
-          ctx.lineWidth = 1.2;
+          ctx.globalAlpha = 0.5 + Math.sin(p * Math.PI + row * 0.3) * 0.2;
+          ctx.lineWidth = 1.4;
           ctx.stroke();
         }
+        // Laser de varredura principal
         ctx.strokeStyle = accent2;
-        ctx.globalAlpha = 0.9;
-        ctx.lineWidth = 2;
+        ctx.globalAlpha = 0.95;
+        ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.moveTo(cx - 240, scanY);
-        ctx.lineTo(cx + 240, scanY);
+        ctx.moveTo(cx - 260, scanY);
+        ctx.lineTo(cx + 260, scanY);
         ctx.stroke();
+        // Ponto focal do laser
+        ctx.fillStyle = "#ffffff";
+        ctx.globalAlpha = 0.9;
+        ctx.beginPath();
+        ctx.arc(cx + Math.sin(p * Math.PI * 4) * 120, scanY, 4, 0, Math.PI * 2);
+        ctx.fill();
       } else if (bootStyle === "fission") {
+        const maxR = Math.min(w, h) * 0.22;
         for (const pt of seeds) {
-          const r = ease * pt.r * 1.1;
+          const r = ease * pt.r * 1.15;
           const x = cx + Math.cos(pt.a) * r;
           const y = cy + Math.sin(pt.a) * r;
+          // Arco energético da partícula até o centro
           ctx.beginPath();
           ctx.moveTo(cx, cy);
           ctx.lineTo(x, y);
           ctx.strokeStyle = pt.sz > 2 ? accent : accent2;
-          ctx.globalAlpha = (1 - p * 0.5) * 0.22;
+          ctx.globalAlpha = (1 - p * 0.4) * 0.30;
+          ctx.lineWidth = 1.5;
           ctx.stroke();
+          // Partícula com rastro
           ctx.beginPath();
           ctx.fillStyle = accent;
-          ctx.globalAlpha = 0.9;
-          ctx.arc(x, y, pt.sz * 1.2, 0, Math.PI * 2);
+          ctx.globalAlpha = 0.95;
+          ctx.arc(x, y, pt.sz * 1.4, 0, Math.PI * 2);
+          ctx.fill();
+          // Brilho ao redor da partícula
+          const g = ctx.createRadialGradient(x, y, 1, x, y, pt.sz * 4);
+          g.addColorStop(0, accent);
+          g.addColorStop(1, "transparent");
+          ctx.fillStyle = g;
+          ctx.globalAlpha = 0.5;
+          ctx.beginPath();
+          ctx.arc(x, y, pt.sz * 4, 0, Math.PI * 2);
           ctx.fill();
         }
+        // Núcleo central pulsante
+        const corePulse = 6 + Math.sin(p * Math.PI * 6) * 4;
+        const gCore = ctx.createRadialGradient(cx, cy, 1, cx, cy, corePulse);
+        gCore.addColorStop(0, "#ffffff");
+        gCore.addColorStop(0.4, accent);
+        gCore.addColorStop(1, "transparent");
+        ctx.fillStyle = gCore;
+        ctx.globalAlpha = 0.9;
+        ctx.beginPath();
+        ctx.arc(cx, cy, corePulse * 1.5, 0, Math.PI * 2);
+        ctx.fill();
       } else if (bootStyle === "artemis-telemetry") {
         const pct = Math.round(ease * 100);
         ctx.strokeStyle = accent;
@@ -475,16 +652,41 @@ function playCanvasBootSequence({ overlayEl, bootStyle, speed, store, fast, task
           ctx.fillText?.(ln, bx + 18, by + 32 + idx * 24);
         });
       } else if (bootStyle === "solaris") {
-        for (let ring = 0; ring < 5; ring++) {
-          const rad = 46 + ring * 26;
+        const maxR = Math.min(w, h) * 0.26;
+        // Anéis concêntricos carregando radialmente com rotação
+        for (let ring = 0; ring < 7; ring++) {
+          const rad = 36 + ring * 24;
+          const rot = p * Math.PI * 2 * (ring % 2 === 0 ? 0.5 : -0.3);
           ctx.beginPath();
           ctx.strokeStyle = ring % 2 === 0 ? accent : accent2;
-          ctx.lineWidth = ring === 1 ? 4 : 1.6;
-          ctx.globalAlpha = 0.85 - ring * 0.1;
-          ctx.arc(cx, cy, rad, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, ease * (1.25 - ring * 0.08)));
+          ctx.lineWidth = ring === 2 ? 5 : 1.8;
+          ctx.globalAlpha = 0.9 - ring * 0.1;
+          ctx.arc(cx, cy, rad, -Math.PI / 2 + rot, -Math.PI / 2 + rot + Math.PI * 2 * Math.min(1, ease * (1.15 - ring * 0.06)));
           ctx.stroke();
         }
-        ctx.font = "600 13px JetBrains Mono, monospace";
+        // Núcleo solar brilhante
+        const sunR = 14 + Math.sin(p * Math.PI * 4) * 4;
+        const gSun = ctx.createRadialGradient(cx, cy, 1, cx, cy, sunR);
+        gSun.addColorStop(0, "#ffffff");
+        gSun.addColorStop(0.5, accent);
+        gSun.addColorStop(1, "transparent");
+        ctx.fillStyle = gSun;
+        ctx.globalAlpha = 0.95;
+        ctx.beginPath();
+        ctx.arc(cx, cy, sunR * 2, 0, Math.PI * 2);
+        ctx.fill();
+        // Raios solares
+        for (let s = 0; s < 12; s++) {
+          const a = (s / 12) * Math.PI * 2 + p * 0.5;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a) * sunR * 2, cy + Math.sin(a) * sunR * 2);
+          ctx.lineTo(cx + Math.cos(a) * maxR * 0.85, cy + Math.sin(a) * maxR * 0.85);
+          ctx.strokeStyle = accent;
+          ctx.globalAlpha = 0.25 + ease * 0.3;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+        ctx.font = "600 14px JetBrains Mono, monospace";
         ctx.textAlign = "center";
         ctx.fillStyle = accent;
         ctx.globalAlpha = 0.95;

@@ -96,6 +96,11 @@ async function boot() {
     initTasks.forEach((fn) => fn());
   }
 
+  // Garante navegação para a rota atual após o boot.
+  // Nos estilos de boot DOM (jarvis-hud e afins) as initTasks não são executadas
+  // durante o boot, então o view-root ficaria vazio sem esta chamada.
+  shell.navigateFromHash();
+
   let alreadySeenWelcome = false;
   try {
     alreadySeenWelcome = localStorage.getItem(WELCOME_SEEN_KEY) === "1";

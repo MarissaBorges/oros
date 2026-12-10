@@ -39,6 +39,12 @@ export const IMMERSION_FX_MODES = [
     tag: "SERENO",
     desc: "Aura bioluminescente em expansão rítmica minimalista para imersão profunda sem ruído.",
   },
+  {
+    id: "minimal",
+    name: "Minimal",
+    tag: "LIMPO",
+    desc: "Sem efeitos visuais adicionais. Apenas o Núcleo e os quadrantes.",
+  },
 ];
 
 function readThemePalette(life) {

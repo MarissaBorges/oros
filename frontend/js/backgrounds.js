@@ -90,6 +90,10 @@ export class OrosBackgroundEngine {
     }
     this._cachedColors = this._readColors();
 
+    this.immersionMode = false;
+    this._checkImmersion();
+    setInterval(() => this._checkImmersion(), 1000);
+
     this._onResize = () => {
       this.resize();
       this._seed(this.mode);
@@ -131,6 +135,10 @@ export class OrosBackgroundEngine {
     this.resize();
     this._seed(this.mode);
     this.start();
+  }
+
+  _checkImmersion() {
+    this.immersionMode = !!document.querySelector("[data-immersion-active]");
   }
 
   resize() {
@@ -1026,8 +1034,8 @@ export class OrosBackgroundEngine {
     }
 
     if (this.mode === "ferrofluid") {
-      const cx = w * 0.5;
-      const cy = h * 0.5;
+      const cx = this.immersionMode ? this.pointer.x : w * 0.5;
+      const cy = this.immersionMode ? this.pointer.y : h * 0.5;
       const pullAng = Math.atan2(this.pointer.y - cy, this.pointer.x - cx);
       const pullDist = Math.min(1, Math.hypot(this.pointer.x - cx, this.pointer.y - cy) / (Math.max(w, h) * 0.45));
       for (let layer = 0; layer < 4; layer++) {
@@ -1054,8 +1062,8 @@ export class OrosBackgroundEngine {
     }
 
     if (this.mode === "gravity-orbits") {
-      const cx = w * 0.5 + (this.pointer.x - w * 0.5) * 0.16;
-      const cy = h * 0.5 + (this.pointer.y - h * 0.5) * 0.16;
+      const cx = this.immersionMode ? this.pointer.x : w * 0.5 + (this.pointer.x - w * 0.5) * 0.16;
+      const cy = this.immersionMode ? this.pointer.y : h * 0.5 + (this.pointer.y - h * 0.5) * 0.16;
       const dir = this.lifeState === "listening" ? -1 : 1;
       for (let i = 0; i < this.orbiters.length; i++) {
         const o = this.orbiters[i];
