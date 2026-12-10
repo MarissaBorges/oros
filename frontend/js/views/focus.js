@@ -158,7 +158,7 @@ export function render(container, { store, shell, esc }) {
             ${activeWindowLabel ? `<span class="badge">${esc(activeWindowLabel)}</span>` : ""}
           </div>
 
-          <div class="focus-ring-wrap ${f.running ? "focus-running" : ""} ${f.timerFloating ? "is-floating" : ""}" ${f.timerFloating && f.timerPosition ? `style="--focus-float-x:${f.timerPosition.left}px;--focus-float-y:${f.timerPosition.top}px;"` : ""} aria-label="Timer Focus flutuante">
+          <div class="focus-ring-wrap ${f.running ? "focus-running" : ""} ${f.timerFloating ? "is-floating" : ""}" ${f.timerFloating ? `style="--focus-float-x:${Math.max(8, f.timerPosition?.left ?? window.innerWidth - 220)}px;--focus-float-y:${Math.max(8, f.timerPosition?.top ?? window.innerHeight - 220)}px;"` : ""} aria-label="Timer Focus flutuante">
             <svg viewBox="0 0 220 220" style="position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);">
               <circle cx="110" cy="110" r="96" fill="none" stroke="var(--surface-high)" stroke-width="8"></circle>
             <circle id="focus-arc" cx="110" cy="110" r="96" fill="none" stroke="var(--accent-hex)" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(circ * pct).toFixed(1)} ${circ.toFixed(1)}"></circle>
