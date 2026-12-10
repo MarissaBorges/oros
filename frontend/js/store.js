@@ -18,7 +18,7 @@ export const MODULES = [
   { id: "command", label: "Command", icon: "terminal", subtitle: "TERMINAL SANDBOX · ALLOWLIST EXECUTION GATEWAY" },
   { id: "automations", label: "Automations", icon: "account_tree", subtitle: "SPECTOR, MÓDULOS O.R.O.S. & FLUXOS LOCAIS" },
   { id: "chat", label: "Chat", icon: "forum", subtitle: "CONVERSAS · PERSONA O.R.O.S. (SENHOR)" },
-  { id: "system", label: "System", icon: "monitoring", subtitle: "ARCH LINUX · HYPRLAND · GTX 1650 (4 GB VRAM)" },
+  { id: "system", label: "System", icon: "monitoring", subtitle: "TELEMETRIA DO COMPUTADOR LOCAL" },
   { id: "config", label: "Config", icon: "tune", subtitle: "OROS STUDIO · TEMAS, VOZ, IA & GUARDIAN" },
 ];
 
@@ -164,17 +164,17 @@ function createSeedState() {
       ],
     },
     hardware: {
-      os: "Arch Linux · Hyprland Wayland",
-      cpuName: "Ryzen 5 · 8 threads",
-      cpuPct: 24,
-      ramUsedGb: 11.4,
-      ramTotalGb: 32.0,
-      gpuName: "NVIDIA GTX 1650 (sm_75)",
-      vramUsedGb: 2.6,
-      vramTotalGb: 4.0,
-      diskPct: 58,
-      tempC: 42,
-      activeModel: "qwen2.5:3b (CUDA · num_ctx=4096)",
+      os: "Detectando sistema…",
+      cpuName: null,
+      cpuPct: null,
+      ramUsedGb: null,
+      ramTotalGb: null,
+      gpuName: null,
+      vramUsedGb: null,
+      vramTotalGb: null,
+      diskPct: null,
+      tempC: null,
+      activeModel: null,
     },
     projects: [
       {
@@ -630,7 +630,8 @@ class OrosStore {
           prefs: mergedPrefs,
           dashboardWidgets: { ...seed.dashboardWidgets, ...(parsed.dashboardWidgets || {}) },
           dashboardConfig: { ...seed.dashboardConfig, ...parsedDash, coverImage: coverImg, widgetOrder: order },
-          hardware: { ...seed.hardware, ...(parsed.hardware || {}) },
+          // Hardware readings are always refreshed from the local telemetry API.
+          hardware: { ...seed.hardware },
           focus: { ...seed.focus, ...(parsed.focus || {}) },
         };
       }

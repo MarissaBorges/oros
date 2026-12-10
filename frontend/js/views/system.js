@@ -10,12 +10,13 @@ export function render(container, { store, lifeState, shell, esc }) {
 
   async function refreshLiveSystem() {
     try {
-      const [statusRes, healthRes, sentRes, voiceRes, googleRes] = await Promise.allSettled([
+      const [statusRes, healthRes, sentRes, voiceRes, googleRes, telemetryRes] = await Promise.allSettled([
         apiGet("/api/status"),
         apiGet("/api/foundation/health"),
         apiGet("/api/sentinel/status"),
         apiGet("/api/voice/status"),
         apiGet("/api/google/status"),
+        apiGet("/api/system/telemetry"),
       ]);
       if (unmounted) return;
       liveSnapshot = {
@@ -24,15 +25,22 @@ export function render(container, { store, lifeState, shell, esc }) {
         sentinel: sentRes.status === "fulfilled" ? sentRes.value : null,
         voice: voiceRes.status === "fulfilled" ? voiceRes.value : null,
         google: googleRes.status === "fulfilled" ? googleRes.value : null,
+        telemetry: telemetryRes.status === "fulfilled" ? telemetryRes.value : null,
       };
-      // Atualiza hardware/services no store com dados reais quando presentes
+      const t = liveSnapshot.telemetry;
+      if (t?.ok) {
+        store.state.hardware.os = t.os || "Sistema operacional indisponível";
+        store.state.hardware.cpuName = t.cpu?.name;
+        store.state.hardware.cpuPct = t.cpu?.percent_used;
+        store.state.hardware.tempC = t.cpu?.temperature_c;
+        store.state.hardware.ramUsedGb = t.memory?.used_gb;
+        store.state.hardware.ramTotalGb = t.memory?.total_gb;
+        store.state.hardware.diskPct = t.disk?.percent_used;
+        store.state.hardware.gpuName = t.gpu?.name;
+        store.state.hardware.vramUsedGb = t.gpu?.vram_used_gb;
+        store.state.hardware.vramTotalGb = t.gpu?.vram_total_gb;
+      }
       const s = liveSnapshot.sentinel;
-      if (s?.memory?.percent_used !== undefined) {
-        store.state.hardware.ramUsedGb = Number((s.memory.used_gb ?? store.state.hardware.ramUsedGb).toFixed?.(1) || store.state.hardware.ramUsedGb);
-      }
-      if (s?.disk?.percent_used !== undefined) {
-        store.state.hardware.diskPct = Math.round(s.disk.percent_used);
-      }
       if (liveSnapshot.status?.active_model) {
         store.state.hardware.activeModel = liveSnapshot.status.active_model;
       }
@@ -76,6 +84,7 @@ export function render(container, { store, lifeState, shell, esc }) {
 
   function draw() {
     const hw = store.state.hardware;
+    const display = (value, suffix = "") => Number.isFinite(value) ? `${value}${suffix}` : "—";
     const services = store.state.services;
     const onlineCount = services.filter((s) => s.status === "online").length;
 
@@ -83,22 +92,22 @@ export function render(container, { store, lifeState, shell, esc }) {
       <section class="grid-12">
         <div class="panel col-span-3">
           <span class="kicker">CPU LOCAL</span>
-          <strong class="kpi-value tabular">${hw.cpuPct}%</strong>
-          <span style="font-size:var(--text-xs);color:var(--text-soft);">${esc(hw.cpuName)} · ${hw.tempC}°C</span>
+          <strong class="kpi-value tabular">${display(hw.cpuPct, "%")}</strong>
+          <span style="font-size:var(--text-xs);color:var(--text-soft);">${esc(hw.cpuName || "CPU indisponível")} · ${display(hw.tempC, "°C")}</span>
         </div>
         <div class="panel col-span-3">
           <span class="kicker">MEMÓRIA RAM</span>
-          <strong class="kpi-value tabular">${hw.ramUsedGb} GB</strong>
-          <span style="font-size:var(--text-xs);color:var(--text-soft);">de ${hw.ramTotalGb} GB DDR4</span>
+          <strong class="kpi-value tabular">${display(hw.ramUsedGb, " GB")}</strong>
+          <span style="font-size:var(--text-xs);color:var(--text-soft);">de ${display(hw.ramTotalGb, " GB")} memória total</span>
         </div>
         <div class="panel col-span-3">
           <span class="kicker">MODELO / VRAM</span>
-          <strong class="kpi-value tabular">${hw.vramUsedGb} / ${hw.vramTotalGb} GB</strong>
-          <span style="font-size:var(--text-xs);color:var(--text-soft);">${esc(hw.activeModel || "Ollama CUDA")}</span>
+          <strong class="kpi-value tabular">${display(hw.vramUsedGb)} / ${display(hw.vramTotalGb)} GB</strong>
+          <span style="font-size:var(--text-xs);color:var(--text-soft);">${esc(hw.activeModel || hw.gpuName || "GPU indisponível")}</span>
         </div>
         <div class="panel col-span-3">
           <span class="kicker">DISCO RAIZ (/)</span>
-          <strong class="kpi-value tabular">${hw.diskPct}%</strong>
+          <strong class="kpi-value tabular">${display(hw.diskPct, "%")}</strong>
           <span style="font-size:var(--text-xs);color:var(--text-soft);">${esc(hw.os)}</span>
         </div>
       </section>
@@ -150,7 +159,7 @@ export function render(container, { store, lifeState, shell, esc }) {
             <button type="button" id="sys-toggle-offline" class="btn btn-sm ${lifeState.getState() === "offline" ? "btn-primary" : ""}">
               ${lifeState.getState() === "offline" ? "Reconectar Organismo" : "Simular Offline"}
             </button>
-            <button type="button" id="sys-open-bench" class="btn btn-sm">Benchmark GTX 1650</button>
+            <button type="button" id="sys-open-bench" class="btn btn-sm">Abrir benchmark de GPU</button>
           </div>
         </aside>
       </div>

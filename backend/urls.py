@@ -45,6 +45,7 @@ urlpatterns = [
     path("api/terminal/run", views.terminal_run, name="terminal-run"),
     path("api/context/active", views.context_active, name="context-active"),
     path("api/sentinel/status", views.sentinel_status, name="sentinel-status"),
+    path("api/system/telemetry", views.system_telemetry, name="system-telemetry"),
     path("api/war-room", views.war_room, name="war-room"),
     path("api/guardian", views.guardian_requests, name="guardian"),
     path("api/guardian/<str:record_id>/approve", views.guardian_approve, name="guardian-approve"),

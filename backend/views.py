@@ -23,6 +23,7 @@ from .orchestrator import run_orchestrator, scan_projects, warmup_llm_async
 from .rag import get_ollama_models, invalidate_source_cache, search_sources, select_best_chat_model
 from .research import create_report, extract as research_extract, search as research_search
 from .sentinel import snapshot as sentinel_snapshot
+from .telemetry import snapshot as telemetry_snapshot
 from .shell import run_command
 from .user_prefs import load_user_preferences, render_boot_prefs_payload, save_user_preferences
 from .vault import Vault, VaultError
@@ -406,6 +407,10 @@ def context_active(request):
 def sentinel_status(request):
     force = request.GET.get("refresh") in {"1", "true", "yes"}
     return JsonResponse(sentinel_snapshot(force=force))
+
+
+def system_telemetry(request):
+    return JsonResponse(telemetry_snapshot())
 
 
 @csrf_exempt

@@ -765,7 +765,7 @@ function playKineticSplashBoot({ overlayEl, speed, store, fast, tasks }) {
   const captions = [
     "SINCRONIZANDO NÚCLEO SINÁPTICO...",
     "CALIBRANDO TOKENS OKLCH & FTS5...",
-    "ARMANDO PIPEWIRE & GTX 1650...",
+    "VERIFICANDO ÁUDIO E HARDWARE LOCAL...",
     "SISTEMAS NOMINAIS · PRONTO, SENHOR.",
   ];
 
@@ -1053,7 +1053,7 @@ export function playBootSequence({ overlayEl, bootStyle = "orbital-kinetic", spe
     { code: "KERN", msg: "Inicializando consciência operacional O.R.O.S.", detail: "Systemd user slice · PipeWire link", state: "idle", pct: 18, run: tasks[0] },
     { code: "TOKN", msg: "Calibrando tokens OKLCH e geometria HUD", detail: "Render pipeline 60 FPS · Primária + Secundária", state: "attention", pct: 42, run: tasks[1] },
     { code: "VAULT", msg: "Sincronizando memória FTS5 e Vault Obsidian", detail: "/home/borges/minha-mente · 128 notas indexadas", state: "thinking", pct: 68, run: tasks[2] },
-    { code: "CUDA", msg: "Verificando GTX 1650 (4 GB VRAM) e Guardian", detail: "qwen2.5:3b pronto · Política P0 a P4 ativa", state: "executing", pct: 88, run: tasks[3] },
+    { code: "GPU", msg: "Verificando GPU local e Guardian", detail: "Estado atualizado a partir da máquina", state: "executing", pct: 88, run: tasks[3] },
     { code: "LOCK", msg: "Todos os subsistemas nominais. Pronto para servir.", detail: "OROS LIFE STATE ENGINE · 14.8 Hz LOCKED", state: "idle", pct: 100, run: tasks[4] },
   ];
 
@@ -1289,7 +1289,7 @@ export function openWelcomeScreen({ overlayEl, store, lifeState, onEnter }) {
       <div class="welcome-stat-tile">
         <span class="kicker">GPU &amp; MODELO</span>
         <strong class="kpi-value tabular" data-countup="${s.hardware.vramUsedGb}" data-decimals="1" data-suffix=" GB">${s.hardware.vramUsedGb} GB</strong>
-        <span class="mono" style="font-size:10px;color:var(--text-soft);">GTX 1650 · qwen2.5:3b</span>
+        <span class="mono" style="font-size:10px;color:var(--text-soft);">${s.hardware.gpuName || "GPU local indisponível"} · ${s.hardware.activeModel || "modelo não detectado"}</span>
       </div>
     </div>
   `;
@@ -1431,7 +1431,7 @@ export function openWelcomeScreen({ overlayEl, store, lifeState, onEnter }) {
         subFxEl,
         [
           dc.subtitle || "Contexto operacional sincronizado. Todos os subsistemas prontos.",
-          `GTX 1650 (sm_75) nominal · Modelo ${s.hardware.activeModel}.`,
+          `${s.hardware.gpuName || "GPU local indisponível"} · Modelo ${s.hardware.activeModel || "não detectado"}.`,
           `Vault Obsidian conectado · ${notesCount} notas indexadas em FTS5.`,
           `PipeWire full-duplex armado · Aguardando suas ordens, ${operator}.`,
         ],

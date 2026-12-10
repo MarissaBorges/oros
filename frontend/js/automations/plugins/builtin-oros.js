@@ -109,7 +109,7 @@ export function createBuiltinOrosPlugins({ store, lifeState, shell } = {}) {
     name: "Arch Sentinel",
     category: "Sistema & Hardware",
     icon: "shield_with_heart",
-    description: "Monitora saúde do Arch Linux, Hyprland, Ollama CUDA, VRAM GTX 1650 e disco.",
+    description: "Monitora saúde do sistema, memória, disco, GPU e serviços locais disponíveis.",
     capabilities: ["customPanel", "manualRun", "telemetry"],
     getStatus() {
       return {

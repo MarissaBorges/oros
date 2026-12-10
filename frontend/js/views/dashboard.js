@@ -57,6 +57,9 @@ export function render(container, { store, lifeState, shell, esc }) {
     const runningTasks = s.tasks.filter((t) => t.state === "running");
     const activeAutos = s.automations.filter((a) => a.status === "active").length;
     const w = s.dashboardWidgets;
+    const hw = s.hardware;
+    const pct = (value, total) => Number.isFinite(value) && Number.isFinite(total) && total > 0 ? Math.round(value * 100 / total) : null;
+    const shown = (value, suffix = "") => Number.isFinite(value) ? `${value}${suffix}` : "—";
     const colorStyle = lifeMeta.color ? `color:${lifeMeta.color}` : "color:var(--accent)";
 
     const layout = dc.layout || "cockpit";
@@ -164,7 +167,7 @@ export function render(container, { store, lifeState, shell, esc }) {
                      <span class="badge badge-accent">${runningTasks.length} em execução</span>
                      <span class="badge ${pendingApprovals.length ? "badge-warning" : "badge-success"}">${pendingApprovals.length} aprovações</span>
                      <span class="badge badge-secondary">${s.notes.length} notas Vault</span>
-                     <span class="badge">${s.hardware.vramUsedGb}/${s.hardware.vramTotalGb} GB VRAM</span>
+                     <span class="badge">${shown(hw.vramUsedGb)} / ${shown(hw.vramTotalGb)} GB VRAM</span>
                    </div>`
                 : ""
             }
@@ -313,31 +316,31 @@ export function render(container, { store, lifeState, shell, esc }) {
             <header class="panel-head">
               <div>
                 <h2 class="panel-title">Saúde do Sistema</h2>
-                <p class="panel-sub">Telemetria local GTX 1650</p>
+                <p class="panel-sub">Leituras do computador local</p>
               </div>
-              <span class="badge badge-success">${s.hardware.tempC}°C · NOMINAL</span>
+              <span class="badge">${shown(hw.tempC, "°C")}</span>
             </header>
             <div style="display:flex;flex-direction:column;gap:10px;">
               <div>
                 <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;" class="mono">
-                  <span style="color:var(--text-soft);">${esc(s.hardware.cpuName)}</span>
-                  <span>${s.hardware.cpuPct}%</span>
+                  <span style="color:var(--text-soft);">${esc(hw.cpuName || "CPU indisponível")}</span>
+                  <span>${shown(hw.cpuPct, "%")}</span>
                 </div>
-                <div class="meter-track"><div class="meter-fill" style="width:${s.hardware.cpuPct}%;"></div></div>
+                <div class="meter-track"><div class="meter-fill" style="width:${hw.cpuPct ?? 0}%;"></div></div>
               </div>
               <div>
                 <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;" class="mono">
-                  <span style="color:var(--text-soft);">${esc(s.hardware.gpuName)}</span>
-                  <span>${s.hardware.vramUsedGb} / ${s.hardware.vramTotalGb} GB</span>
+                  <span style="color:var(--text-soft);">${esc(hw.gpuName || "GPU indisponível")}</span>
+                  <span>${shown(hw.vramUsedGb)} / ${shown(hw.vramTotalGb)} GB</span>
                 </div>
-                <div class="meter-track"><div class="meter-fill meter-fill-secondary" style="width:${Math.round((s.hardware.vramUsedGb / s.hardware.vramTotalGb) * 100)}%;"></div></div>
+                <div class="meter-track"><div class="meter-fill meter-fill-secondary" style="width:${pct(hw.vramUsedGb, hw.vramTotalGb) ?? 0}%;"></div></div>
               </div>
               <div>
                 <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;" class="mono">
                   <span style="color:var(--text-soft);">Memória RAM</span>
-                  <span>${s.hardware.ramUsedGb} / ${s.hardware.ramTotalGb} GB</span>
+                  <span>${shown(hw.ramUsedGb)} / ${shown(hw.ramTotalGb)} GB</span>
                 </div>
-                <div class="meter-track"><div class="meter-fill" style="width:${Math.round((s.hardware.ramUsedGb / s.hardware.ramTotalGb) * 100)}%;background:var(--state-success);"></div></div>
+                <div class="meter-track"><div class="meter-fill" style="width:${pct(hw.ramUsedGb, hw.ramTotalGb) ?? 0}%;background:var(--state-success);"></div></div>
               </div>
             </div>
           </article>`;
@@ -400,9 +403,9 @@ export function render(container, { store, lifeState, shell, esc }) {
       telemetry_rings: () => {
         if (!w.telemetry_rings) return "";
         const spanCls = layout === "core-hero" ? "col-span-6" : "col-span-4";
-        const ramPct = Math.round((s.hardware.ramUsedGb / s.hardware.ramTotalGb) * 100);
-        const gpuPct = Math.round((s.hardware.vramUsedGb / s.hardware.vramTotalGb) * 100);
-        const tempPct = Math.min(100, Math.round((s.hardware.tempC / 90) * 100));
+        const ramPct = pct(hw.ramUsedGb, hw.ramTotalGb);
+        const gpuPct = pct(hw.vramUsedGb, hw.vramTotalGb);
+        const tempPct = Number.isFinite(hw.tempC) ? Math.min(100, Math.round((hw.tempC / 90) * 100)) : null;
         return `
           <article class="panel ${spanCls} dash-widget-md">
             <header class="panel-head">
@@ -413,10 +416,10 @@ export function render(container, { store, lifeState, shell, esc }) {
               <a href="#system" class="mono" style="font-size:var(--text-2xs);color:var(--accent);">DETALHES →</a>
             </header>
             <div class="dash-rings-grid">
-              ${ringSvg(s.hardware.cpuPct, "CPU", `${s.hardware.cpuPct}%`, "var(--accent)")}
-              ${ringSvg(ramPct, "RAM", `${ramPct}%`, "var(--state-success)")}
-              ${ringSvg(gpuPct, "VRAM", `${gpuPct}%`, "var(--secondary)")}
-              ${ringSvg(tempPct, "TEMP", `${s.hardware.tempC}°C`, "var(--state-warning)")}
+              ${ringSvg(hw.cpuPct, "CPU", shown(hw.cpuPct, "%"), "var(--accent)")}
+              ${ringSvg(ramPct, "RAM", ramPct === null ? "—" : `${ramPct}%`, "var(--state-success)")}
+              ${ringSvg(gpuPct, "VRAM", gpuPct === null ? "—" : `${gpuPct}%`, "var(--secondary)")}
+              ${ringSvg(tempPct, "TEMP", shown(hw.tempC, "°C"), "var(--state-warning)")}
             </div>
             <svg viewBox="0 0 264 42" style="width:100%;height:34px;overflow:visible;" aria-hidden="true">
               <polyline fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" points="${sparkPts}" opacity="0.85"></polyline>
@@ -591,7 +594,7 @@ export function render(container, { store, lifeState, shell, esc }) {
                 <span>oros@arch:~$ neofetch --short</span>
                 <span>v2.0</span>
               </div>
-              <div style="color:var(--text-soft);">OS: ${esc(s.hardware.os)} · GPU: ${esc(s.hardware.gpuName)} (${s.hardware.vramUsedGb}/${s.hardware.vramTotalGb} GB)</div>
+              <div style="color:var(--text-soft);">OS: ${esc(hw.os)} · GPU: ${esc(hw.gpuName || "indisponível")} (${shown(hw.vramUsedGb)}/${shown(hw.vramTotalGb)} GB)</div>
               ${s.commandHistory
                 .slice(-2)
                 .map(
@@ -764,7 +767,7 @@ export function render(container, { store, lifeState, shell, esc }) {
               subtitle,
               `${runningTasks.length} tarefa ativa e ${pendingApprovals.length} aprovações Guardian aguardando decisão.`,
               `${s.projects.length} repositórios em /dev monitorados com ${s.notes.length} notas indexadas no Vault.`,
-              `GTX 1650 · ${s.hardware.vramUsedGb}/${s.hardware.vramTotalGb} GB VRAM · ${s.hardware.activeModel}.`,
+              `${hw.gpuName || "GPU indisponível"} · ${shown(hw.vramUsedGb)}/${shown(hw.vramTotalGb)} GB VRAM · ${hw.activeModel || "nenhum modelo informado"}.`,
             ],
             { store, typeMs: 32, deleteMs: 18, pauseMs: 2500, startDelayMs: 380 }
           )
@@ -834,15 +837,7 @@ export function render(container, { store, lifeState, shell, esc }) {
 
     stageEl.querySelector("#dash-sync-telemetry")?.addEventListener("click", () => {
       lifeState.set("executing", { source: "SYSTEM", reason: "Sincronizando telemetria", durationMs: 950 });
-      store.state.hardware.cpuPct = 18 + Math.floor(Math.random() * 14);
-      store.emitEvent("SYSTEM", "telemetry.synced", { vram_gb: store.state.hardware.vramUsedGb }, 3.4);
-      shell.notifyUser({
-        title: "Telemetria sincronizada",
-        detail: "Leituras de CPU, VRAM GTX 1650 e serviços atualizadas.",
-        module: "System",
-        statusLabel: "Concluído",
-        level: "success",
-      });
+      syncHardwareTelemetry();
     });
 
     const cmdInput = stageEl.querySelector("#dash-cmd-input");
@@ -1162,6 +1157,27 @@ export function render(container, { store, lifeState, shell, esc }) {
   });
 
   let unmountedDash = false;
+  async function syncHardwareTelemetry() {
+    try {
+      const telemetry = await apiGet("/api/system/telemetry");
+      if (unmountedDash || !telemetry?.ok) return;
+      const hw = store.state.hardware;
+      hw.os = telemetry.os || "Sistema operacional indisponível";
+      hw.cpuName = telemetry.cpu?.name;
+      hw.cpuPct = telemetry.cpu?.percent_used;
+      hw.tempC = telemetry.cpu?.temperature_c;
+      hw.ramUsedGb = telemetry.memory?.used_gb;
+      hw.ramTotalGb = telemetry.memory?.total_gb;
+      hw.diskPct = telemetry.disk?.percent_used;
+      hw.gpuName = telemetry.gpu?.name;
+      hw.vramUsedGb = telemetry.gpu?.vram_used_gb;
+      hw.vramTotalGb = telemetry.gpu?.vram_total_gb;
+      draw();
+      store.emitEvent("SYSTEM", "telemetry.synced", { cpu_percent: hw.cpuPct, vram_gb: hw.vramUsedGb }, 3.4);
+    } catch {
+      // Mantém os valores indisponíveis até o serviço responder.
+    }
+  }
   async function syncDashboardFromBackend() {
     try {
       const [summaryRes, spectorRes] = await Promise.allSettled([
@@ -1190,6 +1206,7 @@ export function render(container, { store, lifeState, shell, esc }) {
       // keep local seed when offline
     }
   }
+  syncHardwareTelemetry();
   syncDashboardFromBackend();
 
   return () => {
