@@ -6,7 +6,7 @@ import { triggerShake } from "../motion.js";
 const STATE_LABELS = {
   running: "EM EXECUÇÃO",
   awaiting_approval: "AGUARDANDO APROVAÇÃO",
-  approved: "APROVADA · NÃO EXECUTADA",
+  approved: "NA FILA",
   queued: "NA FILA",
   completed: "CONCLUÍDA",
   paused: "PAUSADA",
