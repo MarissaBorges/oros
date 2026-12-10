@@ -6,6 +6,7 @@ import { triggerShake } from "../motion.js";
 const STATE_LABELS = {
   running: "EM EXECUÇÃO",
   awaiting_approval: "AGUARDANDO APROVAÇÃO",
+  approved: "APROVADA · NÃO EXECUTADA",
   queued: "NA FILA",
   completed: "CONCLUÍDA",
   paused: "PAUSADA",
@@ -19,6 +20,8 @@ export function render(container, { store, lifeState, shell, esc }) {
   let selectedId = store.state.tasks[0]?.id || null;
   let showNewForm = false;
   let unmounted = false;
+  // Discard legacy demo tasks; only server records and explicitly local tasks are real.
+  store.state.tasks = store.state.tasks.filter((task) => task.backendType === "local");
 
   async function syncTasksFromServer() {
     try {
@@ -28,8 +31,10 @@ export function render(container, { store, lifeState, shell, esc }) {
       ]);
       if (unmounted) return;
       const merged = [];
+      const localTasks = store.state.tasks.filter((task) => task.backendType === "local");
       if (guardRes.status === "fulfilled" && Array.isArray(guardRes.value?.pending)) {
         guardRes.value.pending.forEach((g) => {
+          if (localTasks.some((task) => task.guardianId === g.id)) return;
           merged.push({
             id: g.id,
             backendType: "guardian",
@@ -43,6 +48,27 @@ export function render(container, { store, lifeState, shell, esc }) {
             evidence: "",
             vaultNoteId: "etapa-1-arquitetura",
             desc: `Recurso: ${g.resource || "sistema"}`,
+          });
+        });
+      }
+      if (guardRes.status === "fulfilled" && Array.isArray(guardRes.value?.audit)) {
+        guardRes.value.audit.filter((g) => g.status === "approved" || g.status === "rejected").forEach((g) => {
+          if (localTasks.some((task) => task.guardianId === g.id)) return;
+          merged.push({
+            id: g.id,
+            backendType: "guardian",
+            title: g.action || "Aprovação Guardian",
+            project: "guardian",
+            state: g.status === "approved" ? "approved" : "cancelled",
+            priority: "MÉDIA",
+            due: g.resolved_at ? new Date(g.resolved_at * 1000).toLocaleString("pt-BR") : "resolvida",
+            estimate: "P0",
+            permission: g.risk_level || "P1",
+            evidence: "",
+            vaultNoteId: "politica-guardian",
+            desc: g.status === "approved"
+              ? `Permissão autorizada para ${g.resource || "recurso"}. A autorização não executa a operação; aguarda uma tarefa de runtime.`
+              : `Permissão recusada para ${g.resource || "recurso"}.`,
           });
         });
       }
@@ -64,12 +90,10 @@ export function render(container, { store, lifeState, shell, esc }) {
           });
         });
       }
-      if (merged.length > 0) {
-        store.state.tasks = merged;
-        if (!merged.some((t) => t.id === selectedId)) selectedId = merged[0].id;
-        store.notify("tasks");
-        draw();
-      }
+      store.state.tasks = [...merged, ...localTasks];
+      if (!store.state.tasks.some((task) => task.id === selectedId)) selectedId = store.state.tasks[0]?.id || null;
+      store.notify("tasks");
+      draw();
     } catch {
       // keep local tasks offline
     }
@@ -86,6 +110,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         <div class="chip-row" role="tablist" aria-label="Filtrar tarefas">
           <button type="button" class="chip ${filter === "all" ? "active" : ""}" data-t-filter="all">Todas (${tasks.length})</button>
           <button type="button" class="chip ${filter === "awaiting_approval" ? "active" : ""}" data-t-filter="awaiting_approval">Guardian (${tasks.filter((t) => t.state === "awaiting_approval").length})</button>
+          <button type="button" class="chip ${filter === "approved" ? "active" : ""}" data-t-filter="approved">Aprovadas (${tasks.filter((t) => t.state === "approved").length})</button>
           <button type="button" class="chip ${filter === "running" ? "active" : ""}" data-t-filter="running">Em Execução (${tasks.filter((t) => t.state === "running").length})</button>
           <button type="button" class="chip ${filter === "queued" ? "active" : ""}" data-t-filter="queued">Na Fila (${tasks.filter((t) => t.state === "queued").length})</button>
           <button type="button" class="chip ${filter === "completed" ? "active" : ""}" data-t-filter="completed">Concluídas (${tasks.filter((t) => t.state === "completed").length})</button>
@@ -129,7 +154,7 @@ export function render(container, { store, lifeState, shell, esc }) {
       ${
         viewMode === "kanban"
           ? `<section class="kanban-grid" aria-label="Quadro Kanban de tarefas">
-              ${["awaiting_approval", "running", "queued", "completed"]
+              ${["awaiting_approval", "approved", "running", "queued", "completed"]
                 .map((st) => {
                   const colTasks = tasks.filter((t) => t.state === st);
                   return `
@@ -212,7 +237,7 @@ export function render(container, { store, lifeState, shell, esc }) {
                           : ""
                       }
 
-                      <div class="panel-quiet" style="display:flex;flex-direction:column;gap:6px;">
+                      ${selected.backendType !== "guardian" ? `<div class="panel-quiet" style="display:flex;flex-direction:column;gap:6px;">
                         <span class="kicker">Evidência Obrigatória (§22 O.R.O.S.)</span>
                         <input id="t-evidence-input" class="field" placeholder="Descreva ou anexe o registro de evidência (ex: pytest ok)..." value="${esc(selected.evidence || "")}">
                         <div class="module-toolbar">
@@ -226,7 +251,7 @@ export function render(container, { store, lifeState, shell, esc }) {
                               : `<span class="badge badge-success">EVIDÊNCIA VERIFICADA</span>`
                           }
                         </div>
-                      </div>
+                      </div>` : ""}
                     </aside>`
                   : ""
               }
@@ -253,24 +278,24 @@ export function render(container, { store, lifeState, shell, esc }) {
       const id = "t-" + Date.now();
       if (state === "awaiting_approval") {
         try {
-          await apiPost("/api/guardian", { action: title, resource: project, approved: false });
+          const approval = await apiPost("/api/guardian", { action: title, resource: project, approved: false });
+          store.state.tasks.unshift({
+            id, title, project, state, priority: "MÉDIA", due: "aguardando aprovação", estimate: "runtime",
+            permission, evidence: "", vaultNoteId: "etapa-1-arquitetura", desc: "Tarefa local; a aprovação Guardian não dispara execução automaticamente.",
+            backendType: "local", guardianId: approval.id,
+          });
         } catch {
-          // fallback local
+          store.state.tasks.unshift({
+            id, title, project, state, priority: "MÉDIA", due: "aguardando aprovação", estimate: "runtime",
+            permission, evidence: "", vaultNoteId: "etapa-1-arquitetura", desc: "Tarefa local; não foi possível registrar aprovação no Guardian.", backendType: "local",
+          });
         }
+      } else {
+        store.state.tasks.unshift({
+          id, title, project, state, priority: "MÉDIA", due: "hoje", estimate: "runtime", permission, evidence: "",
+          vaultNoteId: "etapa-1-arquitetura", desc: "Tarefa local; ainda não foi enviada ao Background Runtime.", backendType: "local",
+        });
       }
-      store.state.tasks.unshift({
-        id,
-        title,
-        project,
-        state,
-        priority: "MÉDIA",
-        due: "hoje",
-        estimate: "20m",
-        permission,
-        evidence: "",
-        vaultNoteId: "etapa-1-arquitetura",
-        desc: "Tarefa registrada no ExecutionGateway.",
-      });
       selectedId = id;
       showNewForm = false;
       store.emitEvent("GUARDIAN", "task.created", { id, permission, state }, 2.3);
@@ -288,19 +313,32 @@ export function render(container, { store, lifeState, shell, esc }) {
 
     container.querySelector("#t-approve-btn")?.addEventListener("click", async () => {
       if (!selected) return;
-      if (selected.backendType === "guardian") {
+      if (selected.backendType === "runtime") {
         try {
-          await apiPost(`/api/guardian/${encodeURIComponent(selected.id)}/approve`, {});
+          await apiPost(`/api/runtime/tasks/${encodeURIComponent(selected.id)}/resume`, {});
+          await syncTasksFromServer();
+        } catch (err) {
+          shell.notifyUser({ title: "Falha ao retomar tarefa", detail: err.message, module: "Tasks", level: "danger" });
+        }
+        return;
+      }
+      const guardianId = selected.guardianId || (selected.backendType === "guardian" ? selected.id : null);
+      if (guardianId) {
+        try {
+          await apiPost(`/api/guardian/${encodeURIComponent(guardianId)}/approve`, {});
         } catch (err) {
           shell.notifyUser({ title: "Falha ao aprovar", detail: err.message, module: "Tasks", level: "danger" });
           return;
         }
       }
-      selected.state = "running";
-      lifeState.set("executing", { source: "GUARDIAN", reason: `Permissão ${selected.permission} aprovada`, durationMs: 1100 });
+      selected.state = "approved";
+      selected.due = "aguardando tarefa de runtime";
+      selected.desc = `Permissão aprovada (${selected.permission}). A autorização não inicia a execução; o Background Runtime precisa receber a tarefa.`;
+      lifeState.set("idle", { silentEvent: true });
       store.emitEvent("GUARDIAN", "approval.granted_single_use", { task: selected.id, permission: selected.permission }, 1.8);
       store.notify("tasks");
-      shell.notifyUser({ title: "Permissão concedida", detail: `${selected.permission} autorizada para "${selected.title}".`, module: "Tasks", statusLabel: "Guardian", level: "success" });
+      shell.notifyUser({ title: "Permissão concedida", detail: `${selected.permission} autorizada; nenhuma execução foi iniciada.`, module: "Tasks", statusLabel: "Aprovada", level: "success" });
+      await syncTasksFromServer();
       draw();
     });
 
