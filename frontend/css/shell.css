@@ -612,9 +612,14 @@ html[data-route="knowledge"] .view-root {
 
 html[data-route="chat"] .view-root {
   max-width: none;
-  height: calc((100dvh / var(--ui-scale, 1)) - 58px);
+  height: auto;
   min-height: 0;
   overflow: hidden;
+}
+
+html[data-route="chat"] .workspace-col {
+  height: calc(100dvh / var(--ui-scale, 1));
+  min-height: 0;
 }
 
 @media (max-width: 900px) {
