@@ -1313,6 +1313,10 @@ html[data-ui-style="swiss-editorial"] .chip {
   gap: var(--space-2);
 }
 
+#notif-popover {
+  background-color: var(--surface-low);
+}
+
 /* Global Vault Dock: Sidebar alternativa acoplada no desktop, Drawer no mobile */
 .drawer-backdrop {
   position: fixed;
