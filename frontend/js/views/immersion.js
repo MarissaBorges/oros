@@ -182,7 +182,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         <div class="module-toolbar" style="position:relative;z-index:2;">
           <div class="chip-row">
             <span class="badge badge-accent">VOZ FULL-DUPLEX · PIPEWIRE</span>
-            <span class="badge">FASTER-WHISPER + PIPER (${esc(s.prefs.voiceProfile)})</span>
+            <span class="badge">FASTER-WHISPER + ${esc(s.prefs.ttsVoice || "VOZ CONFIGURADA")}</span>
           </div>
           <div class="chip-row">
             <button type="button" id="imm-show-all" class="btn btn-sm">Exibir 4 Quadrantes</button>

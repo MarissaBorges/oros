@@ -1,6 +1,6 @@
 /* Module 14: O.R.O.S. Unified Control Studio (9 Abas Internas, 12 Temas Curados OKLCH, 9 Fontes, 8 Arquiteturas, 32 Fundos, 19 Boots & Dashboard) */
 
-import { apiPost } from "../api-client.js";
+import { apiGet, apiPost } from "../api-client.js";
 import { WELCOME_SEEN_KEY } from "../store.js";
 import { BACKGROUND_MODES } from "../backgrounds.js";
 import { BOOT_STYLES, WELCOME_STYLES } from "../boot-welcome.js";
@@ -103,6 +103,9 @@ export function render(container, { store, lifeState, shell, esc }) {
   let showKey = false;
   let showImportBox = false;
   let activeBrandCtrl = null;
+  let voiceStatus = null;
+  let currentTtsVoice = "";
+  let configDisposed = false;
 
   function draw() {
     activeBrandCtrl?.cancel?.();
@@ -1151,22 +1154,24 @@ export function render(container, { store, lifeState, shell, esc }) {
   }
 
   function renderSystemTab(p) {
+    const voices = voiceStatus?.tts?.voices || [];
+    const activeVoice = currentTtsVoice || voiceStatus?.tts?.active_voice || p.ttsVoice || "";
     return `
       <section class="grid-12">
         <article class="panel col-span-5">
           <div class="panel-head">
             <div>
               <h2 class="panel-title">Voz do O.R.O.S. (PipeWire)</h2>
-              <p class="panel-sub">Faster-Whisper + Piper PT-BR offline</p>
+              <p class="panel-sub">Voz neural Edge, modelos Piper locais e provedores configurados</p>
             </div>
             <button type="button" id="cfg-test-voice" class="btn btn-sm">Testar Voz</button>
           </div>
           <select id="cfg-voice-profile" class="field">
-            <option value="piper-faber" ${p.voiceProfile === "piper-faber" ? "selected" : ""}>Piper PT-BR : faber-medium (Offline)</option>
-            <option value="piper-jeff" ${p.voiceProfile === "piper-jeff" ? "selected" : ""}>Piper PT-BR : jeff-medium (Offline)</option>
-            <option value="piper-cadu" ${p.voiceProfile === "piper-cadu" ? "selected" : ""}>Piper PT-BR : cadu-medium (Offline)</option>
-            <option value="edge-tts" ${p.voiceProfile === "edge-tts" ? "selected" : ""}>Edge Neural PT-BR (Online fallback)</option>
+            ${voices.length
+              ? voices.map((voice) => `<option value="${esc(voice.id)}" ${activeVoice === voice.id ? "selected" : ""} ${voice.configured === false ? "disabled" : ""}>${esc(voice.label || voice.id)}${voice.configured === false ? " · configure API" : ""}</option>`).join("")
+              : `<option value="${esc(activeVoice)}">${activeVoice ? esc(activeVoice) : "Carregando catálogo de vozes…"}</option>`}
           </select>
+          <span class="panel-sub">${voiceStatus?.tts?.active_voice ? `Ativa: ${esc(voiceStatus.tts.active_voice)}` : "Conectando ao catálogo de vozes…"}</span>
           <h3 class="panel-title" style="font-size:var(--text-sm);margin:12px 0 0;">Voz em tempo real</h3>
           <div class="grid-2" style="gap:8px;">
             <label class="field-label">Perfil ASR
@@ -1838,8 +1843,14 @@ export function render(container, { store, lifeState, shell, esc }) {
 
     // Tab 8: Sistema
     container.querySelector("#cfg-voice-profile")?.addEventListener("change", (e) => {
-      store.updatePrefs({ voiceProfile: e.target.value });
-      apiPost("/api/voice/config", { voice: e.target.value }).catch(() => {});
+      currentTtsVoice = e.target.value;
+      store.updatePrefs({ ttsVoice: currentTtsVoice });
+      apiPost("/api/voice/config", { voice: currentTtsVoice }).then((cfg) => {
+        if (cfg?.ok) {
+          voiceStatus = { ...(voiceStatus || {}), tts: { ...(voiceStatus?.tts || {}), active_voice: cfg.voice } };
+          draw();
+        }
+      }).catch((err) => shell.notifyUser({ title: "Falha ao trocar voz", detail: err.message, module: "Config", level: "warning" }));
     });
     container.querySelector("#cfg-speech-rate")?.addEventListener("input", (e) => {
       const v = Number(e.target.value);
@@ -1854,17 +1865,44 @@ export function render(container, { store, lifeState, shell, esc }) {
       apiPost("/api/voice/wake/toggle", { enabled }).catch(() => {});
     });
     window.orosTestApp?.rtVoice?.refreshDevices?.();
-    container.querySelector("#cfg-test-voice")?.addEventListener("click", () => {
-      lifeState.set("communicating", { source: "VOICE", reason: "Teste de síntese Piper", durationMs: 1300 });
-      window.orosTestApp?.rtVoice?.enqueueSpeech?.("Pronto para servir, Senhor.");
-      shell.notifyUser({
-        title: "Teste de voz O.R.O.S.",
-        detail: `"Pronto para servir, Senhor." (${store.state.prefs.voiceProfile})`,
-        module: "Config",
-        statusLabel: "Voz",
-        level: "info",
-        forcePreview: true,
-      });
+    container.querySelector("#cfg-test-voice")?.addEventListener("click", async () => {
+      const voice = container.querySelector("#cfg-voice-profile")?.value || currentTtsVoice || voiceStatus?.tts?.active_voice;
+      if (!voice) return;
+      lifeState.set("communicating", { source: "VOICE", reason: `Teste de síntese ${voice}` });
+      try {
+        const response = await fetch("/api/voice/speak", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: "Pronto para servir, Senhor.", voice }),
+        });
+        if (!response.ok) {
+          const error = await response.json().catch(() => ({}));
+          throw new Error(error.error || `HTTP ${response.status}`);
+        }
+        const usedVoice = response.headers.get("X-OROS-Voice-Used") || voice;
+        const engine = response.headers.get("X-OROS-Voice-Engine") || "TTS";
+        const fallback = response.headers.get("X-OROS-Voice-Fallback") === "1";
+        const url = URL.createObjectURL(await response.blob());
+        await new Promise((resolve, reject) => {
+          const audio = new Audio(url);
+          audio.onended = resolve;
+          audio.onerror = () => reject(new Error("Não foi possível reproduzir o áudio de teste."));
+          audio.play().catch(reject);
+        });
+        URL.revokeObjectURL(url);
+        shell.notifyUser({
+          title: fallback ? "Voz testada com fallback" : "Teste de voz O.R.O.S.",
+          detail: `Solicitada: ${voice} · usada: ${usedVoice} (${engine})`,
+          module: "Config",
+          statusLabel: fallback ? "Fallback" : "Voz ativa",
+          level: fallback ? "warning" : "success",
+          forcePreview: true,
+        });
+      } catch (err) {
+        shell.notifyUser({ title: "Falha no teste de voz", detail: err.message, module: "Config", level: "warning" });
+      } finally {
+        lifeState.set("idle", { silentEvent: true });
+      }
     });
     container.querySelectorAll("[name='cfg-ai-mode']").forEach((r) => {
       r.addEventListener("change", () => store.updatePrefs({ aiMode: r.value }));
@@ -1880,7 +1918,15 @@ export function render(container, { store, lifeState, shell, esc }) {
   }
 
   draw();
+  apiGet("/api/voice/status").then((status) => {
+    if (configDisposed || !status?.tts) return;
+    voiceStatus = status;
+    currentTtsVoice = status.tts.active_voice || currentTtsVoice;
+    if (!store.state.prefs.ttsVoice && currentTtsVoice) store.updatePrefs({ ttsVoice: currentTtsVoice });
+    draw();
+  }).catch(() => {});
   return () => {
+    configDisposed = true;
     activeBrandCtrl?.cancel?.();
     activeBrandCtrl = null;
   };

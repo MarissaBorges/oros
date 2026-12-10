@@ -60,12 +60,13 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
     while (voiceQueue.length > 0) {
       const item = voiceQueue.shift();
       try {
+        const selectedVoice = item.voice || store?.state?.prefs?.ttsVoice || "";
         const res = await fetch("/api/voice/speak", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             text: item.text,
-            voice: item.voice || store?.state?.prefs?.ttsVoice || "en-AU-WilliamMultilingualNeural",
+            ...(selectedVoice ? { voice: selectedVoice } : {}),
             rate: item.rate || store?.state?.prefs?.speechRate || 1.0,
           }),
         });
