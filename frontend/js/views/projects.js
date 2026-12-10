@@ -28,14 +28,15 @@ export function render(container, { store, lifeState, shell, esc }) {
             ? Math.max(0, Math.min(100, Math.round(p.progress)))
             : null,
           path: p.path || `/home/borges/dev/${p.name || "projeto"}`,
-          branch: p.branch || "main",
+          branch: p.branch || (p.git ? "main" : "Local"),
           status: p.dirty ? "review" : "active",
-          statusLabel: p.dirty ? "ALTERAÇÕES" : "ATIVO",
-          updated: p.last_commit || "local",
+          statusLabel: p.git ? (p.dirty ? "ALTERAÇÕES" : "GIT LIMPO") : "SEM GIT",
+          updated: p.last_commit || (p.git ? "repositório local" : "workspace local"),
           summary: p.summary || p.description || `Workspace ${p.path || p.name}`,
-          checks: p.status || "git sincronizado",
+          checks: p.git_status_label || (p.git ? "Git indisponível" : "Workspace local · sem Git"),
+          tasksFile: p.tasks_file || "",
           vaultNoteId: "etapa-1-arquitetura",
-          milestones: Array.isArray(p.milestones) ? p.milestones : [{ label: "Repositório monitorado", done: true }],
+          milestones: Array.isArray(p.milestones) ? p.milestones : [],
           files: Array.isArray(p.files) ? p.files : [p.path || "."],
         }));
         if (!store.state.projects.some((p) => p.id === selectedId)) {
@@ -143,15 +144,18 @@ export function render(container, { store, lifeState, shell, esc }) {
                 <div>
                   <span class="kicker">Marcos</span>
                   <div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">
-                    ${selected.milestones
-                      .map(
-                        (m) => `
+                    ${selected.milestones.length
+                      ? selected.milestones
+                          .map(
+                            (m) => `
                       <div class="panel-quiet" style="display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:var(--text-xs);">
                         <span class="material-symbols-outlined" style="font-size:16px;color:${m.done ? "var(--state-success)" : "var(--text-muted)"};">${m.done ? "check_circle" : "radio_button_unchecked"}</span>
                         <span>${esc(m.label)}</span>
                       </div>`
-                      )
-                      .join("")}
+                          )
+                          .join("")
+                      : `<p class="panel-sub" style="margin:0;">${selected.tasksFile ? "Nenhuma tarefa em checklist nesse arquivo." : "Sem arquivo tasks.md ou .session-manager/TASKS.md."}</p>`}
+                    ${selected.tasksFile ? `<span class="mono" style="font-size:10px;color:var(--text-muted);">Fonte: ${esc(selected.tasksFile)}</span>` : ""}
                   </div>
                 </div>
 

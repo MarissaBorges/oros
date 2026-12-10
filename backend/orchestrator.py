@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import threading
 import time
 from datetime import datetime
@@ -78,6 +79,58 @@ def _fast_git_branch(project_dir: Path) -> str:
     return ""
 
 
+def _project_task_progress(project_dir: Path) -> dict[str, Any]:
+    """Read checkbox progress from the project's task tracker, when present."""
+    candidates = (
+        project_dir / "tasks.md",
+        project_dir / "TASKS.md",
+        project_dir / ".session-manager" / "TASKS.md",
+    )
+    task_file = next((candidate for candidate in candidates if candidate.is_file()), None)
+    if task_file is None:
+        return {"progress": None, "milestones": [], "tasks_file": ""}
+
+    try:
+        content = task_file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {"progress": None, "milestones": [], "tasks_file": str(task_file)}
+
+    items = re.findall(r"^\s*[-*]\s+\[([ xX])\]\s+(.+?)\s*$", content, flags=re.MULTILINE)
+    if not items:
+        return {"progress": None, "milestones": [], "tasks_file": str(task_file)}
+
+    completed = sum(1 for checked, _label in items if checked.lower() == "x")
+    return {
+        "progress": round(completed * 100 / len(items)),
+        "milestones": [{"label": label, "done": checked.lower() == "x"} for checked, label in items[:8]],
+        "tasks_file": str(task_file),
+    }
+
+
+def _project_git_status(project_dir: Path, is_git: bool) -> dict[str, Any]:
+    if not is_git:
+        return {"dirty": False, "git_status_label": "Workspace local · sem Git"}
+
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(project_dir), "status", "--short"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {"dirty": False, "git_status_label": "Git indisponível"}
+
+    if result.returncode != 0:
+        return {"dirty": False, "git_status_label": "Git indisponível"}
+    changes = len([line for line in result.stdout.splitlines() if line.strip()])
+    return {
+        "dirty": changes > 0,
+        "git_status_label": f"{changes} alterações locais" if changes else "Git limpo",
+    }
+
+
 def scan_projects(force: bool = False) -> list[dict[str, Any]]:
     """Fast, cached scan of projects in configured allowed project dirs."""
     now = time.monotonic()
@@ -118,11 +171,15 @@ def scan_projects(force: bool = False) -> list[dict[str, Any]]:
             seen.add(key)
             is_git = (path / ".git").exists()
             matches = [name for name, files in indicators.items() if any((path / f).exists() for f in files)]
+            task_progress = _project_task_progress(path)
+            git_status = _project_git_status(path, is_git)
             projects.append({
                 "name": path.name,
                 "path": str(path),
                 "git": is_git,
                 "branch": _fast_git_branch(path) if is_git else "",
+                **git_status,
+                **task_progress,
                 "language": matches[0] if matches else "",
                 "modified": mtime,
             })
