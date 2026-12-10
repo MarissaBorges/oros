@@ -1147,6 +1147,7 @@ def runtime_task_submit(request):
     title = str(payload.get("title", "")).strip()
     prompt = str(payload.get("prompt", title)).strip()
     raw_project = str(payload.get("project_dir") or payload.get("project") or "").strip()
+    approval_resource = str(payload.get("approval_resource") or raw_project).strip()
     approval_id = str(payload.get("approval_id") or "").strip()
     try:
         permission = PermissionLevel(str(payload.get("permission", "P1")).upper())
@@ -1156,19 +1157,40 @@ def runtime_task_submit(request):
         return JsonResponse({"ok": False, "error": "Título, tarefa e projeto são obrigatórios."}, status=400)
     if permission == PermissionLevel.P4:
         return JsonResponse({"ok": False, "error": "Tarefas P4 não podem ser executadas pelo módulo Tasks."}, status=403)
+    approval = None
     if permission > PermissionLevel.P1:
         if not approval_id:
             return JsonResponse({"ok": False, "error": "Aprovação Guardian obrigatória para esta permissão."}, status=403)
         approval = next((item for item in Guardian().audit(500) if item["id"] == approval_id), None)
         if not approval or approval["status"] != "approved":
             return JsonResponse({"ok": False, "error": "A aprovação Guardian ainda não foi concedida."}, status=403)
-        if approval["action"] != title or approval["resource"] != raw_project:
+        if approval["action"] != title or approval["resource"] != approval_resource:
             return JsonResponse({"ok": False, "error": "A aprovação Guardian não corresponde à tarefa e ao projeto enviados."}, status=403)
 
     project_path = Path(raw_project).expanduser()
-    if not project_path.is_absolute():
-        candidate = Path.home() / "dev" / raw_project
-        project_path = candidate if candidate.is_dir() else ROOT / raw_project
+    vault_action = bool(approval and any(term in approval["action"].casefold() for term in ("vault", "note", "nota")))
+    vault_root = None
+    vault_target = None
+    if vault_action:
+        try:
+            vault_root = Path(_config()["vault"]).expanduser().resolve(strict=True)
+            requested_target = Path(approval["resource"]).expanduser()
+            vault_target = requested_target.resolve(strict=False) if requested_target.is_absolute() else (vault_root / requested_target).resolve(strict=False)
+            vault_target.relative_to(vault_root)
+            project_path = vault_root
+        except (KeyError, OSError, RuntimeError, ValueError):
+            return JsonResponse({"ok": False, "error": "O alvo aprovado está fora do Vault configurado ou não pode ser resolvido."}, status=403)
+        target_label = vault_target.relative_to(vault_root).as_posix()
+        prompt = f"{prompt}\nAlvo autorizado pelo Guardian no Vault: {target_label}. Execute somente a operação aprovada nesse alvo."
+    elif not project_path.is_absolute():
+        if raw_project in {"minha-mente", "vault"}:
+            try:
+                project_path = Path(_config()["vault"]).expanduser()
+            except (KeyError, TypeError):
+                return JsonResponse({"ok": False, "error": "O caminho do Vault não está configurado."}, status=400)
+        else:
+            candidate = Path.home() / "dev" / raw_project
+            project_path = candidate if candidate.is_dir() else ROOT / raw_project
     try:
         project_path = project_path.resolve(strict=True)
     except (OSError, RuntimeError):
