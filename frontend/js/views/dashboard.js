@@ -157,7 +157,7 @@ export function render(container, { store, lifeState, shell, esc }) {
 
             <div>
               <h2 id="dash-welcome-title" class="panel-title" style="font-size:var(--text-xl);">${esc(greeting)}, ${esc(operatorName)}.</h2>
-              <p id="dash-welcome-sub" class="panel-sub prose-block fx-typing-line" style="margin-top:4px;">${esc(subtitle)}</p>
+              <p id="dash-welcome-sub" class="panel-sub prose-block fx-typing-line dashboard-welcome-subtitle" style="margin-top:4px;">${esc(subtitle)}</p>
             </div>
 
             ${

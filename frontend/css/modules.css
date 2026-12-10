@@ -1302,6 +1302,19 @@ html[data-route="immersion"][data-immersion-zen="true"] .immersion-stage {
   line-height: 1.6;
 }
 
+.dashboard-welcome-subtitle {
+  display: block;
+  width: 100%;
+  min-height: 3.2em;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .dashboard-welcome-subtitle {
+    min-height: 4.8em;
+  }
+}
+
 /* 9. CONFIG STUDIO ENHANCEMENTS */
 .studio-preview-bar {
   display: flex;
