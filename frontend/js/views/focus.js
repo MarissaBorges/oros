@@ -91,8 +91,23 @@ export function render(container, { store, shell, esc }) {
       } else {
         f.running = false;
         clearInterval(intervalId);
-        store.emitEvent("FOCUS", "focus.block.completed", { durationMin: f.durationMin }, 1.0);
-        shell.notifyUser("Bloco de foco concluído", `${f.durationMin} minutos finalizados, Senhor.`, "success");
+        if (f.timerMode === "pomodoro") {
+          if (f.phase === "work") {
+            f.pomodoroCount = (f.pomodoroCount || 0) + 1;
+            f.phase = f.pomodoroCount % 4 === 0 ? "long_break" : "short_break";
+            f.durationMin = f.phase === "long_break" ? 15 : 5;
+          } else {
+            f.phase = "work";
+            f.durationMin = f.pomodoroWorkMin || 25;
+          }
+          f.remainingSec = f.durationMin * 60;
+          store.emitEvent("FOCUS", "focus.pomodoro.phase_completed", { completedPhase: f.phase, durationMin: f.durationMin, pomodoros: f.pomodoroCount }, 1.0);
+          shell.notifyUser("Etapa Pomodoro concluída", f.phase === "work" ? "Pausa finalizada; hora de voltar ao foco." : `Próxima etapa: ${f.phase === "long_break" ? "pausa longa" : "pausa curta"}.`, "success");
+        } else {
+          store.emitEvent("FOCUS", "focus.block.completed", { durationMin: f.durationMin }, 1.0);
+          shell.notifyUser("Bloco de foco concluído", `${f.durationMin} minutos finalizados, Senhor.`, "success");
+        }
+        store.save();
         draw();
       }
     }, 1000);
@@ -117,29 +132,47 @@ export function render(container, { store, shell, esc }) {
     const pct = f.remainingSec / total;
     const circ = 2 * Math.PI * 96;
     const activeObj = f.objectives.find((o) => !o.done) || f.objectives[0];
+    const phaseLabel = f.phase === "short_break" ? "Pausa curta" : f.phase === "long_break" ? "Pausa longa" : "Foco";
+    const modeLabel = f.timerMode === "pomodoro" ? phaseLabel : "Bloco livre";
+    const durations = f.timerMode === "pomodoro" ? (f.phase === "work" ? [25, 50] : [5, 10, 15]) : [25, 45, 90];
 
     container.innerHTML = `
       <div class="grid-12">
-        <section class="panel corner-tick col-span-7" style="align-items:center;text-align:center;justify-content:center;gap:20px;">
+        <section class="panel corner-tick col-span-7 focus-session-panel" style="align-items:center;text-align:center;justify-content:center;gap:20px;">
+          <svg class="focus-landscape" viewBox="0 0 1200 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            <defs>
+              <linearGradient id="focus-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--secondary-hex)" stop-opacity=".18"/><stop offset="1" stop-color="var(--accent-hex)" stop-opacity="0"/></linearGradient>
+              <linearGradient id="focus-ridge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--secondary-hex)" stop-opacity=".32"/><stop offset="1" stop-color="var(--accent-hex)" stop-opacity=".08"/></linearGradient>
+            </defs>
+            <rect width="1200" height="720" fill="url(#focus-sky)"/>
+            <circle cx="920" cy="150" r="66" fill="var(--accent-hex)" opacity=".16"/>
+            <path d="M0 480 170 315 270 405 430 245 590 420 740 285 890 420 1030 280 1200 445V720H0Z" fill="url(#focus-ridge)" opacity=".72"/>
+            <path d="M0 540 190 410 350 505 535 350 690 520 875 390 1030 510 1160 390 1200 420V720H0Z" fill="var(--surface-lowest)" opacity=".64"/>
+            <path d="M0 585Q240 525 470 590T920 565T1200 575V720H0Z" fill="var(--accent-hex)" opacity=".08"/>
+            <path d="M0 615Q250 568 520 618T1020 600T1200 607" fill="none" stroke="var(--secondary-hex)" stroke-opacity=".34" stroke-width="2"/>
+          </svg>
           <div class="chip-row">
             <span class="badge ${f.running ? "badge-success" : "badge-accent"}">${f.running ? "EM SESSÃO PROFUNDA" : "PRONTO PARA FLUXO"}</span>
+            <span class="badge focus-phase-chip">${esc(modeLabel)}${f.timerMode === "pomodoro" ? ` · ${f.pomodoroCount || 0}/4` : ""}</span>
             <span class="badge">${esc(activeObj?.project || "oros")}</span>
             ${activeWindowLabel ? `<span class="badge">${esc(activeWindowLabel)}</span>` : ""}
           </div>
 
-          <div class="focus-ring-wrap ${f.running ? "focus-running" : ""}">
+          <div class="focus-ring-wrap ${f.running ? "focus-running" : ""} ${f.timerFloating ? "is-floating" : ""}" aria-label="Timer Focus flutuante">
             <svg viewBox="0 0 220 220" style="position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);">
               <circle cx="110" cy="110" r="96" fill="none" stroke="var(--surface-high)" stroke-width="8"></circle>
-              <circle id="focus-arc" cx="110" cy="110" r="96" fill="none" stroke="var(--accent-hex)" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(circ * pct).toFixed(1)} ${circ.toFixed(1)}"></circle>
+            <circle id="focus-arc" cx="110" cy="110" r="96" fill="none" stroke="var(--accent-hex)" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(circ * pct).toFixed(1)} ${circ.toFixed(1)}"></circle>
             </svg>
             <div class="focus-time-readout">
               <div id="focus-clock" class="flip-clock mono tabular" style="font-size:2.4rem;font-weight:700;">${formatTimer(f.remainingSec)}</div>
-              <span class="kicker">${f.durationMin} MIN BLOCO</span>
+              <span class="kicker">${f.durationMin} MIN · ${esc(modeLabel)}</span>
             </div>
           </div>
 
           <div class="chip-row">
-            ${[25, 45, 90]
+            <button type="button" class="chip ${f.timerMode === "classic" ? "active" : ""}" data-focus-mode="classic">Livre</button>
+            <button type="button" class="chip ${f.timerMode === "pomodoro" ? "active" : ""}" data-focus-mode="pomodoro">Pomodoro</button>
+            ${durations
               .map(
                 (m) => `
               <button type="button" class="chip ${f.durationMin === m ? "active" : ""}" data-focus-dur="${m}">${m}m</button>`
@@ -159,6 +192,10 @@ export function render(container, { store, shell, esc }) {
             <button type="button" id="focus-reset" class="btn">
               <span class="material-symbols-outlined" aria-hidden="true">restart_alt</span>
               <span>Resetar</span>
+            </button>
+            <button type="button" id="focus-float-toggle" class="btn btn-ghost" aria-pressed="${f.timerFloating ? "true" : "false"}">
+              <span class="material-symbols-outlined" aria-hidden="true">picture_in_picture_alt</span>
+              <span>${f.timerFloating ? "Fixar timer" : "Flutuar timer"}</span>
             </button>
             <a href="#immersion" class="btn btn-ghost">Ir para Immersion</a>
           </div>
@@ -225,12 +262,36 @@ export function render(container, { store, shell, esc }) {
       btn.addEventListener("click", () => {
         const m = Number(btn.getAttribute("data-focus-dur"));
         f.durationMin = m;
+        if (f.timerMode === "pomodoro" && f.phase === "work") f.pomodoroWorkMin = m;
         f.remainingSec = m * 60;
         f.running = false;
         clearInterval(intervalId);
         store.save();
         draw();
       });
+    });
+
+    container.querySelectorAll("[data-focus-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        f.timerMode = btn.getAttribute("data-focus-mode");
+        f.running = false;
+        f.phase = "work";
+        if (f.timerMode === "pomodoro") {
+          f.pomodoroWorkMin = f.pomodoroWorkMin || 25;
+          f.durationMin = f.pomodoroWorkMin;
+        } else {
+          f.durationMin = f.durationMin || 45;
+        }
+        f.remainingSec = f.durationMin * 60;
+        store.save();
+        draw();
+      });
+    });
+
+    container.querySelector("#focus-float-toggle")?.addEventListener("click", () => {
+      f.timerFloating = !f.timerFloating;
+      store.save();
+      draw();
     });
 
     container.querySelector("#focus-start-pause")?.addEventListener("click", () => {

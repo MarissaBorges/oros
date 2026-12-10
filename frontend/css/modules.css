@@ -1143,6 +1143,56 @@ html[data-route="immersion"][data-immersion-zen="true"] .immersion-stage {
   margin: 0 auto;
 }
 
+.focus-ring-wrap.is-floating {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 80;
+  width: 196px;
+  height: 196px;
+  margin: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: color-mix(in oklch, var(--surface-lowest) 94%, transparent);
+  box-shadow: var(--shadow-lg), 0 0 32px -10px color-mix(in oklch, var(--accent) 55%, transparent);
+  backdrop-filter: blur(16px) saturate(145%);
+  -webkit-backdrop-filter: blur(16px) saturate(145%);
+  cursor: grab;
+}
+
+.focus-ring-wrap.is-floating:active {
+  cursor: grabbing;
+}
+
+.focus-session-panel {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 72% 18%, color-mix(in oklch, var(--secondary) 15%, transparent), transparent 48%),
+    linear-gradient(165deg, color-mix(in oklch, var(--surface-low) 92%, #07131c), color-mix(in oklch, var(--surface-lowest) 94%, #050b10));
+}
+
+.focus-landscape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  opacity: 0.68;
+  pointer-events: none;
+}
+
+.focus-session-panel > :not(.focus-landscape) {
+  position: relative;
+  z-index: 1;
+}
+
+.focus-phase-chip {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
 .focus-time-readout {
   position: relative;
   z-index: 2;
