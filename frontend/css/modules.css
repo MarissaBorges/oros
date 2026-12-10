@@ -1582,40 +1582,48 @@ html[data-route="immersion"][data-immersion-zen="true"] .immersion-stage {
 /* 10. DASHBOARD LAYOUTS & WELCOME CARD VARIANTS */
 .dash-grid {
   display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  grid-auto-rows: min-content;
   gap: var(--space-4);
-  align-items: stretch;
+  align-items: start;
+}
+.dash-grid > * {
+  grid-column: auto !important;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  align-self: start;
+}
+.dash-grid > .dash-welcome-panel {
+  grid-column: 1 / -1 !important;
+}
+
+.dash-layout-balanced,
+.dash-layout-core-hero {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.dash-layout-cols-1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+.dash-layout-cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.dash-layout-cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 @media (max-width: 1199px) {
-  .dash-grid > .col-span-7,
-  .dash-grid > .col-span-5,
-  .dash-grid > .col-span-4,
-  .dash-grid > .col-span-3,
-  .dash-grid > .col-span-8 {
-    grid-column: span 6;
+  .dash-layout-cols-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 767px) {
-  .dash-grid > * {
-    grid-column: span 12 !important;
+  .dash-grid,
+  .dash-layout-balanced,
+  .dash-layout-core-hero,
+  .dash-layout-cols-2,
+  .dash-layout-cols-3 {
+    grid-template-columns: minmax(0, 1fr);
   }
-}
-
-.dash-layout-balanced .dash-welcome-panel {
-  grid-column: span 6;
-}
-.dash-layout-balanced .dash-overview-panel {
-  grid-column: span 6;
-}
-
-.dash-layout-core-hero .dash-welcome-panel {
-  grid-column: span 12;
-}
-.dash-layout-core-hero .dash-overview-panel {
-  grid-column: span 6;
-}
-.dash-layout-core-hero .dash-widget-md {
-  grid-column: span 6;
 }
 
 .dash-layout-compact {
@@ -1623,22 +1631,6 @@ html[data-route="immersion"][data-immersion-zen="true"] .immersion-stage {
 }
 .dash-layout-compact .panel {
   padding: var(--space-3);
-}
-
-.dash-layout-cols-1 > * {
-  grid-column: span 12 !important;
-}
-.dash-layout-cols-2 > .dash-welcome-panel {
-  grid-column: span 12 !important;
-}
-.dash-layout-cols-2 > *:not(.dash-welcome-panel) {
-  grid-column: span 6 !important;
-}
-.dash-layout-cols-3 > .dash-welcome-panel {
-  grid-column: span 12 !important;
-}
-.dash-layout-cols-3 > *:not(.dash-welcome-panel) {
-  grid-column: span 4 !important;
 }
 
 .welcome-card-hero-banner {
