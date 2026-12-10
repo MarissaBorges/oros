@@ -158,7 +158,7 @@ export function render(container, { store, shell, esc }) {
             ${activeWindowLabel ? `<span class="badge">${esc(activeWindowLabel)}</span>` : ""}
           </div>
 
-          <div class="focus-ring-wrap ${f.running ? "focus-running" : ""} ${f.timerFloating ? "is-floating" : ""}" aria-label="Timer Focus flutuante">
+          <div class="focus-ring-wrap ${f.running ? "focus-running" : ""} ${f.timerFloating ? "is-floating" : ""}" ${f.timerFloating && f.timerPosition ? `style="--focus-float-x:${f.timerPosition.left}px;--focus-float-y:${f.timerPosition.top}px;"` : ""} aria-label="Timer Focus flutuante">
             <svg viewBox="0 0 220 220" style="position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);">
               <circle cx="110" cy="110" r="96" fill="none" stroke="var(--surface-high)" stroke-width="8"></circle>
             <circle id="focus-arc" cx="110" cy="110" r="96" fill="none" stroke="var(--accent-hex)" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(circ * pct).toFixed(1)} ${circ.toFixed(1)}"></circle>
@@ -257,6 +257,45 @@ export function render(container, { store, shell, esc }) {
         </aside>
       </div>
     `;
+
+    const floatingTimer = container.querySelector(".focus-ring-wrap.is-floating");
+    floatingTimer?.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      const rect = floatingTimer.getBoundingClientRect();
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const originLeft = rect.left;
+      const originTop = rect.top;
+      floatingTimer.style.left = `${originLeft}px`;
+      floatingTimer.style.top = `${originTop}px`;
+      floatingTimer.style.right = "auto";
+      floatingTimer.style.bottom = "auto";
+      floatingTimer.setPointerCapture(event.pointerId);
+
+      const moveTimer = (moveEvent) => {
+        if (moveEvent.pointerId !== event.pointerId) return;
+        const maxLeft = Math.max(8, window.innerWidth - rect.width - 8);
+        const maxTop = Math.max(8, window.innerHeight - rect.height - 8);
+        const left = Math.max(8, Math.min(maxLeft, originLeft + moveEvent.clientX - startX));
+        const top = Math.max(8, Math.min(maxTop, originTop + moveEvent.clientY - startY));
+        floatingTimer.style.left = `${left}px`;
+        floatingTimer.style.top = `${top}px`;
+        f.timerPosition = { left, top };
+      };
+      const finishMove = (endEvent) => {
+        if (endEvent.pointerId !== event.pointerId) return;
+        floatingTimer.removeEventListener("pointermove", moveTimer);
+        floatingTimer.removeEventListener("pointerup", finishMove);
+        floatingTimer.removeEventListener("pointercancel", finishMove);
+        if (floatingTimer.hasPointerCapture(event.pointerId)) floatingTimer.releasePointerCapture(event.pointerId);
+        store.save();
+      };
+
+      floatingTimer.addEventListener("pointermove", moveTimer);
+      floatingTimer.addEventListener("pointerup", finishMove);
+      floatingTimer.addEventListener("pointercancel", finishMove);
+    });
 
     container.querySelectorAll("[data-focus-dur]").forEach((btn) => {
       btn.addEventListener("click", () => {

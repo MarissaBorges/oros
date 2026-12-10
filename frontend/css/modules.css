@@ -1175,6 +1175,15 @@ html[data-route="immersion"][data-immersion-zen="true"] .immersion-stage {
   backdrop-filter: blur(16px) saturate(145%);
   -webkit-backdrop-filter: blur(16px) saturate(145%);
   cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.focus-ring-wrap.is-floating[style*="--focus-float-x"] {
+  left: var(--focus-float-x);
+  top: var(--focus-float-y);
+  right: auto;
+  bottom: auto;
 }
 
 .focus-ring-wrap.is-floating:active {
