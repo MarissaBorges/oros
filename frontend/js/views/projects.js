@@ -24,12 +24,14 @@ export function render(container, { store, lifeState, shell, esc }) {
         store.state.projects = projRes.value.projects.map((p, idx) => ({
           id: p.id || p.name || `proj-${idx}`,
           name: p.name || "Projeto",
+          progress: typeof p.progress === "number" && Number.isFinite(p.progress)
+            ? Math.max(0, Math.min(100, Math.round(p.progress)))
+            : null,
           path: p.path || `/home/borges/dev/${p.name || "projeto"}`,
           branch: p.branch || "main",
           status: p.dirty ? "review" : "active",
           statusLabel: p.dirty ? "ALTERAÇÕES" : "ATIVO",
           updated: p.last_commit || "local",
-          progress: p.progress ?? 72,
           summary: p.summary || p.description || `Workspace ${p.path || p.name}`,
           checks: p.status || "git sincronizado",
           vaultNoteId: "etapa-1-arquitetura",
@@ -115,9 +117,9 @@ export function render(container, { store, lifeState, shell, esc }) {
                     <div>
                       <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;" class="mono">
                         <span style="color:var(--text-muted);">${esc(p.checks)}</span>
-                        <span>${p.progress}%</span>
+                        ${Number.isFinite(p.progress) ? `<span>${p.progress}%</span>` : `<span style="color:var(--text-muted);">PROGRESSO NÃO INFORMADO</span>`}
                       </div>
-                      <div class="meter-track"><div class="meter-fill" style="width:${p.progress}%;"></div></div>
+                      ${Number.isFinite(p.progress) ? `<div class="meter-track"><div class="meter-fill" style="width:${p.progress}%;"></div></div>` : ""}
                     </div>
                   </article>`
                   )
@@ -209,7 +211,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         status: "active",
         statusLabel: "ATIVO",
         updated: "agora",
-        progress: 15,
+        progress: null,
         summary: desc,
         checks: "workspace inicializado",
         vaultNoteId: "etapa-1-arquitetura",
