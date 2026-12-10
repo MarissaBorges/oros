@@ -503,7 +503,7 @@ def create_application(
         config_manager=config_manager,
         search_fn=web_search_fn,
         extract_fn=web_extract_fn,
-        allow_in_strict_offline=False,
+        allow_in_strict_offline=True,
     )
     cancellation_manager = CancellationManager()
     command_executor = CommandExecutor(

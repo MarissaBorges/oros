@@ -157,7 +157,7 @@ class EvolutionConfig(BaseContract):
 
 
 class SpectorConfig(BaseContract):
-    enabled: bool = False
+    enabled: bool = True
     default_provider: Literal["local", "llama_cpp", "openai"] = "local"
     task_providers: dict[str, Literal["local", "llama_cpp", "openai"]] = Field(default_factory=dict)
     task_models: dict[str, str] = Field(default_factory=dict)

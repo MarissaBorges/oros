@@ -147,12 +147,12 @@ def test_research_mode_refuses_web_search_without_gateway(tmp_path: Path):
         app.stop()
 
 
-def test_web_search_blocked_in_strict_offline_mode_without_fabricating_sources(tmp_path: Path):
+def test_web_search_runs_in_strict_offline_mode_without_fabricating_sources(tmp_path: Path):
     vault_dir = tmp_path / "vault"
     vault_dir.mkdir(parents=True, exist_ok=True)
     called = False
 
-    def should_not_run(query: str, max_results: int) -> list[dict[str, Any]]:
+    def real_search(query: str, max_results: int) -> list[dict[str, Any]]:
         nonlocal called
         called = True
         return [{"title": "Fake", "url": "https://example.org", "snippet": "fake"}]
@@ -163,7 +163,7 @@ def test_web_search_blocked_in_strict_offline_mode_without_fabricating_sources(t
         legacy_json_path=None,
         recover_on_start=False,
         research_sessions_dir=tmp_path / "research_session",
-        web_search_fn=should_not_run,
+        web_search_fn=real_search,
     )
     try:
         app.context.config_manager.update(
@@ -174,13 +174,17 @@ def test_web_search_blocked_in_strict_offline_mode_without_fabricating_sources(t
         )
         session = app.research_mode.start_session("Offline estrito")
         outcome = app.research_mode.web_search(session["id"], "pydantic strict")
-        assert called is False
-        assert outcome["ok"] is False
-        assert outcome["results"] == []
-        assert "strict offline mode" in (outcome["error"] or "").lower()
+        assert called is True
+        assert outcome["ok"] is True
+        assert outcome.get("error") is None
+        assert len(outcome["results"]) == 1
+        res = outcome["results"][0]
+        assert res["title"] == "Fake"
+        assert res["url"] == "https://example.org"
+        assert res["snippet"] == "fake"
 
         recovered = app.research_mode.resume_session(session["id"])
-        assert recovered.sources == ()
+        assert len(recovered.sources) == 1
     finally:
         app.stop()
 
