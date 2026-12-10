@@ -1224,11 +1224,26 @@ html[data-route="immersion"][data-immersion-zen="true"] .immersion-stage {
   display: grid;
   grid-template-columns: 270px minmax(0, 1fr);
   gap: var(--space-4);
-  min-height: calc(100dvh - 150px);
+  height: 100%;
+  min-height: 0;
+}
+
+.chat-history {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.chat-thread-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 @media (max-width: 900px) {
   .chat-shell {
     grid-template-columns: 1fr;
+    grid-template-rows: minmax(120px, 24%) minmax(0, 1fr);
   }
 }
 
@@ -1238,11 +1253,13 @@ html[data-route="immersion"][data-immersion-zen="true"] .immersion-stage {
   border-radius: var(--radius-md);
   display: flex;
   flex-direction: column;
-  min-height: 500px;
+  height: 100%;
+  min-height: 0;
 }
 
 .chat-messages {
   flex: 1;
+  min-height: 0;
   padding: var(--space-4);
   overflow-y: auto;
   display: flex;

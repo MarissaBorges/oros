@@ -78,7 +78,7 @@ export function render(container, { store, lifeState, shell, esc }) {
 
     container.innerHTML = `
       <div class="chat-shell">
-        <aside class="panel" style="padding:var(--space-3);">
+        <aside class="panel chat-history" style="padding:var(--space-3);">
           <div class="panel-head">
             <span class="kicker">HISTÓRICO // THREADS</span>
             <button type="button" id="chat-new-btn" class="btn btn-sm btn-primary">+ Novo Chat</button>
@@ -97,7 +97,7 @@ export function render(container, { store, lifeState, shell, esc }) {
               : ""
           }
 
-          <div style="display:flex;flex-direction:column;gap:6px;overflow-y:auto;">
+          <div class="chat-thread-list" style="display:flex;flex-direction:column;gap:6px;">
             ${threads
               .map(
                 (t) => `
