@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>O.R.O.S. · Orbe luminoso</title>
+  <style>
+    :root { --accent-hex: #38bdf8; --secondary-hex: #8b5cf6; }
+    html, body { width: 100%; height: 100%; margin: 0; background: transparent; }
+    body { display: grid; place-items: center; }
+    #orb { width: min(80vmin, 600px); aspect-ratio: 1; }
+  </style>
+</head>
+<body>
+  <div id="orb"><svg role="img" aria-label="Orbe luminoso do O.R.O.S."></svg></div>
+  <script type="module">
+    import { mountLuminousOrb } from "./frontend/js/luminous-orb.js";
+    window.orosOrb = mountLuminousOrb(document.querySelector("#orb svg"));
+  </script>
+</body>
+</html>

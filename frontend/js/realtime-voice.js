@@ -12,6 +12,11 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
   const voiceQueue = [];
   let speakingNow = false;
   const captionListeners = new Set();
+  let audioContext = null;
+
+  function emitVoiceLevel(source, level) {
+    window.dispatchEvent(new CustomEvent("oros:voice-level", { detail: { source, level } }));
+  }
 
   // Remove caracteres de controle, marcas de direção, zero-width e o caractere
   // de substituição (U+FFFD) que podem chegar corrompidos via SSE/API e causar
@@ -76,21 +81,39 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
         await new Promise((resolve) => {
           const audio = new Audio(url);
           currentAudio = audio;
-          audio.onended = () => {
+          let levelTimer = null;
+          let settled = false;
+          try {
+            const AudioContextType = window.AudioContext || window.webkitAudioContext;
+            if (AudioContextType) {
+              audioContext ||= new AudioContextType();
+              const source = audioContext.createMediaElementSource(audio);
+              const analyser = audioContext.createAnalyser();
+              analyser.fftSize = 1024;
+              source.connect(analyser);
+              analyser.connect(audioContext.destination);
+              const samples = new Float32Array(analyser.fftSize);
+              levelTimer = setInterval(() => {
+                analyser.getFloatTimeDomainData(samples);
+                const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+                emitVoiceLevel("output", Math.min(1, rms * 5));
+              }, 50);
+            }
+          } catch { /* Playback continues without a visual analyser. */ }
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            if (levelTimer) clearInterval(levelTimer);
+            emitVoiceLevel("output", 0);
             URL.revokeObjectURL(url);
             currentAudio = null;
             resolve();
           };
-          audio.onerror = () => {
-            URL.revokeObjectURL(url);
-            currentAudio = null;
-            resolve();
-          };
-          audio.play().catch(() => {
-            URL.revokeObjectURL(url);
-            currentAudio = null;
-            resolve();
-          });
+          audio.onended = finish;
+          audio.onerror = finish;
+          audio.onpause = finish;
+          audioContext?.resume?.().catch(() => {});
+          audio.play().catch(finish);
         });
       } catch {
         // ignore audio playback error when offline
@@ -98,6 +121,7 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
     }
 
     speakingNow = false;
+    emitVoiceLevel("output", 0);
     notifyUiVoiceActive(false);
     lifeState?.set?.("idle", { silentEvent: true });
   }
@@ -121,6 +145,7 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
       currentAudio = null;
     }
     speakingNow = false;
+    emitVoiceLevel("output", 0);
     notifyUiVoiceActive(false);
   }
 
@@ -227,7 +252,11 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
           const p = msg.payload || {};
           if (msg.event_type === "voice.audio_level") {
             const level = Number(p.level);
-            if (Number.isFinite(level)) captionListeners.forEach((fn) => fn({ type: "audio_level", level }));
+            if (Number.isFinite(level)) {
+              const source = p.source === "output" ? "output" : "input";
+              emitVoiceLevel(source, level);
+              if (source === "input") captionListeners.forEach((fn) => fn({ type: "audio_level", level }));
+            }
           } else if (msg.event_type === "voice.asr_partial") {
             const text = sanitizeText(p.text || "");
             captionListeners.forEach((fn) => fn({ type: "asr_partial", text }));

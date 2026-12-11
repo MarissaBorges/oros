@@ -1,6 +1,6 @@
 /* O.R.O.S. v2 Boot Sequence Engine (22 Sequências: 3 Signature Cinéticas + 5 Core/DOM v2 + 13 Canvas HD + Instantâneo) & Welcome Cockpit */
 
-import { mountOrosCore } from "./core-engine.js";
+import { mountLuminousOrb as mountOrosCore } from "./luminous-orb.js";
 import { playSoundCue } from "./sound.js";
 import { typewriteOnce, typeCycle, scrambleReveal, countUpNumber } from "./text-fx.js";
 import { createOrosBrandMarkup, runOrosBrand } from "./brand-kinetic.js";
@@ -1121,9 +1121,7 @@ export function playBootSequence({ overlayEl, bootStyle = "orbital-kinetic", spe
         <div class="boot-core-wrap ${showHudRings ? "boot-core-hud" : ""}">
           ${
             showHudRings
-              ? `<div class="boot-hud-ring boot-hud-ring-outer" aria-hidden="true"></div>
-                 <div class="boot-hud-ring boot-hud-ring-inner" aria-hidden="true"></div>
-                 <span class="boot-hud-tag boot-hud-tl mono">SYS // MARK-II</span>
+              ? `<span class="boot-hud-tag boot-hud-tl mono">SYS // MARK-II</span>
                  <span class="boot-hud-tag boot-hud-tr mono" id="boot-pct-label">00%</span>`
               : ""
           }
@@ -1262,9 +1260,7 @@ export function openWelcomeScreen({ overlayEl, store, lifeState, onEnter }) {
   overlayEl.setAttribute("data-welcome-style", style);
 
   const coreBlock = `
-    <div class="welcome-core-wrap welcome-stagger" style="--w-delay:0ms;" id="welcome-core-trigger" title="Clique para entrar no painel · Arraste para girar 3D">
-      <div class="welcome-reticle welcome-reticle-outer" aria-hidden="true"></div>
-      <div class="welcome-reticle welcome-reticle-inner" aria-hidden="true"></div>
+    <div class="welcome-core-wrap welcome-stagger" style="--w-delay:0ms;" id="welcome-core-trigger" title="Clique para entrar no painel">
       <svg id="welcome-core-svg" style="width:100%;height:100%;" role="img" aria-label="Núcleo de boas-vindas O.R.O.S."></svg>
     </div>
   `;

@@ -1,7 +1,7 @@
-/* Module 02: Immersion Workspace (Núcleo oficial nucleo_orbital_oros + 4 Quadrantes + Modo Zen + Life State) */
+/* Module 02: Immersion Workspace (Orbe luminoso + 4 Quadrantes + Modo Zen + Life State) */
 
 import { apiPost } from "../api-client.js";
-import { mountOrosCore } from "../core-engine.js";
+import { mountLuminousOrb as mountOrosCore } from "../luminous-orb.js";
 import { LIFE_STATES } from "../life-state.js";
 import { scrambleReveal, typewriteOnce } from "../text-fx.js";
 import { IMMERSION_FX_MODES, mountImmersionFx } from "../immersion-fx.js";
@@ -243,22 +243,21 @@ export function render(container, { store, lifeState, shell, esc }) {
             </footer>
           </article>
 
-          <!-- CENTER: NÚCLEO OFICIAL nucleo_orbital_oros -->
-          <section class="immersion-center" aria-label="Núcleo central do O.R.O.S.">
+          <!-- CENTER: ORBE LUMINOSO -->
+          <section class="immersion-center" aria-label="Orbe central do O.R.O.S." style="align-self:stretch;height:100%;min-height:0;justify-content:center;">
             <div class="chip-row">
               <span id="imm-state-badge" class="badge" style="font-size:var(--text-2xs);padding:2px 8px;">${LIFE_STATE_LABELS[curLife] || curLife.toUpperCase()}</span>
               <span id="imm-state-hud" class="mono" style="font-size:var(--text-2xs);color:${meta.color || "var(--accent)"};">${esc(meta.hud)}</span>
-              <span id="imm-tele-hud" class="mono" style="font-size:var(--text-2xs);color:var(--text-muted);">· 14/48 · 34.2% · 14.8 Hz</span>
+              <span id="imm-tele-hud" class="mono" style="font-size:var(--text-2xs);color:var(--text-muted);">· ORBE · 16 FILAMENTOS</span>
               <span id="imm-voice-feedback" class="badge badge-danger hidden" role="status"></span>
             </div>
 
-            <div id="imm-core-frame" class="immersion-core-frame" title="Clique no Núcleo para alternar captura de voz (Alt+V) · Arraste para girar 3D">
-              <div id="imm-core-halo" class="imm-core-halo" aria-hidden="true"></div>
-              <svg id="imm-core-svg" style="width:100%;height:100%;position:relative;z-index:2;" role="img" aria-label="Núcleo sináptico-orbital centralizado"></svg>
+            <div id="imm-core-frame" class="immersion-core-frame" title="Clique no orbe para alternar captura de voz (Alt+V)">
+              <svg id="imm-core-svg" style="width:100%;height:100%;position:relative;z-index:2;" role="img" aria-label="Orbe luminoso do O.R.O.S."></svg>
             </div>
 
-            <p class="mono" style="margin:0;font-size:var(--text-2xs);color:var(--text-muted);">
-              [ARRASTAR] Rotacionar 3D · [CLIQUE] Ping &amp; Escuta por Voz
+            <p class="mono" style="margin:28px 0 0;font-size:var(--text-2xs);color:var(--text-muted);">
+              [ARRASTAR] Interagir com os filamentos · [CLIQUE] Escuta por voz
             </p>
           </section>
 
@@ -356,10 +355,6 @@ export function render(container, { store, lifeState, shell, esc }) {
       coreCtrl = mountOrosCore(coreSvg, {
         initialState: curLife,
         preset: s.prefs.corePreset,
-        onTelemetry: ({ synapses, alignment, freq }) => {
-          const th = container.querySelector("#imm-tele-hud");
-          if (th) th.textContent = `· ${String(synapses).padStart(2, "0")}/48 · ${alignment}% · ${freq} Hz`;
-        },
         onClick: () => window.orosTestApp?.rtVoice?.toggleSession?.(),
       });
       coreCanvas = coreSvg.nextElementSibling?.classList.contains("oros-core-canvas")
@@ -371,7 +366,7 @@ export function render(container, { store, lifeState, shell, esc }) {
     immFxCtrl = mountImmersionFx({
       stageEl: container.querySelector("#imm-stage-root"),
       canvasEl: container.querySelector("#imm-fx-canvas"),
-      haloEl: container.querySelector("#imm-core-halo"),
+      haloEl: null,
       store,
       lifeState,
     });

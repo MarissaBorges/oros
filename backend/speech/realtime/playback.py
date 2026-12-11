@@ -148,6 +148,7 @@ class ContinuousAudioPlayback:
         self._thread: threading.Thread | None = None
         self._ref_ring = _ReferenceAudioRing(target_rate=16000)
         self._last_error: str | None = None
+        self.level_callback: Callable[[float], None] | None = None
 
     @property
     def is_playing(self) -> bool:
@@ -257,6 +258,13 @@ class ContinuousAudioPlayback:
                         proc.stdin.write(chunk.pcm_s16le)
                         proc.stdin.flush()
                     self._ref_ring.push(chunk.pcm_s16le, chunk.sample_rate)
+                    if self.level_callback is not None:
+                        samples = np.frombuffer(chunk.pcm_s16le, dtype=np.int16).astype(np.float32) / 32768.0
+                        level = min(1.0, float(np.sqrt(np.mean(samples * samples))) * 5.0) if samples.size else 0.0
+                        try:
+                            self.level_callback(level)
+                        except Exception:
+                            pass  # Visual feedback must not interrupt playback.
             except Exception as exc:
                 with self._lock:
                     self._last_error = str(exc)

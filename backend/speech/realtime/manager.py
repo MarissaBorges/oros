@@ -7,6 +7,7 @@ from typing import Any
 
 from backend.config.config_manager import ConfigManager
 from backend.contracts.voice import AudioDeviceInfo, AudioFrame, VoiceProfile, VoiceSessionStatus
+from backend.contracts.events import StandardEventType
 from backend.core.event_bus import EventBus
 from backend.infrastructure.models.inference_runtime import InferenceRuntime
 from backend.runtime.conversation.conversation_manager import ConversationalRuntime
@@ -145,6 +146,14 @@ class VoiceRuntimeManager:
                 dispatcher=self.dispatcher,
                 metrics_collector=self._metrics,
             )
+            if hasattr(self._playback, "level_callback"):
+                session_id = self._session.session_id
+                self._playback.level_callback = lambda level: self.dispatcher.publish(
+                    StandardEventType.VOICE_AUDIO_LEVEL,
+                    session_id=session_id,
+                    payload={"source": "output", "level": round(level, 4)},
+                    persistent=False,
+                )
             return self._session
 
     def start_session(

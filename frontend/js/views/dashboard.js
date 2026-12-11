@@ -1,7 +1,7 @@
 /* Module 01: Dashboard & Shell (Núcleo oficial + Card de Boas-Vindas Customizável + Layouts & Ordem) */
 
 import { apiGet, apiPost } from "../api-client.js";
-import { mountOrosCore } from "../core-engine.js";
+import { mountLuminousOrb as mountOrosCore } from "../luminous-orb.js";
 import { LIFE_STATES } from "../life-state.js";
 import { animateViewEntrance, updateFlipClock, VIEW_ENTRANCE_STYLES, CARD_HOVER_MODES } from "../motion.js";
 import { typewriteOnce, typeCycle, scrambleReveal, countUpNumber } from "../text-fx.js";
@@ -136,9 +136,8 @@ export function render(container, { store, lifeState, shell, esc }) {
 
         const coreSlotHtml =
           dc.showCoreInWelcome !== false
-            ? `<div class="mini-core-frame" title="Arraste para girar 3D · Clique para Ping Sináptico">
-                 <svg id="dash-mini-core" style="width:100%;height:100%;" role="img" aria-label="Núcleo sináptico-orbital do O.R.O.S."></svg>
-                 <span id="dash-core-tag" class="core-tag-pill" style="${colorStyle}">${esc(lifeMeta.label.toUpperCase())}</span>
+            ? `<div class="mini-core-frame" title="Clique para enviar um pulso ao orbe">
+                 <svg id="dash-mini-core" style="width:100%;height:100%;" role="img" aria-label="Orbe luminoso do O.R.O.S."></svg>
                </div>`
             : "";
 
@@ -146,12 +145,12 @@ export function render(container, { store, lifeState, shell, esc }) {
           <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:11px;">
             ${
               welcomeStyle === "terminal-shell"
-                ? `<div class="term-prompt-line">${esc(operatorName.toLowerCase().replace(/\s+/g, "") || "senhor")}@oros:~$ <span id="dash-tele-line" style="color:var(--text-muted);margin-left:8px;">SINAPSES 14/48 · 14.8 Hz</span></div>`
+                ? `<div class="term-prompt-line">${esc(operatorName.toLowerCase().replace(/\s+/g, "") || "senhor")}@oros:~$ <span id="dash-tele-line" style="color:var(--text-muted);margin-left:8px;">ORBE · 16 FILAMENTOS</span></div>`
                 : `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
                      <span id="dash-hud-state" class="mono" style="font-size:var(--text-2xs);${colorStyle}">${esc(lifeMeta.hud)}</span>
                      <div class="chip-row">
                        ${dc.showClock !== false ? `<span id="dash-live-clock" class="dash-clock-pill flip-clock tabular">${formatClock()}</span>` : ""}
-                       <span id="dash-tele-line" class="mono" style="font-size:var(--text-2xs);color:var(--text-muted);">SINAPSES 14/48 · 14.8 Hz</span>
+                       <span id="dash-tele-line" class="mono" style="font-size:var(--text-2xs);color:var(--text-muted);">ORBE · 16 FILAMENTOS</span>
                      </div>
                    </div>`
             }
@@ -716,10 +715,6 @@ export function render(container, { store, lifeState, shell, esc }) {
       coreCtrl = mountOrosCore(coreSvg, {
         initialState: curLife,
         preset: s.prefs.corePreset,
-        onTelemetry: ({ synapses, freq }) => {
-          const tl = stageEl.querySelector("#dash-tele-line");
-          if (tl) tl.textContent = `SINAPSES ${String(synapses).padStart(2, "0")}/48 · ${freq} Hz`;
-        },
         onClick: () => {
           lifeState.pulseAttention("Ping sináptico no Dashboard");
           store.emitEvent("CORE", "core.ping", { surface: "dashboard" }, 1.1);
