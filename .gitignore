@@ -1,11 +1,14 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-nemotron/
 venv/
 data/
 .env
 captures/
 *.png
+!docs/evidence/research-to-chat-*.png
 .session-manager/index.sqlite
 node_modules/
 dist/
+config/defaults/searxng/settings.yml.generated

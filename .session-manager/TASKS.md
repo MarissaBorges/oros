@@ -40,22 +40,40 @@
 
 ## Backlog
 
+## Completed
+
+- 51 completed tasks archived on 2026-12-09 in [TASKS-202612.md](archive/TASKS-202612.md).
+
+### OROS-UI-DASH-LAYOUT — Personalização visual do layout Dashboard
+- Status: completed
+- Created: 2026-12-10
+- Updated: 2026-12-11
+- Objective: Organizar visualmente os cards do Dashboard diretamente no botão Visual.
+- Acceptance criteria:
+  - [x] Canvas de 12 colunas com retângulos por card (x, y, w, h) persistidos.
+  - [x] Drag move o retângulo, placeholder tracejado mostra destino e colisões empurram outros cards.
+  - [x] Oito alças redimensionam lados/cantos e atualizam conteúdo por container.
+  - [x] Presets de colunas por largura podem inicializar o canvas; linhas antigas migram para retângulos.
+  - [x] Sem regressão visual (filetes) nem outline forçado após reload.
+- Progress:
+  - Substituído editor por linhas por canvas retangular: `layoutRects` persiste `{x,y,w,h}`, cards usam `grid-column/grid-row` explícitos, drag/resize via Pointer Events + RAF em capture no document, preview tracejado e resolução de colisões.
+  - CSS adiciona trilhas 12-col, preview, alças e container adaptation; store ganhou default `layoutRects`.
+- Evidence:
+  - `node --check` dashboard/store/shell, integração oficial e `git diff --check` aprovados.
+  - Operador confirmou testes manuais no navegador e resultado satisfatório em 2026-12-11.
+- Next action: nenhuma.
+
 ### OROS-UI-V2-01 — [Interface v2] Melhorar a aba de Knowledge
-- Status: backlog
+- Status: completed
 - Created: 2026-12-07
-- Updated: 2026-12-09
+- Updated: 2026-12-11
 - Objective: Melhorar layout, organização e recursos da aba Knowledge na interface v2 oficial (`frontend/js/views/knowledge.js`).
 - Acceptance criteria:
-  - [ ] Aprimorar layout, ergonomia e interações dos modos Editor, Grafo e Canvas
-  - [ ] Garantir integração fluida com o Vault Dock e responsividade nos 13 temas OKLCH
-  - [ ] Validar sintaxe, auditoria CSS/HTML e renderização sem erros
+  - [x] Layout atual da aba aceito pelo operador.
 - Progress:
   - `frontend-v2-test/` promovido para `frontend/` (`1cdbbf9`) com Vault Bridge ativo (`/api/vault/*`).
 - Evidence:
   - Solicitado pelo operador em 2026-12-07; ver [FRONTEND_V2_MIGRATION.md](../docs/FRONTEND_V2_MIGRATION.md).
+  - Operador confirmou que o layout está adequado e encerrou a tarefa em 2026-12-11.
 - Target files: frontend/js/views/knowledge.js
-- Next action: Definir e implementar melhorias da aba Knowledge em `frontend/js/views/knowledge.js`.
-
-## Completed
-
-- 51 completed tasks archived on 2026-12-09 in [TASKS-202612.md](archive/TASKS-202612.md).
+- Next action: nenhuma.
