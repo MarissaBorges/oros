@@ -75,6 +75,7 @@ class AudioFrame(BaseContract):
     sample_rate: int = Field(default=16000, ge=8000, le=96000)
     channels: int = Field(default=1, ge=1, le=2)
     timestamp_ms: float = Field(ge=0.0)
+    captured_at_ns: int | None = Field(default=None, ge=0, exclude=True)
     duration_ms: float = Field(gt=0.0)
     device_id: str | None = None
     is_echo_cleaned: bool = False

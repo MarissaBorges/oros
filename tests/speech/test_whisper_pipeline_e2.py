@@ -370,7 +370,7 @@ def test_legacy_transcription_uses_modular_pipeline(monkeypatch):
     assert result["requires_confirmation"] is True
     assert result["text"] == "apagar pasta .cache"
     assert model.calls[0]["vad_filter"] is True
-    assert "NOMOS" in model.calls[0]["initial_prompt"]
+    assert model.calls[0]["initial_prompt"] == "Conversa em português do Brasil."
 
 
 def test_wake_daemon_holds_uncertain_command(monkeypatch):
@@ -412,9 +412,11 @@ def test_wake_daemon_ignores_uncertain_ambient_speech_without_wake_word(monkeypa
     assert daemon._active_until == 0.0
 
 
-def test_wake_daemon_ignores_low_confidence_bare_wake_word(monkeypatch):
+def test_wake_daemon_accepts_low_confidence_bare_wake_word(monkeypatch):
     daemon = wake_mod.WakeDaemon.__new__(wake_mod.WakeDaemon)
     daemon._active_until = 0.0
+    daemon._last_reply = ""
+    daemon._wake_chime = b""
     notified = []
     handled = []
     spoken = []
@@ -424,13 +426,16 @@ def test_wake_daemon_ignores_low_confidence_bare_wake_word(monkeypatch):
         "requires_confirmation": True, "confirmation_prompt": "Confirme o comando.",
     })
     monkeypatch.setattr(wake_mod, "notify_desktop", lambda *a, **kw: notified.append((a, kw)))
+    monkeypatch.setattr(wake_mod, "write_wake_status", lambda *_a, **_kw: None)
+    monkeypatch.setattr(wake_mod, "play_audio_bytes", lambda *_a, **_kw: True)
     daemon._speak = lambda message, **_kw: spoken.append(message)
     daemon._handle_command = lambda command: handled.append(command)
+    daemon._drain_recorder_buffer = lambda **_kw: None
     daemon._process_utterance(b"\x01\x02" * 16000)
-    assert notified == []
+    assert notified
     assert spoken == []
     assert handled == []
-    assert daemon._active_until == 0.0
+    assert daemon._active_until > 0.0
 
 
 def test_wake_daemon_does_not_open_followup_window_by_default(monkeypatch):
@@ -450,7 +455,6 @@ def test_wake_daemon_does_not_open_followup_window_by_default(monkeypatch):
     monkeypatch.setattr(wake_mod, "write_wake_status", lambda *_a, **_kw: None)
     monkeypatch.setattr(wake_mod, "notify_desktop", lambda *_a, **_kw: None)
     monkeypatch.setattr(wake_mod, "play_audio_bytes", lambda *_a, **_kw: True)
-    monkeypatch.setattr(wake_mod, "build_instant_ack", lambda _cmd: "")
     monkeypatch.setattr(wake_mod, "_load_recent_voice_history", lambda _cid: [])
     monkeypatch.setattr(wake_mod, "_save_voice_turn", lambda *_a, **_kw: None)
     monkeypatch.setattr(

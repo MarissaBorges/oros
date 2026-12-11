@@ -172,6 +172,8 @@ class SpeechPipeline:
         requested_device: str | None = None,
         allow_llm_unload: bool = False,
         convert_fallback: Any = None,
+        initial_prompt: str | None = None,
+        hotwords: str | None = None,
     ) -> TranscriptionResult:
         """Run full VAD -> Faster-Whisper -> Normalization -> Post-correction -> Confidence Gate."""
         cfg = self._config.get()
@@ -202,8 +204,8 @@ class SpeechPipeline:
             )
 
         try:
-            prompt = self.vocabulary.build_initial_prompt()
-            hotwords = self.vocabulary.build_hotwords()
+            prompt = self.vocabulary.build_initial_prompt() if initial_prompt is None else initial_prompt
+            decode_hotwords = self.vocabulary.build_hotwords() if hotwords is None else hotwords
             lease_ctx = (
                 self._inference_manager.lease("whisper")
                 if self._inference_manager is not None
@@ -216,7 +218,7 @@ class SpeechPipeline:
                         model_size=model_size,
                         language=language,
                         initial_prompt=prompt,
-                        hotwords=hotwords,
+                        hotwords=decode_hotwords,
                         vad_parameters=vad_result.vad_parameters,
                         vad_filter=cfg.speech.vad_enabled,
                         requested_device=requested_device,
@@ -231,7 +233,7 @@ class SpeechPipeline:
                         model_size=model_size,
                         language=language,
                         initial_prompt=prompt,
-                        hotwords=hotwords,
+                        hotwords=decode_hotwords,
                         vad_parameters=vad_result.vad_parameters,
                         vad_filter=cfg.speech.vad_enabled,
                         requested_device=requested_device,

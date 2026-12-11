@@ -67,6 +67,7 @@ class IncrementalTtsPipeline:
         self._idle_event = threading.Event()
         self._idle_event.set()
         self._errors: list[str] = []
+        self.timeline_callback: Any | None = None
 
     def start(self) -> None:
         with self._lock:
@@ -131,6 +132,8 @@ class IncrementalTtsPipeline:
         )
         if not ok:
             self._idle_event.set()
+        elif request.sequence == 0 and self.timeline_callback is not None:
+            self.timeline_callback(request.turn_id, request.generation_id, "tts_first_segment_submitted")
         return ok
 
     def speak_llm_stream(
@@ -237,6 +240,8 @@ class IncrementalTtsPipeline:
                         break
                     if not first_audio_recorded:
                         first_audio_recorded = True
+                        if req.sequence == 0 and self.timeline_callback is not None:
+                            self.timeline_callback(req.turn_id, req.generation_id, "tts_first_pcm_ready")
                         if self._metrics is not None and hasattr(self._metrics, "record_voice_event_metric"):
                             if req.sequence == 0:
                                 ttfa = (time.perf_counter() - task.submitted_at) * 1000.0

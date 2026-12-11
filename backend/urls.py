@@ -55,6 +55,7 @@ urlpatterns = [
     path("api/vault/frontmatter", views.vault_frontmatter, name="vault-frontmatter"),
     path("api/research", views.research, name="research"),
     path("api/research/stream", views.research_stream, name="research-stream"),
+    path("api/research/attach", views.research_attach, name="research-attach"),
     path("api/code/task", views.code_task, name="code-task"),
     path("api/code/agy", views.code_agy, name="code-agy"),
     path("api/code/jobs", views.code_jobs, name="code-jobs"),

@@ -174,6 +174,128 @@ class PiperIncrementalTtsEngine:
             return True
 
 
+class EdgeIncrementalTtsEngine:
+    """Edge neural voices (the voice configured in the UI) decoded to PCM via ffmpeg."""
+
+    SAMPLE_RATE = 24000
+
+    def __init__(self, *, chunk_ms: int = 40, default_voice: str = "", default_rate: str = "+0%") -> None:
+        self._chunk_ms = max(20, int(chunk_ms))
+        self._default_voice = default_voice
+        self._default_rate = default_rate
+
+    def capabilities(self) -> VoiceProviderCapabilities:
+        return VoiceProviderCapabilities(
+            component="tts",
+            engine_name="edge-tts",
+            streaming_mode=StreamingMode.WINDOWED_INCREMENTAL,
+            is_local=False,
+            supports_cancellation=True,
+            languages=["pt", "en"],
+            requires_gpu=False,
+            estimated_vram_mb=0,
+            estimated_ram_mb=40,
+        )
+
+    @staticmethod
+    def _decode_mp3(mp3: bytes, sample_rate: int) -> bytes:
+        import subprocess
+
+        proc = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", "pipe:0", "-f", "s16le", "-ar", str(sample_rate), "-ac", "1", "pipe:1"],
+            input=mp3, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False, timeout=20,
+        )
+        if proc.returncode != 0 or not proc.stdout:
+            raise RuntimeError(f"ffmpeg decode failed: {proc.stderr[-200:]!r}")
+        return proc.stdout
+
+    def synthesize_segment(
+        self,
+        request: TtsSegmentRequest,
+        *,
+        cancel_token: VoiceCancellationToken | None = None,
+    ) -> Iterator[TtsAudioChunk]:
+        if cancel_token is not None and cancel_token.is_cancelled:
+            return
+        from backend.voice import _run_edge_tts_sync, clean_for_speech
+
+        text = clean_for_speech(request.text)
+        if not text:
+            return
+        started = time.perf_counter()
+        mp3 = _run_edge_tts_sync(text, request.voice or self._default_voice, request.rate or self._default_rate)
+        if cancel_token is not None and cancel_token.is_cancelled:
+            return
+        pcm = self._decode_mp3(mp3, self.SAMPLE_RATE)
+        synth_ms = round((time.perf_counter() - started) * 1000.0, 2)
+        step = max(2, (self.SAMPLE_RATE * self._chunk_ms // 1000) * 2)
+        total = max(1, (len(pcm) + step - 1) // step)
+        for idx, offset in enumerate(range(0, len(pcm), step)):
+            if cancel_token is not None and cancel_token.is_cancelled:
+                return
+            sub = pcm[offset : offset + step]
+            yield TtsAudioChunk(
+                event_type=TtsEventType.AUDIO_CHUNK,
+                segment_id=request.segment_id,
+                turn_id=request.turn_id,
+                generation_id=request.generation_id,
+                sequence=request.sequence,
+                chunk_index=idx,
+                pcm_s16le=sub,
+                sample_rate=self.SAMPLE_RATE,
+                channels=1,
+                duration_ms=round(len(sub) / (self.SAMPLE_RATE * 2) * 1000.0, 2),
+                synthesis_ms=synth_ms if idx == 0 else 0.0,
+                is_last_chunk=idx == total - 1,
+                is_final_segment=request.is_final_segment,
+            )
+
+    def unload(self) -> bool:
+        return False
+
+    def unload_if_idle(self, idle_seconds: float) -> bool:
+        return False
+
+
+class RoutingIncrementalTtsEngine:
+    """Routes `piper:` voices to Piper and every other voice to Edge, falling back to Piper on failure."""
+
+    def __init__(self, config_manager: ConfigManager, *, piper: Any = None, edge: Any = None) -> None:
+        self._piper = piper or PiperIncrementalTtsEngine(config_manager)
+        self._edge = edge or EdgeIncrementalTtsEngine()
+
+    def capabilities(self) -> VoiceProviderCapabilities:
+        return self._edge.capabilities()
+
+    def synthesize_segment(
+        self,
+        request: TtsSegmentRequest,
+        *,
+        cancel_token: VoiceCancellationToken | None = None,
+    ) -> Iterator[TtsAudioChunk]:
+        voice = (request.voice or "").strip()
+        if not voice or voice.startswith("piper:") or voice.startswith("elevenlabs:"):
+            yield from self._piper.synthesize_segment(request, cancel_token=cancel_token)
+            return
+        emitted = False
+        try:
+            for chunk in self._edge.synthesize_segment(request, cancel_token=cancel_token):
+                emitted = True
+                yield chunk
+        except Exception:
+            if emitted:
+                raise
+            yield from self._piper.synthesize_segment(
+                request.model_copy(update={"voice": "", "rate": ""}), cancel_token=cancel_token
+            )
+
+    def unload(self) -> bool:
+        return bool(self._piper.unload())
+
+    def unload_if_idle(self, idle_seconds: float) -> bool:
+        return bool(self._piper.unload_if_idle(idle_seconds))
+
+
 class SimulatedIncrementalTtsEngine:
     """Deterministic IncrementalTtsProtocol generator for CI tests and offline simulation."""
 

@@ -31,6 +31,7 @@ from .protocols import (
 from .streaming_vad import StreamingVad
 from .tts_pipeline import IncrementalTtsPipeline
 from .turn_manager import VoiceTurnManager
+from .turn_timeline import VoiceTurnTimeline
 
 
 class RealtimeVoiceSession:
@@ -53,6 +54,7 @@ class RealtimeVoiceSession:
         vad: StreamingVad | None = None,
         echo_guard: ResidualTextEchoGuard | None = None,
         session_id: str | None = None,
+        turn_timeline: VoiceTurnTimeline | None = None,
     ) -> None:
         self._config = config_manager
         self.session_id = session_id or make_id("vsess")
@@ -64,6 +66,7 @@ class RealtimeVoiceSession:
         self._profile_manager = profile_manager
         self._dispatcher = dispatcher
         self._metrics_collector = metrics_collector
+        self._turn_timeline = turn_timeline
         cfg_audio = config_manager.get().voice.audio
         self._aec = aec or SoftwareEchoCanceller(
             filter_length=cfg_audio.aec_filter_length,
@@ -182,6 +185,8 @@ class RealtimeVoiceSession:
             self._stop_event.set()
             self._active = False
             self._generation_id += 1
+            if self._turn_timeline is not None and self._turn_id:
+                self._turn_timeline.finish(self.session_id, self._turn_id, self._generation_id, "cancelled")
             if self._active_token is not None:
                 self._active_token.cancel("session_stopped")
                 self._metrics = self._metrics.model_copy(
@@ -220,6 +225,8 @@ class RealtimeVoiceSession:
         with self._lock:
             self._generation_id += 1
             new_gen = self._generation_id
+            if self._turn_timeline is not None and self._turn_id:
+                self._turn_timeline.finish(self.session_id, self._turn_id, new_gen, "cancelled")
             prev_tok = self._active_token
             self._active_token = None
             self._metrics = self._metrics.model_copy(
@@ -316,6 +323,11 @@ class RealtimeVoiceSession:
                 self._metrics = self._metrics.model_copy(
                     update={"vad_speech_segments": self._metrics.vad_speech_segments + 1}
                 )
+            if self._turn_timeline is not None:
+                self._turn_timeline.mark(self.session_id, turn_id, gen_id, "speech_started",
+                                         timestamp_ns=frame.captured_at_ns)
+                self._turn_timeline.mark(self.session_id, turn_id, gen_id, "speech_last_frame",
+                                         timestamp_ns=frame.captured_at_ns)
             self._set_state(VoiceSessionState.RECOGNIZING, reason="speech_started")
             self._asr.start_turn(
                 session_id=self.session_id,
@@ -335,11 +347,16 @@ class RealtimeVoiceSession:
             return events
 
         if vad_out.event == "speech_frame":
+            if vad_out.silence_ms == 0 and self._turn_timeline is not None:
+                self._turn_timeline.replace_mark(self.session_id, self._turn_id, self._generation_id,
+                                                 "speech_last_frame", timestamp_ns=frame.captured_at_ns)
             events.extend(self._asr.push_frame(frame))
             self._dispatch_asr_events(events)
             return events
 
         if vad_out.event == "speech_ended":
+            if self._turn_timeline is not None:
+                self._turn_timeline.mark(self.session_id, self._turn_id, self._generation_id, "vad_endpoint")
             events.extend(self._asr.end_turn(reason="speech_ended"))
             self._dispatch_asr_events(events)
             final_ev = next((e for e in events if e.event_type == AsrEventType.FINAL), None)
@@ -349,6 +366,8 @@ class RealtimeVoiceSession:
                 else:
                     self._launch_turn_response(final_ev)
             else:
+                if self._turn_timeline is not None:
+                    self._turn_timeline.finish(self.session_id, self._turn_id, self._generation_id, "empty")
                 self._set_state(VoiceSessionState.LISTENING, reason="empty_utterance")
             return events
 
@@ -389,6 +408,8 @@ class RealtimeVoiceSession:
                         payload={"turn_id": ev.turn_id, "text": ev.text, "language": ev.language},
                     )
             elif ev.event_type == AsrEventType.FINAL:
+                if self._turn_timeline is not None:
+                    self._turn_timeline.mark(self.session_id, ev.turn_id, self._generation_id, "asr_final")
                 with self._lock:
                     self._final_transcript = ev.text
                     self._partial_transcript = ev.text
@@ -440,14 +461,24 @@ class RealtimeVoiceSession:
         def _worker() -> None:
             vcfg = self._config.get().voice
             try:
+                from backend.voice import load_voice_config
+
+                _ui_voice = load_voice_config()
+            except Exception:
+                _ui_voice = {}
+            try:
                 def _llm_gen():
                     first_tok = True
+                    if self._turn_timeline is not None:
+                        self._turn_timeline.mark(self.session_id, final_ev.turn_id, gen_id, "llm_stream_start")
                     for chunk in self._turn_manager.stream_turn_response(final_ev, cancel_token=tok):
                         with self._lock:
                             if gen_id != self._generation_id or tok.is_cancelled:
                                 break
                         if first_tok and chunk.delta:
                             first_tok = False
+                            if self._turn_timeline is not None:
+                                self._turn_timeline.mark(self.session_id, final_ev.turn_id, gen_id, "llm_first_text")
                             self._set_state(VoiceSessionState.SPEAKING, reason="tts_streaming")
                             with self._lock:
                                 self._metrics = self._metrics.model_copy(
@@ -463,9 +494,9 @@ class RealtimeVoiceSession:
                     session_id=self.session_id,
                     turn_id=final_ev.turn_id,
                     generation_id=gen_id,
-                    voice=vcfg.tts.voice,
+                    voice=_ui_voice.get("voice") or vcfg.tts.voice,
                     language=final_ev.language,
-                    rate=vcfg.tts.rate,
+                    rate=_ui_voice.get("rate") or vcfg.tts.rate,
                     cancel_token=tok,
                 )
                 with self._lock:
@@ -493,6 +524,9 @@ class RealtimeVoiceSession:
                         payload={"component": "turn_response", "error": str(exc)},
                     )
             finally:
+                if self._turn_timeline is not None:
+                    self._turn_timeline.finish(self.session_id, final_ev.turn_id, gen_id,
+                                               "cancelled" if tok.is_cancelled else "error" if self._state == VoiceSessionState.ERROR else "completed")
                 with self._lock:
                     still_same_gen = (gen_id == self._generation_id)
                     if still_same_gen and self._active and not self._paused and not tok.is_cancelled:

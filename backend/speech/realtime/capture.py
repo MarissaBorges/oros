@@ -261,6 +261,7 @@ class ContinuousAudioCapture:
                     sample_rate=self.sample_rate,
                     channels=self.channels,
                     timestamp_ms=round(ts_ms, 3),
+                    captured_at_ns=time.perf_counter_ns(),
                     duration_ms=float(self.frame_ms),
                     device_id=self._device_id,
                 )

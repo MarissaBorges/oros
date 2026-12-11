@@ -343,6 +343,7 @@ def load_voice_config() -> dict[str, Any]:
         "rate": "+2%",
         "elevenlabs_voice_id": "JBFqnCBsd6RMkjVDRZzb",
         "stt_model": "base",
+        "asr_engine": "faster-whisper",
     }
     if VOICE_SETTINGS_FILE.is_file():
         try:
@@ -366,6 +367,7 @@ def save_voice_config(
     elevenlabs_api_key: str | None = None,
     elevenlabs_voice_id: str | None = None,
     stt_model: str | None = None,
+    asr_engine: str | None = None,
     _sync_user: bool = True,
 ) -> dict[str, Any]:
     global _STT_BACKEND, _STT_ACTIVE_MODEL, DEFAULT_WHISPER_MODEL
@@ -391,6 +393,9 @@ def save_voice_config(
         if cfg.get("stt_model") != normalized_stt:
             stt_changed = True
         cfg["stt_model"] = normalized_stt
+
+    if asr_engine is not None and asr_engine.strip().lower() in {"faster-whisper", "nemotron"}:
+        cfg["asr_engine"] = asr_engine.strip().lower()
 
     VOICE_SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
     tmp = VOICE_SETTINGS_FILE.with_suffix(".tmp")
@@ -835,6 +840,7 @@ def transcribe_audio(
     *,
     mime_type: str = "audio/webm",
     language: str = "pt",
+    wake_mode: bool = False,
 ) -> dict[str, Any]:
     """Legacy API facade for the modular speech pipeline."""
     if not audio_bytes or len(audio_bytes) < 256:
@@ -851,6 +857,8 @@ def transcribe_audio(
             audio_bytes,
             model_size=_resolve_default_whisper_model(),
             language=language,
+            initial_prompt="Conversa em português do Brasil.",
+            **({"hotwords": "OROS"} if wake_mode else {}),
             convert_fallback=(
                 None if ext == "wav" else lambda payload: _convert_to_wav_16k(payload, ext)
             ),

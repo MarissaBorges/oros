@@ -14,8 +14,26 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
   const captionListeners = new Set();
   let audioContext = null;
 
-  function emitVoiceLevel(source, level) {
-    window.dispatchEvent(new CustomEvent("oros:voice-level", { detail: { source, level } }));
+  function emitVoiceLevel(source, level, pitchHz = 0) {
+    window.dispatchEvent(new CustomEvent("oros:voice-level", { detail: { source, level, pitchHz } }));
+  }
+
+  function estimatePitch(samples, sampleRate) {
+    const lowLag = Math.floor(sampleRate / 450);
+    const highLag = Math.min(samples.length - 1, Math.floor(sampleRate / 75));
+    let bestLag = 0;
+    let bestScore = 0;
+    for (let lag = lowLag; lag <= highLag; lag++) {
+      let cross = 0;
+      let energy = 0;
+      for (let i = 0; i < samples.length - lag; i++) {
+        cross += samples[i] * samples[i + lag];
+        energy += samples[i] * samples[i];
+      }
+      const score = cross / Math.max(energy, 1e-8);
+      if (score > bestScore) { bestScore = score; bestLag = lag; }
+    }
+    return bestScore > 0.45 && bestLag ? sampleRate / bestLag : 0;
   }
 
   // Remove caracteres de controle, marcas de direção, zero-width e o caractere
@@ -66,13 +84,18 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
       const item = voiceQueue.shift();
       try {
         const selectedVoice = item.voice || store?.state?.prefs?.ttsVoice || "";
+        const selectedRate = item.rate ?? store?.state?.prefs?.speechRate ?? 1.0;
+        const ratePercent = Math.round((Number(selectedRate) - 1) * 100);
+        const edgeRate = typeof selectedRate === "string" && /^[+-]?\d+%$/.test(selectedRate)
+          ? selectedRate
+          : `${ratePercent >= 0 ? "+" : ""}${ratePercent}%`;
         const res = await fetch("/api/voice/speak", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             text: item.text,
             ...(selectedVoice ? { voice: selectedVoice } : {}),
-            rate: item.rate || store?.state?.prefs?.speechRate || 1.0,
+            rate: edgeRate,
           }),
         });
         if (!res.ok) continue;
@@ -89,14 +112,14 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
               audioContext ||= new AudioContextType();
               const source = audioContext.createMediaElementSource(audio);
               const analyser = audioContext.createAnalyser();
-              analyser.fftSize = 1024;
+                analyser.fftSize = 2048;
               source.connect(analyser);
               analyser.connect(audioContext.destination);
               const samples = new Float32Array(analyser.fftSize);
               levelTimer = setInterval(() => {
                 analyser.getFloatTimeDomainData(samples);
                 const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
-                emitVoiceLevel("output", Math.min(1, rms * 5));
+                emitVoiceLevel("output", Math.min(1, rms * 7), rms > 0.005 ? estimatePitch(samples, audioContext.sampleRate) : 0);
               }, 50);
             }
           } catch { /* Playback continues without a visual analyser. */ }
@@ -254,7 +277,7 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
             const level = Number(p.level);
             if (Number.isFinite(level)) {
               const source = p.source === "output" ? "output" : "input";
-              emitVoiceLevel(source, level);
+              emitVoiceLevel(source, level, Number(p.pitch_hz) || 0);
               if (source === "input") captionListeners.forEach((fn) => fn({ type: "audio_level", level }));
             }
           } else if (msg.event_type === "voice.asr_partial") {
@@ -283,6 +306,8 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
             if (profileSelect) profileSelect.value = cur;
           } else if (msg.event_type === "voice.provider_fallback") {
             captionListeners.forEach((fn) => fn({ type: "error", message: sanitizeText(p.reason || msg.event_type) }));
+          } else if (msg.event_type === "voice.display") {
+            window.dispatchEvent(new CustomEvent("oros:display", { detail: p }));
           } else if (msg.event_type === "voice.barge_in") {
             stopSpeech();
           } else if (msg.event_type === "voice.error") {
@@ -356,6 +381,9 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
       store?.updatePrefs?.({ voiceInputDevice: target.value });
     } else if (target.id === "voice-output-device") {
       store?.updatePrefs?.({ voiceOutputDevice: target.value });
+    } else if (target.id === "asr-engine-select") {
+      store?.updatePrefs?.({ asrEngine: target.value });
+      apiPost("/api/voice/config", { asr_engine: target.value }).catch(() => {});
     } else if (target.id === "stt-model-select") {
       store?.updatePrefs?.({ sttModel: target.value });
       apiPost("/api/voice/config", { stt_model: target.value }).catch(() => {});

@@ -13,7 +13,8 @@ function generateOfflineFallback(prompt, store) {
 }
 
 export function render(container, { store, lifeState, shell, esc }) {
-  let activeId = store.state.threads[0]?.id || null;
+  let activeId = store.state.activeChatThreadId || store.state.threads[0]?.id || null;
+  store.state.activeChatThreadId = null;
   let showNewForm = false;
   let isTypingReply = false;
   let liveStreamText = "";
@@ -64,6 +65,8 @@ export function render(container, { store, lifeState, shell, esc }) {
           ? new Date(m.created_at * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
           : "",
         text: m.content || "",
+        sources: m.payload?.sources || [],
+        researchSemantics: m.payload?.research_semantics || "",
       }));
       store.save();
     } catch {
@@ -151,6 +154,8 @@ export function render(container, { store, lifeState, shell, esc }) {
                         </div>
                       </div>
                       <p style="margin:0;font-size:var(--text-sm);line-height:1.55;white-space:pre-wrap;">${esc(m.text)}</p>
+                      ${m.researchSemantics === "unavailable" ? `<p class="badge" style="margin-top:8px;">FONTES INDISPONÍVEIS</p>` : ""}
+                      ${m.sources?.length ? `<div class="panel-quiet" style="margin-top:8px;"><span class="kicker">Referências consultadas</span>${m.sources.map((s, i) => /^https?:\/\//i.test(s.url || "") ? `<div><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">[${i + 1}] ${esc(s.title || s.url)}</a></div>` : "").join("")}</div>` : ""}
                     </div>`
                     )
                     .join("")}
@@ -274,6 +279,9 @@ export function render(container, { store, lifeState, shell, esc }) {
 
       abortController = new AbortController();
       let finalAnswer = "";
+      let finalSources = [];
+      let researchSemantics = "";
+      let terminalReceived = false;
 
       try {
         // Garante conversa persistida no backend quando possível
@@ -307,7 +315,10 @@ export function render(container, { store, lifeState, shell, esc }) {
                   draw();
                 }
               } else if (type === "done") {
+                terminalReceived = true;
                 finalAnswer = payload?.answer || liveStreamText || "";
+                finalSources = payload?.sources || [];
+                researchSemantics = payload?.research_semantics || "";
                 if (payload?.conversation_id) active.backendId = payload.conversation_id;
               } else if (type === "error" && payload?.error) {
                 throw new Error(payload.error);
@@ -315,8 +326,7 @@ export function render(container, { store, lifeState, shell, esc }) {
             },
           }
         );
-
-        if (!finalAnswer) finalAnswer = liveStreamText;
+        if (!terminalReceived) throw new Error("A execução foi interrompida antes da resposta final.");
       } catch (streamErr) {
         if (streamErr?.name === "AbortError") return;
         try {
@@ -325,9 +335,11 @@ export function render(container, { store, lifeState, shell, esc }) {
             conversation_id: active.backendId || undefined,
           });
           finalAnswer = fallbackRes?.answer || generateOfflineFallback(text, store);
+          finalSources = fallbackRes?.sources || [];
+          researchSemantics = fallbackRes?.research_semantics || "";
           if (fallbackRes?.conversation_id) active.backendId = fallbackRes.conversation_id;
         } catch {
-          finalAnswer = generateOfflineFallback(text, store);
+          finalAnswer = streamErr.message || generateOfflineFallback(text, store);
         }
       }
 
@@ -335,7 +347,8 @@ export function render(container, { store, lifeState, shell, esc }) {
       isTypingReply = false;
       liveStreamText = "";
       liveAckText = "";
-      active.messages.push({ role: "oros", time: new Date().toTimeString().slice(0, 5), text: finalAnswer });
+      active.messages.push({ role: "oros", time: new Date().toTimeString().slice(0, 5), text: finalAnswer,
+        sources: finalSources, researchSemantics });
       lifeState.set("communicating", { source: "ORCHESTRATOR", reason: "Resposta entregue", durationMs: 1200 });
       store.emitEvent("ORCHESTRATOR", "chat.turn_completed", { thread: active.id }, 142.0);
       store.save();

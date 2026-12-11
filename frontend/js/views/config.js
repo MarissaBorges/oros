@@ -1193,6 +1193,13 @@ export function render(container, { store, lifeState, shell, esc }) {
                 <option value="small" ${p.sttModel === "small" ? "selected" : ""}>Whisper small</option>
               </select>
             </label>
+            <label class="field-label">Motor de reconhecimento (ASR)
+              <select id="asr-engine-select" class="field" aria-label="Motor de reconhecimento">
+                <option value="faster-whisper" ${(p.asrEngine || "faster-whisper") === "faster-whisper" ? "selected" : ""}>Faster-Whisper (padrão)</option>
+                <option value="nemotron" ${p.asrEngine === "nemotron" ? "selected" : ""}>Nemotron 0.6B (experimental · CPU)</option>
+              </select>
+              <small class="field-hint">Vale para a próxima sessão de voz. Nemotron leva ~15 s para carregar na primeira fala.</small>
+            </label>
             <label class="field-label">Microfone
               <select id="voice-input-device" class="field" aria-label="Microfone"><option value="">Padrão do sistema</option></select>
             </label>

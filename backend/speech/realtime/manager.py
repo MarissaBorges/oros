@@ -20,9 +20,10 @@ from .profile_manager import VoiceProfileManager
 from .protocols import AudioCaptureProtocol, AudioPlaybackProtocol, IncrementalTtsProtocol, StreamingAsrProtocol
 from .session import RealtimeVoiceSession
 from .streaming_asr import WindowedStreamingAsrEngine
-from .tts_engine import PiperIncrementalTtsEngine, SimulatedIncrementalTtsEngine
+from .tts_engine import PiperIncrementalTtsEngine, RoutingIncrementalTtsEngine, SimulatedIncrementalTtsEngine
 from .tts_pipeline import IncrementalTtsPipeline
 from .turn_manager import VoiceTurnManager
+from .turn_timeline import VoiceTurnTimeline
 
 
 class VoiceRuntimeManager:
@@ -70,6 +71,7 @@ class VoiceRuntimeManager:
         self._playback: AudioPlaybackProtocol | None = None
         self._tts_pipeline: IncrementalTtsPipeline | None = None
         self._turn_manager: VoiceTurnManager | None = None
+        self._turn_timeline = VoiceTurnTimeline()
 
     def is_session_active(self) -> bool:
         with self._lock:
@@ -80,11 +82,28 @@ class VoiceRuntimeManager:
             if self._session is not None:
                 return self._session
             cfg = self._config.get()
+            try:
+                from backend.voice import load_voice_config
+
+                _engine = str(load_voice_config().get("asr_engine") or cfg.voice.asr.engine)
+            except Exception:
+                _engine = cfg.voice.asr.engine
+            if self._asr is not None and self._asr_factory is None:
+                _is_nemo = type(self._asr).__name__ == "NemotronWindowedAsrEngine"
+                if _is_nemo != (_engine == "nemotron"):
+                    try:
+                        self._asr.unload()
+                    except Exception:
+                        pass
+                    self._asr = None
             if self._asr is None:
                 if self._asr_factory is not None:
                     self._asr = self._asr_factory()
                 else:
-                    self._asr = WindowedStreamingAsrEngine(
+                    _asr_cls = WindowedStreamingAsrEngine
+                    if _engine == "nemotron":
+                        from .nemotron_asr import NemotronWindowedAsrEngine as _asr_cls
+                    self._asr = _asr_cls(
                         self._config,
                         engine=self._whisper_engine,
                         inference_manager=self._inference_runtime.inference_manager,
@@ -96,7 +115,7 @@ class VoiceRuntimeManager:
                 elif simulate:
                     self._tts = SimulatedIncrementalTtsEngine()
                 else:
-                    self._tts = PiperIncrementalTtsEngine(self._config)
+                    self._tts = RoutingIncrementalTtsEngine(self._config)
             if self._capture is None:
                 if self._capture_factory is not None:
                     self._capture = self._capture_factory()
@@ -145,13 +164,21 @@ class VoiceRuntimeManager:
                 profile_manager=self.profile_manager,
                 dispatcher=self.dispatcher,
                 metrics_collector=self._metrics,
+                turn_timeline=self._turn_timeline,
             )
+            def _timeline_mark(turn_id: int, generation_id: int, stage: str) -> None:
+                if self._session is not None:
+                    self._turn_timeline.mark(self._session.session_id, turn_id, generation_id, stage)
+
+            self._tts_pipeline.timeline_callback = _timeline_mark
+            if hasattr(self._playback, "timeline_callback"):
+                self._playback.timeline_callback = _timeline_mark
             if hasattr(self._playback, "level_callback"):
                 session_id = self._session.session_id
-                self._playback.level_callback = lambda level: self.dispatcher.publish(
+                self._playback.level_callback = lambda level, pitch_hz: self.dispatcher.publish(
                     StandardEventType.VOICE_AUDIO_LEVEL,
                     session_id=session_id,
-                    payload={"source": "output", "level": round(level, 4)},
+                    payload={"source": "output", "level": round(level, 4), "pitch_hz": round(pitch_hz, 1)},
                     persistent=False,
                 )
             return self._session
@@ -238,8 +265,10 @@ class VoiceRuntimeManager:
         if self._metrics is not None and hasattr(self._metrics, "record_voice_queue_depths"):
             dropped = self._capture.dropped_frames if self._capture is not None else 0
             self._metrics.record_voice_queue_depths(self.queue_depths(), dropped_frames=dropped)
-            return self._metrics.voice_metrics_snapshot()
-        return {}
+            metrics = self._metrics.voice_metrics_snapshot()
+        else:
+            metrics = {}
+        return {**metrics, "turn_timeline": self._turn_timeline.snapshot()}
 
     def unload_if_idle(self, idle_seconds: float) -> bool:
         if self.is_session_active():

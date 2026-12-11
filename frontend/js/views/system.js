@@ -7,6 +7,9 @@ export function render(container, { store, lifeState, shell, esc }) {
   let runningDiag = false;
   let liveSnapshot = null;
   let unmounted = false;
+  let refreshing = true;
+  let refreshLabel = "AGUARDANDO RESPOSTA";
+  shell.setSystemFeedback?.("checking", "Consultando os endpoints de saúde do O.R.O.S.");
 
   async function refreshLiveSystem() {
     try {
@@ -19,6 +22,8 @@ export function render(container, { store, lifeState, shell, esc }) {
         apiGet("/api/system/telemetry"),
       ]);
       if (unmounted) return;
+      refreshing = false;
+      refreshLabel = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
       liveSnapshot = {
         status: statusRes.status === "fulfilled" ? statusRes.value : null,
         health: healthRes.status === "fulfilled" ? healthRes.value : null,
@@ -76,9 +81,18 @@ export function render(container, { store, lifeState, shell, esc }) {
         latency: "oauth",
       });
       if (srvs.length) store.state.services = srvs;
+      const coreOnline = Boolean(liveSnapshot.health?.ok || liveSnapshot.status?.ok);
+      const modelOnline = Boolean(liveSnapshot.status?.ollama_ok);
+      const voiceOnline = Boolean(liveSnapshot.voice?.ok);
+      const state = !coreOnline ? "offline" : modelOnline && voiceOnline ? "online" : "degraded";
+      const detail = `Foundation ${coreOnline ? "online" : "indisponível"} · Ollama ${modelOnline ? "online" : "indisponível"} · Voz ${voiceOnline ? "online" : "indisponível"}`;
+      shell.setSystemFeedback?.(state, detail);
       draw();
-    } catch {
-      // keep seed values offline
+    } catch (error) {
+      refreshing = false;
+      refreshLabel = "FALHA NA CONSULTA";
+      shell.setSystemFeedback?.("error", error?.message || "Não foi possível consultar os serviços.");
+      draw();
     }
   }
 
@@ -89,6 +103,11 @@ export function render(container, { store, lifeState, shell, esc }) {
     const onlineCount = services.filter((s) => s.status === "online").length;
 
     container.innerHTML = `
+      <section class="system-refresh-strip ${refreshing ? "is-refreshing" : ""}" role="status" aria-live="polite">
+        <span class="system-refresh-orbit" aria-hidden="true"></span>
+        <span>${refreshing ? "Sincronizando telemetria local…" : liveSnapshot ? "Leitura atualizada · dados reais do sistema" : "Ainda não foi possível ler a telemetria"}</span>
+        <span class="system-refresh-time">${esc(refreshLabel)}</span>
+      </section>
       <section class="grid-12">
         <div class="panel col-span-3">
           <span class="kicker">CPU LOCAL</span>
@@ -167,10 +186,13 @@ export function render(container, { store, lifeState, shell, esc }) {
 
     container.querySelector("#sys-run-diag")?.addEventListener("click", async () => {
       runningDiag = true;
+      refreshing = true;
+      shell.setSystemFeedback?.("checking", "Executando diagnóstico sob demanda.");
       lifeState.set("executing", { source: "SYSTEM", reason: "Diagnóstico real" });
       diagLog = ["[1/4] Consultando Foundation Health e Ollama..."];
       draw();
       await refreshLiveSystem();
+      if (unmounted) return;
       diagLog = [
         `[1/4] Foundation Health: ${liveSnapshot?.health?.ok ? "OK" : "Indisponível"}`,
         `[2/4] Ollama: ${liveSnapshot?.status?.ollama_ok ? `ONLINE (${liveSnapshot.status.active_model})` : "OFFLINE"}`,

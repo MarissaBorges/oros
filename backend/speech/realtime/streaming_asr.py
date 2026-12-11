@@ -161,6 +161,14 @@ class WindowedStreamingAsrEngine:
             self._last_lang_prob = None
             self._merger.reset()
 
+    def _evaluate_gate(self, text: str, segments: list[Any]):
+        gate = self._gate.evaluate(text, segments)
+        if gate.requires_confirmation and not self._config.get().voice.realtime.require_confirmation:
+            gate = gate.model_copy(
+                update={"requires_confirmation": False, "accepted": True, "confirmation_prompt": None}
+            )
+        return gate
+
     def _is_cancelled(self) -> bool:
         return self._cancel_token is not None and self._cancel_token.is_cancelled
 
@@ -192,7 +200,7 @@ class WindowedStreamingAsrEngine:
                     wav_bytes,
                     model_size=model_name,
                     language=lang_arg,
-                    initial_prompt=self._vocab.build_initial_prompt(),
+                    initial_prompt="Conversa em português do Brasil.",
                     hotwords=self._vocab.build_hotwords(),
                     vad_filter=False,
                 )
@@ -212,7 +220,7 @@ class WindowedStreamingAsrEngine:
                 temperature=0.0,
                 vad_filter=False,
                 condition_on_previous_text=False,
-                initial_prompt=self._vocab.build_initial_prompt(),
+                initial_prompt="Conversa em português do Brasil.",
             )
             raw_parts = []
             segments = []
@@ -234,8 +242,11 @@ class WindowedStreamingAsrEngine:
                             no_speech_prob=no_speech,
                         )
                     )
+            partial_text = " ".join(raw_parts).strip()
+            if self._corrector.process(partial_text).hallucination_filtered:
+                partial_text = ""
             return {
-                "raw_text": " ".join(raw_parts).strip(),
+                "raw_text": partial_text,
                 "segments": segments,
                 "language": getattr(info, "language", None) or (lang_arg or "pt"),
                 "language_probability": getattr(info, "language_probability", None),
@@ -401,7 +412,7 @@ class WindowedStreamingAsrEngine:
         correction = self._corrector.process(merged_raw)
         final_text = correction.corrected_text
         raw_segs = list(decoded.get("segments") or [])
-        gate = self._gate.evaluate(final_text, raw_segs)
+        gate = self._evaluate_gate(final_text, raw_segs)
         asr_segments = [
             AsrSegment(
                 start_s=s.start_s,

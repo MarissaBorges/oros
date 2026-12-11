@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,12 +25,23 @@ import httpx
 
 from backend.config.config_manager import ConfigManager
 from backend.contracts.common import make_id, utc_now
-from backend.research_runtime.connectors import SearchConnector, SearchResult
+from backend.research_runtime.connectors import SearchResult
 from backend.research_runtime.evidence import EvidenceVerifier
 from backend.research_runtime.extractor import ContentExtractor
 from backend.research_runtime.hybrid_retriever import HybridRetriever, SemanticRanker
 from backend.research_runtime.knowledge_memory import KnowledgeMemory, ResearchRecord
+from backend.research_runtime.providers import MultiProvider, SearchResultSemantics
+from backend.research_runtime.providers.arxiv import ArxivProvider
+from backend.research_runtime.providers.crossref import CrossrefProvider
+from backend.research_runtime.providers.openalex import OpenAlexProvider
+from backend.research_runtime.providers.pubmed import PubMedProvider
+from backend.research_runtime.providers.semantic_scholar import SemanticScholarProvider
+from backend.research_runtime.providers.wikipedia import WikipediaProvider
+from backend.research_runtime.providers.searxng import SearxngProvider
+from backend.research_runtime.providers.langchain_tools import configured_tools
 from backend.security.input_validation import EXTERNAL_DATA_RULE, isolate_external
+
+logger = logging.getLogger("oros.research.runtime")
 
 
 @dataclass
@@ -61,6 +73,7 @@ class ResearchSession:
     id: str
     query: str
     status: str  # "planning" | "running" | "completed" | "failed"
+    semantics: str = ""  # "success" | "empty" | "partial" | "unavailable" | "error"
     planned_queries: list[PlannedQuery] = field(default_factory=list)
     sources: list[ExtractedSource] = field(default_factory=list)
     evidence_graph: dict[str, Any] = field(default_factory=dict)
@@ -74,6 +87,7 @@ class ResearchSession:
             "id": self.id,
             "query": self.query,
             "status": self.status,
+            "semantics": self.semantics,
             "planned_queries": [q.__dict__ for q in self.planned_queries],
             "sources": [s.__dict__ for s in self.sources],
             "evidence_graph": self.evidence_graph,
@@ -102,7 +116,6 @@ class OROSResearchRuntime:
         self.max_parallel_queries = max_parallel_queries
         self.max_chars_per_source = max_chars_per_source
         self.enable_adaptive = enable_adaptive
-        self.connector = SearchConnector(config_manager=config_manager)
         self.extractor = ContentExtractor(max_chars=max_chars_per_source)
         self.retriever = HybridRetriever(
             semantic_ranker=SemanticRanker(),
@@ -111,6 +124,20 @@ class OROSResearchRuntime:
         )
         self.evidence_verifier = EvidenceVerifier()
         self.knowledge_memory = None
+
+        # MultiProvider com fontes independentes (APIs oficiais)
+        self.multi_provider = MultiProvider()
+        self.multi_provider.register(OpenAlexProvider())
+        self.multi_provider.register(SemanticScholarProvider())
+        self.multi_provider.register(CrossrefProvider())
+        self.multi_provider.register(ArxivProvider())
+        self.multi_provider.register(PubMedProvider())
+        self.multi_provider.register(WikipediaProvider())
+        searxng_url = (config_manager.get().research_runtime.searxng_url
+                      if config_manager is not None else "http://127.0.0.1:8081")
+        self.multi_provider.register(SearxngProvider(url=searxng_url))
+        for provider in configured_tools():
+            self.multi_provider.register(provider)
         if config_manager is not None:
             cfg = config_manager.get()
             if cfg.research_runtime.enabled:
@@ -173,20 +200,25 @@ class OROSResearchRuntime:
         sources: list[ExtractedSource] = []
         for _query, results in search_results:
             for res in results:
-                if res.url in seen:
+                if not res.url or res.url in seen:
                     continue
                 seen.add(res.url)
-                extracted = self.extractor.extract(res.url)
-                if not extracted.get("ok"):
-                    continue
+                # APIs de busca já entregam metadados citáveis; buscar novamente
+                # a página torna o SSE dependente de terceiros e pode perder o DOI.
+                extracted = {"url": res.url, "title": res.title,
+                             "text": res.snippet or res.title, "source": res.source}
                 sources.append(
                     ExtractedSource(
-                        url=extracted["url"],
-                        title=extracted.get("title") or res.url,
+                        url=extracted.get("url") or res.url,
+                        title=extracted.get("title") or res.title or res.url,
                         snippet=res.snippet or extracted.get("text", "")[:300],
-                        text=extracted.get("text", ""),
+                        text=extracted.get("text") or res.snippet,
                         source=extracted.get("source") or res.source,
-                        isolated_record=extracted.get("isolated_record", ""),
+                        isolated_record=isolate_external(
+                            f"web:{hashlib.sha256(res.url.encode()).hexdigest()[:24]}",
+                            res.snippet or res.title,
+                            max_chars=min(self.max_chars_per_source, 6000),
+                        ),
                     )
                 )
         return sources
@@ -254,6 +286,23 @@ class OROSResearchRuntime:
         return session_id
 
     def _execute_stream(self, session: ResearchSession):
+        """Sempre encerra com completed ou error, inclusive após falha interna."""
+        try:
+            yield from self._execute_stream_steps(session)
+        except Exception:
+            logger.exception("Falha interna na pesquisa %s", session.id)
+            session.status = "failed"
+            session.semantics = SearchResultSemantics.ERROR.value
+            session.completed_at = utc_now().isoformat()
+            yield ("error", {
+                "session_id": session.id,
+                "status": session.status,
+                "semantics": session.semantics,
+                "error": "Falha interna ao executar a pesquisa.",
+                "sources": [s.__dict__ for s in session.sources],
+            })
+
+    def _execute_stream_steps(self, session: ResearchSession):
         """Generator que executa a pesquisa fase a fase, emitindo eventos de progresso.
 
         Yields tuplas (event_name, data) que o endpoint SSE pode enviar ao frontend.
@@ -261,13 +310,35 @@ class OROSResearchRuntime:
         if session.status != "running":
             return
 
-        # 1. Busca paralela das consultas planejadas
+        # 1. Busca via MultiProvider (fontes independentes via APIs oficiais)
         yield ("planning", {
             "session_id": session.id,
             "query": session.query,
             "planned_queries": [q.__dict__ for q in session.planned_queries],
         })
-        search_results = asyncio.run(self.run_parallel(session.planned_queries))
+        # Executar busca em cada query planejada via MultiProvider
+        all_provider_results = []
+        all_semantics: list[SearchResultSemantics] = []
+        provider_details: list[dict[str, Any]] = []
+        result_limit = max(5, len(self.multi_provider.providers))
+        for pq in session.planned_queries:
+            provider_result = self.multi_provider.search_with_retry(pq.text, limit=result_limit)
+            all_provider_results.append((pq, provider_result))
+            all_semantics.append(provider_result.semantics)
+            provider_details.extend(provider_result.provider_results)
+
+        # Converter resultados do MultiProvider para formato de busca
+        search_results = []
+        for pq, prov_result in all_provider_results:
+            search_results.append((pq, [
+                SearchResult(
+                    title=r.get("title", ""),
+                    url=r.get("url", ""),
+                    snippet=r.get("snippet", "") or r.get("abstract", "")[:300],
+                    source=r.get("source", prov_result.provider),
+                )
+                for r in prov_result.results
+            ]))
 
         # 2. Extração de conteúdo das fontes encontradas
         sources = self._extract_sources(search_results)
@@ -279,25 +350,55 @@ class OROSResearchRuntime:
                 {"title": s.title, "url": s.url, "snippet": s.snippet, "source": s.source}
                 for s in session.sources
             ],
+            "provider_semantics": [
+                {"provider": pr.get("provider"), "semantics": pr.get("semantics"),
+                 "results": len(pr.get("results", [])), "error_type": pr.get("error_type")}
+                for pr in provider_details
+            ],
         })
 
         # 3. Busca adaptativa (iterativa) se necessário
-        if self._needs_more_search(session):
+        if session.sources and self._needs_more_search(session):
             session.missing.append("fontes insuficientes para cobrir termos da consulta")
             complementary = self.plan_queries(f"{session.query} aprofundamento evidências")
-            extra = asyncio.run(self.run_parallel(complementary[:3]))
-            extra_sources = self._extract_sources(extra)
-            seen_urls = {s.url for s in session.sources}
-            for src in extra_sources:
-                if src.url not in seen_urls:
-                    session.sources.append(src)
-                    seen_urls.add(src.url)
+            for pq in complementary[:3]:
+                provider_result = self.multi_provider.search_with_retry(pq.text, limit=result_limit)
+                all_semantics.append(provider_result.semantics)
+                provider_details.extend(provider_result.provider_results)
+                extra_search_results = [(pq, [
+                    SearchResult(
+                        title=r.get("title", ""),
+                        url=r.get("url", ""),
+                        snippet=r.get("snippet", "") or r.get("abstract", "")[:300],
+                        source=r.get("source", provider_result.provider),
+                    )
+                    for r in provider_result.results
+                ])]
+                extra_sources = self._extract_sources(extra_search_results)
+                seen_urls = {s.url for s in session.sources}
+                for src in extra_sources:
+                    if src.url not in seen_urls:
+                        session.sources.append(src)
+                        seen_urls.add(src.url)
             yield ("adaptive_search", {
                 "session_id": session.id,
-                "extra_sources": len(extra_sources),
+                "extra_sources": len(session.sources),
                 "total_sources": len(session.sources),
                 "missing": session.missing,
             })
+
+        # Agregar semântica de todos os provedores
+        has_results = len(session.sources) > 0
+        if not all_semantics or all(s == SearchResultSemantics.UNAVAILABLE for s in all_semantics):
+            session.semantics = SearchResultSemantics.UNAVAILABLE.value
+        elif any(s == SearchResultSemantics.ERROR for s in all_semantics):
+            session.semantics = SearchResultSemantics.ERROR.value
+        elif any(s in (SearchResultSemantics.PARTIAL, SearchResultSemantics.UNAVAILABLE) for s in all_semantics):
+            session.semantics = SearchResultSemantics.PARTIAL.value
+        elif has_results:
+            session.semantics = SearchResultSemantics.SUCCESS.value
+        else:
+            session.semantics = SearchResultSemantics.EMPTY.value
 
         # 3.5. Re-rankagem híbrida (lexical + semântica) das fontes
         if session.sources:
@@ -371,6 +472,12 @@ class OROSResearchRuntime:
         yield ("completed", {
             "session_id": session.id,
             "status": session.status,
+            "semantics": session.semantics,
+            "provider_semantics": [
+                {"provider": pr.get("provider"), "semantics": pr.get("semantics"),
+                 "results": len(pr.get("results", [])), "error_type": pr.get("error_type")}
+                for pr in provider_details
+            ],
             "sources": [s.to_dict() if hasattr(s, "to_dict") else s.__dict__ for s in session.sources],
             "evidence_graph": session.evidence_graph,
         })

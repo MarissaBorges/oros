@@ -24,6 +24,7 @@ from backend.contracts.events import StandardEventType
 from backend.contracts.voice import (
     AsrEvent,
     AsrEventType,
+    AudioFrame,
     AudioDeviceInfo,
     StreamingMode,
     VoiceProfile,
@@ -148,6 +149,7 @@ def test_voice_realtime_endpoints_lifecycle_and_frame(tmp_path: Path) -> None:
         assert d_status["ok"] is True
         assert d_status["status"]["active"] is False
         assert len(d_status["metrics"]) >= 15
+        assert d_status["metrics"]["turn_timeline"]["playback_marker"] == "pcm_write_not_audible"
         for key in ("capture_ms", "vad_ms", "asr_partial_ms", "asr_final_ms", "llm_ttft_ms", "tts_first_audio_ms", "barge_in_ms"):
             assert key in d_status["metrics"]
 
@@ -208,6 +210,44 @@ def test_voice_realtime_endpoints_lifecycle_and_frame(tmp_path: Path) -> None:
             content_type="application/json",
         )
         assert r_invalid_prof.status_code == 400
+    finally:
+        if app.voice_runtime.is_session_active():
+            app.voice_runtime.stop_session()
+        reset_application()
+
+
+def test_realtime_turn_timeline_reaches_playback_proxy(tmp_path: Path, monkeypatch) -> None:
+    original_end = _StubStreamingAsr.end_turn
+
+    def _confirmed_end(self, *, reason: str = "speech_ended"):
+        return [ev.model_copy(update={"requires_confirmation": True}) for ev in original_end(self, reason=reason)]
+
+    monkeypatch.setattr(_StubStreamingAsr, "end_turn", _confirmed_end)
+    app = _install_test_app(tmp_path)
+    try:
+        app.context.config_manager.update({"voice": {"realtime": {"end_of_turn_silence_ms": 200,
+                                                                     "short_pause_tolerance_ms": 100}}})
+        vr = app.voice_runtime
+        vr.start_session(simulate=True)
+        pcm = base64.b64decode(_make_speech_b64())
+        silence = bytes(len(pcm))
+        for idx in range(12):
+            vr.feed_frame(AudioFrame(sequence=idx, pcm_s16le=pcm, timestamp_ms=idx * 20,
+                                     duration_ms=20))
+        for idx in range(12, 24):
+            vr.feed_frame(AudioFrame(sequence=idx, pcm_s16le=silence, timestamp_ms=idx * 20,
+                                     duration_ms=20))
+        assert vr._session is not None
+        assert vr._session.wait_turn_complete(timeout=3.0)
+        deadline = time.monotonic() + 2.0
+        while vr.metrics_snapshot()["turn_timeline"]["summary"]["speech_to_playback_write_ms"]["count"] == 0 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        timeline = vr.metrics_snapshot()["turn_timeline"]
+        assert timeline["summary"]["speech_to_playback_write_ms"]["count"] == 1, timeline
+        row = timeline["turns"][0]
+        assert row["outcome"] == "completed"
+        assert row["intervals_ms"]["endpoint_ms"] >= 0
+        assert row["stage_offsets_ms"]["playback_first_write"] >= row["stage_offsets_ms"]["tts_first_pcm_ready"]
     finally:
         if app.voice_runtime.is_session_active():
             app.voice_runtime.stop_session()

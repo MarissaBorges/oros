@@ -1,6 +1,7 @@
 /* Module 01: Dashboard & Shell (Núcleo oficial + Card de Boas-Vindas Customizável + Layouts & Ordem) */
 
 import { apiGet, apiPost } from "../api-client.js";
+import { createVaultClient } from "../vault-client.js";
 import { mountLuminousOrb as mountOrosCore } from "../luminous-orb.js";
 import { LIFE_STATES } from "../life-state.js";
 import { animateViewEntrance, updateFlipClock, VIEW_ENTRANCE_STYLES, CARD_HOVER_MODES } from "../motion.js";
@@ -22,15 +23,287 @@ function formatClock() {
   return `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
 }
 
+function attachDashboardLayoutEditor(grid, store, availableWidgets, shell) {
+  const COLS = 12;
+  const setCursor = (value) => { if (document.body) document.body.style.cursor = value; };
+  const getGridRoot = () => document.body?.querySelector("[data-dashboard-grid]") || grid;
+  const clone = (value) => JSON.parse(JSON.stringify(value ?? {}));
+  const cleanKey = (key) => typeof key === "string" && availableWidgets.includes(key);
+  const normalizeRect = (rect, fallback, key = "") => {
+    const x = Math.max(0, Math.min(COLS - 1, Math.round(Number(rect?.x ?? fallback?.x ?? 0))));
+    const y = Math.max(0, Math.round(Number(rect?.y ?? fallback?.y ?? 0)));
+    const w = Math.max(1, Math.min(COLS - x, Math.round(Number(rect?.w ?? fallback?.w ?? 4))));
+    const h = Math.max(1, Math.round(Number(rect?.h ?? fallback?.h ?? 2)));
+    return { x, y, w, h };
+  };
+  const defaultRects = () => {
+    const rects = {};
+    let x = 0, y = 0;
+    availableWidgets.forEach((key, index) => {
+      let w = 12, h = 2;
+      if (index === 0) { w = 12; h = 2; }
+      else if (index === 1) { w = 8; h = 2; }
+      else if (index === 2) { w = 4; h = 2; }
+      else if (index === 3) { w = 6; h = 2; }
+      else if (index === 4) { w = 6; h = 2; }
+      else { w = 4; h = 2; }
+      if (x + w > COLS) { x = 0; y += 2; }
+      rects[key] = { x, y, w, h };
+      x += w;
+      if (x >= COLS) { x = 0; y += 2; }
+    });
+    return rects;
+  };
+  const readRects = () => {
+    const saved = store.state.dashboardConfig?.layoutRects;
+    const defaults = defaultRects();
+    const rects = {};
+    availableWidgets.forEach((key) => { rects[key] = normalizeRect(saved?.[key], defaults[key]); });
+    return rects;
+  };
+  const persistRects = (rects) => store.updateDashboardConfig({ layout: "canvas", layoutPreset: "canvas", layoutRows: [], layoutRects: rects });
+  const rectsFromRows = (rows) => {
+    const rects = {};
+    (Array.isArray(rows) ? rows : []).forEach((row, y) => {
+      let x = 0;
+      (Array.isArray(row?.widgets) ? row.widgets : []).filter(cleanKey).forEach((key) => {
+        const w = Math.max(1, Math.round(Number(row?.weights?.[key]) || (row.widgets.length === 2 && row.widgets.indexOf(key) === 0 ? 100 - (row.split ?? 50) : row.widgets.length === 2 ? row.split ?? 50 : 100 / Math.max(1, row.widgets.length))));
+        rects[key] = { x, y: y * 2, w: Math.max(1, Math.min(COLS - x, Math.round(w / 100 * COLS))), h: 2 };
+        x += rects[key].w;
+      });
+    });
+    return rects;
+  };
+  const ensureRects = () => {
+    const saved = store.state.dashboardConfig?.layoutRects;
+    if (saved && Object.keys(saved).length) return readRects();
+    const fromRows = rectsFromRows(store.state.dashboardConfig?.layoutRows);
+    if (Object.keys(fromRows).length) {
+      const defaults = defaultRects();
+      availableWidgets.forEach((key) => { if (!fromRows[key]) fromRows[key] = defaults[key]; });
+      return fromRows;
+    }
+    return defaultRects();
+  };
+  const overlaps = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  const resolveCollisions = (rects, movingKey) => {
+    const next = clone(rects);
+    const placed = [];
+    const keys = Object.keys(next).sort((a, b) => {
+      if (a === movingKey) return -1;
+      if (b === movingKey) return 1;
+      return next[a].y - next[b].y || next[a].x - next[b].x;
+    });
+    keys.forEach((key) => {
+      const rect = normalizeRect(next[key], null, key);
+      let guard = 0;
+      while (placed.some((other) => overlaps(rect, other.rect)) && guard++ < 500) rect.y += 1;
+      next[key] = rect;
+      placed.push({ key, rect });
+    });
+    return next;
+  };
+  const applyRects = (rects, root = getGridRoot()) => {
+    root.querySelectorAll("[data-dashboard-card]").forEach((card) => {
+      const key = card.dataset.dashboardCard;
+      const rect = normalizeRect(rects[key], null, key);
+      card.style.setProperty("--canvas-x", String(rect.x));
+      card.style.setProperty("--canvas-y", String(rect.y));
+      card.style.setProperty("--canvas-w", String(rect.w));
+      card.style.setProperty("--canvas-h", String(rect.h));
+      card.style.gridColumnStart = String(rect.x + 1);
+      card.style.gridColumnEnd = String(rect.x + rect.w + 1);
+      card.style.gridRowStart = String(rect.y + 1);
+      card.style.gridRowEnd = String(rect.y + rect.h + 1);
+      card.style.gridColumn = `${rect.x + 1} / ${rect.x + rect.w + 1}`;
+      card.style.gridRow = `${rect.y + 1} / ${rect.y + rect.h + 1}`;
+      card.dataset.cardX = String(rect.x); card.dataset.cardY = String(rect.y); card.dataset.cardW = String(rect.w); card.dataset.cardH = String(rect.h);
+    });
+  };
+  let previewEl = null;
+  const canvasMetrics = (root) => {
+    const rootRect = root.getBoundingClientRect();
+    const style = getComputedStyle(root);
+    const gapX = parseFloat(style.columnGap) || 16;
+    const gapY = parseFloat(style.rowGap) || 16;
+    const cellW = Math.max(1, (root.clientWidth - gapX * (COLS - 1)) / COLS);
+    const autoRow = parseFloat(style.gridAutoRows) || 92;
+    const cellH = Math.max(1, autoRow);
+    return { rootRect, gapX, gapY, cellW, cellH };
+  };
+  const showPreview = (root, rect, anchorCard = null) => {
+    if (!previewEl) { previewEl = document.createElement("div"); previewEl.className = "dash-canvas-preview"; previewEl.setAttribute("aria-hidden", "true"); }
+    (document.body || root).append(previewEl);
+    let left, top, width, height;
+    if (anchorCard) {
+      const box = anchorCard.getBoundingClientRect();
+      left = box.left;
+      top = box.top;
+      width = box.width;
+      height = box.height;
+    } else {
+      const { rootRect, gapX, gapY, cellW, cellH } = canvasMetrics(root);
+      const originX = rootRect.left + root.clientLeft;
+      const originY = rootRect.top + root.clientTop;
+      left = originX + rect.x * (cellW + gapX);
+      top = originY + rect.y * (cellH + gapY);
+      width = rect.w * cellW + (rect.w - 1) * gapX;
+      height = rect.h * cellH + (rect.h - 1) * gapY;
+    }
+    previewEl.style.left = `${left}px`;
+    previewEl.style.top = `${top}px`;
+    previewEl.style.width = `${width}px`;
+    previewEl.style.height = `${height}px`;
+    previewEl.classList.add("is-visible");
+  };
+  const hidePreview = () => previewEl?.classList.remove("is-visible");
+  const pointToCell = (root, clientX, clientY) => {
+    const { rootRect, gapX, gapY, cellW, cellH } = canvasMetrics(root);
+    const originX = rootRect.left + root.clientLeft;
+    const originY = rootRect.top + root.clientTop;
+    return {
+      x: Math.max(0, Math.min(COLS - 1, Math.floor((clientX - originX) / (cellW + gapX)))),
+      y: Math.max(0, Math.floor((clientY - originY) / (cellH + gapY))),
+    };
+  };
+  const cleanupListeners = [];
+  const listen = (target, name, fn, options) => { target.addEventListener(name, fn, options); cleanupListeners.push(() => target.removeEventListener(name, fn, options)); };
+  let raf = null;
+
+  const startResize = (handle, pointer) => {
+    const card = handle.closest("[data-dashboard-card]");
+    if (!card) return;
+    const key = card.dataset.dashboardCard;
+    const dir = handle.dataset.canvasResize || "e";
+    const root = getGridRoot();
+    const startRects = ensureRects();
+    const startRect = normalizeRect(startRects[key]);
+    const start = { x: pointer.clientX, y: pointer.clientY };
+    let latest = clone(startRects);
+    const move = (event) => {
+        const cell = pointToCell(root, event.clientX, event.clientY);
+        const startCell = pointToCell(root, start.x, start.y);
+        const dx = cell.x - startCell.x;
+        const dy = cell.y - startCell.y;
+        let rect = { ...startRect };
+        if (dir.includes("e")) rect.w = Math.max(1, Math.min(COLS - rect.x, startRect.w + dx));
+        if (dir.includes("s")) rect.h = Math.max(1, startRect.h + dy);
+        if (dir.includes("w")) { const nx = Math.max(0, Math.min(startRect.x + startRect.w - 1, startRect.x + dx)); rect.w = startRect.x + startRect.w - nx; rect.x = nx; }
+        if (dir.includes("n")) { const ny = Math.max(0, Math.min(startRect.y + startRect.h - 1, startRect.y + dy)); rect.h = startRect.y + startRect.h - ny; rect.y = ny; }
+        rect = normalizeRect(rect, null, key);
+        latest = resolveCollisions({ ...startRects, [key]: rect }, key);
+        applyRects(latest, root);
+        showPreview(root, latest[key], card);
+    };
+    const finish = () => {
+      if (raf) cancelAnimationFrame(raf);
+      hidePreview();
+      persistRects(latest);
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", finish);
+      document.removeEventListener("pointercancel", cleanup);
+      setCursor("");
+    };
+    const cleanup = () => {
+      if (raf) cancelAnimationFrame(raf);
+      hidePreview();
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", finish);
+      document.removeEventListener("pointercancel", cleanup);
+      setCursor("");
+    };
+    setCursor(dir.includes("n") || dir.includes("s") ? "ns-resize" : "ew-resize");
+    try { handle.setPointerCapture(pointer.pointerId); } catch {}
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", finish);
+    document.addEventListener("pointercancel", cleanup);
+  };
+
+  const startDrag = (grip, pointer) => {
+    const card = grip.closest("[data-dashboard-card]");
+    if (!card) return;
+    const key = card.dataset.dashboardCard;
+    const root = getGridRoot();
+    const startRects = ensureRects();
+    const startRect = normalizeRect(startRects[key]);
+    const startCell = pointToCell(root, pointer.clientX, pointer.clientY);
+    const grabOffset = { x: startCell.x - startRect.x, y: startCell.y - startRect.y };
+    let latest = clone(startRects);
+    let dragging = false;
+    const move = (event) => {
+      if (!dragging && Math.hypot(event.clientX - pointer.clientX, event.clientY - pointer.clientY) < 6) return;
+      dragging = true;
+      const cell = pointToCell(root, event.clientX, event.clientY);
+      const desired = normalizeRect({ ...startRect, x: Math.max(0, Math.min(COLS - startRect.w, cell.x - grabOffset.x)), y: Math.max(0, cell.y - grabOffset.y) });
+      latest = resolveCollisions({ ...startRects, [key]: desired }, key);
+      card.style.visibility = "hidden";
+      applyRects(latest, root);
+      showPreview(root, latest[key], card);
+      setCursor("grabbing");
+    };
+    const finish = () => {
+      if (raf) cancelAnimationFrame(raf);
+      hidePreview();
+      card.style.visibility = "";
+      if (dragging) persistRects(latest);
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", finish);
+      document.removeEventListener("pointercancel", cleanup);
+      setCursor("");
+    };
+    const cleanup = () => {
+      if (raf) cancelAnimationFrame(raf);
+      hidePreview();
+      card.style.visibility = "";
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", finish);
+      document.removeEventListener("pointercancel", cleanup);
+      setCursor("");
+    };
+    try { grip.setPointerCapture(pointer.pointerId); } catch {}
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", finish);
+    document.addEventListener("pointercancel", cleanup);
+  };
+
+  applyRects(ensureRects());
+  const onPointerDown = (event) => {
+    if (!grid.contains(event.target)) return;
+    const resize = event.target.closest("[data-canvas-resize]");
+    if (resize) { event.preventDefault(); event.stopPropagation(); startResize(resize, event); return; }
+    const grip = event.target.closest("[data-card-drag]") || event.target.closest("[data-dashboard-card]");
+    if (!grip) return;
+    event.preventDefault(); event.stopPropagation();
+    startDrag(grip, event);
+  };
+  listen(document, "pointerdown", onPointerDown, true);
+  return () => {
+    cleanupListeners.forEach((fn) => fn());
+    if (raf) cancelAnimationFrame(raf);
+    previewEl?.remove(); previewEl = null;
+    document.querySelectorAll(".dash-layout-drag-ghost, .dash-layout-placeholder, .dash-layout-preset-marker").forEach((el) => el.remove());
+  };
+}
+
 export function render(container, { store, lifeState, shell, esc }) {
   let coreCtrl = null;
   let unsubStore = null;
   let unsubLife = null;
   let widgetMenuOpen = false;
   let visualModalOpen = false;
+  let layoutEditMode = false;
+  let layoutEditCleaning = null;
+  let connectionResizeObserver = null;
   let replyTimer = null;
   let clockTimer = null;
   let fxCleanups = [];
+  const vaultClient = createVaultClient();
+  let dashboardData = {
+    tasks: [], projects: [], notes: [], vaultLinks: null,
+    taskCount: null, pendingApprovals: null, runningTasks: null,
+    projectCount: null, automationCount: null, vaultCount: null,
+    vaultConnected: false, loading: true,
+  };
 
   container.innerHTML = "";
   const stageEl = document.createElement("div");
@@ -53,9 +326,16 @@ export function render(container, { store, lifeState, shell, esc }) {
     const dc = s.dashboardConfig || {};
     const curLife = lifeState.getState();
     const lifeMeta = LIFE_STATES[curLife] || LIFE_STATES.idle;
-    const pendingApprovals = s.tasks.filter((t) => t.state === "awaiting_approval");
-    const runningTasks = s.tasks.filter((t) => t.state === "running");
-    const activeAutos = s.automations.filter((a) => a.status === "active").length;
+    const tasks = dashboardData.tasks;
+    const projects = dashboardData.projects;
+    const notes = dashboardData.notes;
+    const pulseEvents = [];
+    const pendingApprovals = tasks.filter((t) => t.state === "awaiting_approval");
+    const runningTasks = tasks.filter((t) => t.state === "running");
+    const pendingLabel = dashboardData.loading ? "…" : dashboardData.pendingApprovals ?? "—";
+    const runningLabel = dashboardData.loading ? "…" : dashboardData.runningTasks ?? "—";
+    const projectCountLabel = dashboardData.loading ? "…" : dashboardData.projectCount ?? "—";
+    const vaultCountLabel = dashboardData.loading ? "…" : dashboardData.vaultCount ?? "—";
     const w = s.dashboardWidgets;
     const hw = s.hardware;
     const pct = (value, total) => Number.isFinite(value) && Number.isFinite(total) && total > 0 ? Math.round(value * 100 / total) : null;
@@ -73,7 +353,9 @@ export function render(container, { store, lifeState, shell, esc }) {
         ? dc.subtitle.trim()
         : welcomeStyle === "terminal-shell"
           ? todayPretty
-          : `${runningTasks.length} tarefa em execução, ${pendingApprovals.length} aprovações Guardian aguardando sua decisão e ${s.projects.length} workspaces monitorados.`;
+          : dashboardData.loading
+            ? "Sincronizando dados reais do sistema…"
+            : `${runningLabel} tarefas em execução, ${pendingLabel} aprovações Guardian aguardando sua decisão e ${projectCountLabel} workspaces monitorados.`;
 
     const widgetOrder = Array.isArray(dc.widgetOrder)
       ? dc.widgetOrder.filter((key) => key !== "focus" && key !== "notifications")
@@ -91,6 +373,27 @@ export function render(container, { store, lifeState, shell, esc }) {
           "quick_terminal",
           "recent_chats",
         ];
+    const dashboardWidgetKeys = widgetOrder.filter((key) => w[key] !== false);
+    const cleanRows = (source) =>
+      (Array.isArray(source) ? source : [])
+        .map((row) => {
+          const widgets = [...new Set((Array.isArray(row?.widgets) ? row.widgets : []).filter((key) => dashboardWidgetKeys.includes(key)))]
+            .map((key) => ({ key, weight: Math.max(10, Math.min(300, Number(row.weights?.[key]) || 100)) }));
+          const split = [30, 40, 50, 60, 70].includes(Number(row?.split)) ? Number(row.split) : 50;
+          const weights = Object.fromEntries(widgets.map((item, index) => [item.key, Number(row.weights?.[item.key]) || (index === 0 ? 100 - split : index === 1 ? split : 100)]));
+          return { widgets: widgets.map((item) => item.key), weights, split };
+        })
+        .filter((row) => row.widgets.length);
+    const customRows = cleanRows(dc.layoutRows);
+    const activeLayoutRows = customRows.length
+      ? (() => {
+          const rows = customRows;
+          const assigned = new Set(rows.flatMap((row) => row.widgets));
+          const remaining = dashboardWidgetKeys.filter((key) => !assigned.has(key));
+          while (remaining.length) rows.push({ widgets: remaining.splice(0, 2), weights: {}, split: 50 });
+          return rows;
+        })()
+      : null;
 
     const ringSvg = (pct, label, displayVal, strokeColor) => {
       const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
@@ -108,15 +411,11 @@ export function render(container, { store, lifeState, shell, esc }) {
         </div>`;
     };
 
-    const sparkPts = [34, 42, 30, 48, 38, 52, 44, 56, 39, 49, 45, 54]
-      .map((y, idx) => `${idx * 24},${64 - y}`)
-      .join(" ");
-
     const objectives = Array.isArray(s.focus?.objectives) ? s.focus.objectives : [];
     const doneObjectives = objectives.filter((o) => o.done).length;
     const goalPct = objectives.length ? Math.round((doneObjectives / objectives.length) * 100) : 0;
     const nextObjective = objectives.find((o) => !o.done) || objectives[0];
-    const totalVaultLinks = s.notes.reduce((acc, n) => acc + (Array.isArray(n.links) ? n.links.length : 0), 0);
+    const totalVaultLinks = notes.reduce((acc, n) => acc + (Array.isArray(n.links) ? n.links.length : 0), 0);
 
     const widgetRenderers = {
       welcome: () => {
@@ -163,9 +462,9 @@ export function render(container, { store, lifeState, shell, esc }) {
             ${
               dc.showBriefingStats !== false
                 ? `<div class="chip-row">
-                     <span class="badge badge-accent">${runningTasks.length} em execução</span>
-                     <span class="badge ${pendingApprovals.length ? "badge-warning" : "badge-success"}">${pendingApprovals.length} aprovações</span>
-                     <span class="badge badge-secondary">${s.notes.length} notas Vault</span>
+                     <span class="badge badge-accent">${runningLabel} em execução</span>
+                     <span class="badge ${pendingApprovals.length ? "badge-warning" : "badge-success"}">${pendingLabel} aprovações</span>
+                     <span class="badge badge-secondary">${vaultCountLabel} notas Vault</span>
                      <span class="badge">${shown(hw.vramUsedGb)} / ${shown(hw.vramTotalGb)} GB VRAM</span>
                    </div>`
                 : ""
@@ -248,31 +547,25 @@ export function render(container, { store, lifeState, shell, esc }) {
               <div class="kpi-tile">
                 <span class="kicker">Em execução</span>
                 <div style="display:flex;align-items:baseline;justify-content:space-between;">
-                  <span class="kpi-value tabular" data-kpi-count="${runningTasks.length}">${runningTasks.length}</span>
+                  <span class="kpi-value tabular">${runningLabel}</span>
                   <span class="mono" style="font-size:10px;color:var(--accent);">RUNNING</span>
                 </div>
               </div>
               <div class="kpi-tile">
-                <span class="kicker">Aprovações P2/P3</span>
+                <span class="kicker">Aprovações pendentes</span>
                 <div style="display:flex;align-items:baseline;justify-content:space-between;">
-                  <span class="kpi-value tabular" data-kpi-count="${pendingApprovals.length}">${pendingApprovals.length}</span>
-                  <span class="mono" style="font-size:10px;color:var(--state-warning);">${pendingApprovals.length ? "PENDENTE" : "LIMPO"}</span>
+                  <span class="kpi-value tabular">${pendingLabel}</span>
+                  <span class="mono" style="font-size:10px;color:var(--state-warning);">${dashboardData.loading ? "…" : pendingApprovals.length ? "PENDENTE" : "LIMPO"}</span>
                 </div>
               </div>
               <div class="kpi-tile">
                 <span class="kicker">Workspaces /dev</span>
                 <div style="display:flex;align-items:baseline;justify-content:space-between;">
-                  <span class="kpi-value tabular" data-kpi-count="${s.projects.length}">${s.projects.length}</span>
-                  <span class="mono" style="font-size:10px;color:var(--secondary);">ATIVOS</span>
+                  <span class="kpi-value tabular">${projectCountLabel}</span>
+                  <span class="mono" style="font-size:10px;color:var(--secondary);">MONITORADOS</span>
                 </div>
               </div>
-              <div class="kpi-tile">
-                <span class="kicker">Automações</span>
-                <div style="display:flex;align-items:baseline;justify-content:space-between;">
-                  <span class="kpi-value tabular" data-kpi-count="${activeAutos}">${activeAutos}</span>
-                  <span class="mono" style="font-size:10px;color:var(--state-success);">ATIVAS</span>
-                </div>
-              </div>
+
             </div>
           </article>`;
       },
@@ -287,10 +580,10 @@ export function render(container, { store, lifeState, shell, esc }) {
                 <h2 class="panel-title">Observatório /dev</h2>
                 <p class="panel-sub">Repositórios e sessões agy</p>
               </div>
-              <a href="#projects" class="mono" style="font-size:var(--text-2xs);color:var(--accent);">${s.projects.length} PROJETOS</a>
+              <a href="#projects" class="mono" style="font-size:var(--text-2xs);color:var(--accent);">${projectCountLabel} PROJETOS</a>
             </header>
             <div style="display:flex;flex-direction:column;gap:8px;">
-              ${s.projects
+              ${projects
                 .slice(0, 2)
                 .map(
                   (p) => `
@@ -358,7 +651,7 @@ export function render(container, { store, lifeState, shell, esc }) {
               <a href="#pulse" class="mono" style="font-size:var(--text-2xs);color:var(--accent);">TIMELINE</a>
             </header>
             <div style="display:flex;flex-direction:column;gap:8px;">
-              ${s.pulseEvents
+              ${pulseEvents
                 .slice(0, 3)
                 .map(
                   (ev) => `
@@ -420,19 +713,11 @@ export function render(container, { store, lifeState, shell, esc }) {
               ${ringSvg(gpuPct, "VRAM", gpuPct === null ? "—" : `${gpuPct}%`, "var(--secondary)")}
               ${ringSvg(tempPct, "TEMP", shown(hw.tempC, "°C"), "var(--state-warning)")}
             </div>
-            <svg viewBox="0 0 264 42" style="width:100%;height:34px;overflow:visible;" aria-hidden="true">
-              <polyline fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" points="${sparkPts}" opacity="0.85"></polyline>
-            </svg>
             <div class="dash-cognitive-bars">
               <div class="dash-cog-row">
                 <span class="kicker">Foco</span>
-                <div class="meter-track"><div class="meter-fill" style="width:${Math.max(40, goalPct || 83)}%;"></div></div>
-                <span class="mono" style="text-align:right;font-size:10px;">${Math.max(40, goalPct || 83)}%</span>
-              </div>
-              <div class="dash-cog-row">
-                <span class="kicker">Alinhamento</span>
-                <div class="meter-track"><div class="meter-fill meter-fill-secondary" style="width:91%;"></div></div>
-                <span class="mono" style="text-align:right;font-size:10px;">91%</span>
+                <div class="meter-track"><div class="meter-fill" style="width:${Math.max(0, Math.min(100, goalPct ?? 0))}%;"></div></div>
+                <span class="mono" style="text-align:right;font-size:10px;">${goalPct ?? "—"}</span>
               </div>
             </div>
           </article>`;
@@ -475,10 +760,10 @@ export function render(container, { store, lifeState, shell, esc }) {
             <section class="dash-goal-task-list" aria-label="Resumo de tarefas">
               <header style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
                 <span class="kicker">FILA DE TAREFAS</span>
-                <span class="mono" style="font-size:10px;color:var(--text-muted);">${runningTasks.length} ativas · ${pendingApprovals.length} aguardando aprovação</span>
+                <span class="mono" style="font-size:10px;color:var(--text-muted);">${runningLabel} ativas · ${pendingLabel} aguardando aprovação</span>
               </header>
-              <div style="display:flex;flex-direction:column;gap:6px;">
-                ${s.tasks
+              <div style="flex:1;display:flex;flex-direction:column;gap:6px;">
+                ${tasks
                   .slice(0, 2)
                   .map((t) => `
                     <div class="panel-quiet" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -488,7 +773,7 @@ export function render(container, { store, lifeState, shell, esc }) {
                       </div>
                       <a href="#tasks" class="btn btn-sm">Abrir</a>
                     </div>`)
-                  .join("") || `<p class="panel-sub" style="margin:0;">Nenhuma tarefa na fila.</p>`}
+                  .join("") || (dashboardData.loading ? `<p class="panel-sub" style="margin:0;">Carregando tarefas…</p>` : `<p class="panel-sub" style="margin:0;">Nenhuma tarefa na fila.</p>`)}
               </div>
             </section>
             ${
@@ -554,21 +839,21 @@ export function render(container, { store, lifeState, shell, esc }) {
             <header class="panel-head">
               <div>
                 <h2 class="panel-title">Conhecimento · Vault</h2>
-                <p class="panel-sub">${s.notes.length} notas indexadas · ${totalVaultLinks} conexões</p>
+                <p class="panel-sub">${vaultCountLabel} notas indexadas · ${totalVaultLinks} conexões</p>
               </div>
               <a href="#knowledge" class="mono" style="font-size:var(--text-2xs);color:var(--accent);">EXPLORAR →</a>
             </header>
             <div style="display:flex;flex-direction:column;gap:7px;">
-              ${s.notes
+              ${notes
                 .slice(0, 3)
                 .map(
                   (n) => `
-                <button type="button" class="panel-quiet" data-dash-open-note="${esc(n.id)}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;width:100%;">
+                <button type="button" class="panel-quiet" data-dash-open-note="${esc(n.path)}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;width:100%;">
                   <div style="min-width:0;">
-                    <strong style="font-size:var(--text-xs);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(n.title)}</strong>
-                    <span class="mono" style="font-size:10px;color:var(--text-muted);">${esc(n.folder)}/ · ${esc(n.updated)}</span>
+                    <strong style="font-size:var(--text-xs);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(n.title || n.name)}</strong>
+                    <span class="mono" style="font-size:10px;color:var(--text-muted);">${esc(n.folder || "Vault")}/ · ${esc(n.updated || "")}</span>
                   </div>
-                  <span class="badge">${esc(n.status)}</span>
+                  <span class="badge">${esc(n.status || "NOTA")}</span>
                 </button>`
                 )
                 .join("")}
@@ -640,6 +925,66 @@ export function render(container, { store, lifeState, shell, esc }) {
       },
     };
 
+    const decorateCanvasCard = (key, html, rect) => {
+      if (!html) return "";
+      if (!layoutEditMode && !rect) return html;
+      const label = key.replaceAll("_", " ");
+      const style = rect ? `--canvas-x:${rect.x};--canvas-y:${rect.y};--canvas-w:${rect.w};--canvas-h:${rect.h};grid-column:${rect.x + 1} / ${rect.x + rect.w + 1};grid-row:${rect.y + 1} / ${rect.y + rect.h + 1};` : "";
+      const attrs = ` data-dashboard-card="${key}" data-card-label="${esc(label)}" data-canvas-x="${rect?.x ?? 0}" data-canvas-y="${rect?.y ?? 0}" data-canvas-w="${rect?.w ?? 12}" data-canvas-h="${rect?.h ?? 2}"`;
+      return html.replace(/<(article|section)\b[^>]*>/, (outer) => {
+        const styleMatch = outer.match(/style="([^"]*)"/);
+        const existing = styleMatch ? styleMatch[1] : "";
+        const withoutStyle = styleMatch ? outer.replace(styleMatch[0], "") : outer;
+        const mergedStyle = style || existing ? ` style="${style}${existing ? `${existing}${existing.endsWith(';') ? '' : ';'}` : ''}"` : "";
+        return withoutStyle.replace(/>$/, `${attrs}${mergedStyle}>`);
+      });
+    };
+    const canvasRects = (() => {
+      const saved = dc.layoutRects && typeof dc.layoutRects === "object" ? dc.layoutRects : null;
+      const fromRows = (() => {
+        const rects = {};
+        (Array.isArray(customRows) ? customRows : []).forEach((row, rowIndex) => {
+          let cursor = 0;
+          row.widgets.forEach((key) => {
+            const weight = Number(row.weights?.[key]) || 100;
+            const w = Math.max(1, Math.min(12 - cursor, Math.round(weight / 100 * 12) || 4));
+            rects[key] = { x: cursor, y: rowIndex * 2, w, h: 2 };
+            cursor += w;
+          });
+        });
+        return rects;
+      })();
+      const defaults = {};
+      let cursor = 0, line = 0;
+      const widths = [12, 8, 4, 6, 6, 4, 4, 4, 4, 4, 6, 6];
+      dashboardWidgetKeys.forEach((key, index) => {
+        const w = widths[index] || 4;
+        if (cursor + w > 12) { cursor = 0; line += 2; }
+        defaults[key] = { x: cursor, y: line, w, h: 2 };
+        cursor += w;
+        if (cursor >= 12) { cursor = 0; line += 2; }
+      });
+      const rects = {};
+      dashboardWidgetKeys.forEach((key) => {
+        const r = saved?.[key] || fromRows[key] || defaults[key];
+        let x = Math.max(0, Math.min(11, Math.round(Number(r?.x) || 0)));
+        const y = Math.max(0, Math.round(Number(r?.y) || 0));
+        let w = Math.max(1, Math.min(12 - x, Math.round(Number(r?.w) || 4)));
+        const h = Math.max(1, Math.round(Number(r?.h) || 2));
+        rects[key] = { x, y, w, h };
+      });
+      return rects;
+    })();
+    const hasSavedCanvasOrEdit = layoutEditMode || (dc.layoutRects && typeof dc.layoutRects === "object" && Object.keys(dc.layoutRects).length);
+    const renderedWidgets = widgetOrder.map((key) => {
+      const html = widgetRenderers[key]?.() || "";
+      if (!html) return "";
+      return hasSavedCanvasOrEdit ? decorateCanvasCard(key, html, canvasRects[key]) : html;
+    });
+    const hasCanvasLayout = Boolean(dc.layoutRects && typeof dc.layoutRects === "object" && Object.keys(dc.layoutRects).length);
+    const gridMarkup = renderedWidgets.join("");
+    const activeCanvasClass = layoutEditMode || hasCanvasLayout ? "has-canvas-layout" : "";
+
     stageEl.innerHTML = `
       <div class="module-toolbar">
         <div class="chip-row">
@@ -659,6 +1004,10 @@ export function render(container, { store, lifeState, shell, esc }) {
           <button type="button" id="dash-replay-anim" class="btn btn-sm btn-ghost">
             <span class="material-symbols-outlined" aria-hidden="true">animation</span>
             <span>Animar Entrada</span>
+          </button>
+          <button type="button" id="dash-layout-edit-btn" class="btn btn-sm ${layoutEditMode ? "btn-primary" : ""}" aria-pressed="false">
+            <span class="material-symbols-outlined" aria-hidden="true">drag_indicator</span>
+            <span>Organizar</span>
           </button>
           <button type="button" id="dash-visual-btn" class="btn btn-sm ${visualModalOpen ? "btn-primary" : ""}">
             <span class="material-symbols-outlined" aria-hidden="true">palette</span>
@@ -702,10 +1051,47 @@ export function render(container, { store, lifeState, shell, esc }) {
         </div>
       </div>
 
-      <section class="dash-grid dash-layout-${esc(layout)} dash-block-${esc(blockStyle)}" aria-label="Painel Operacional O.R.O.S.">
-        ${widgetOrder.map((key) => widgetRenderers[key]?.() || "").join("")}
+      <section class="dash-grid dash-layout-${esc(layout)} ${activeCanvasClass} ${activeLayoutRows && !layoutEditMode && !hasCanvasLayout ? "has-custom-rows" : ""} ${layoutEditMode ? "layout-editing" : ""} dash-block-${esc(blockStyle)}" aria-label="Painel Operacional O.R.O.S." data-dashboard-grid>
+        ${gridMarkup}
       </section>
     `;
+
+    if (layoutEditMode) {
+      const grid = stageEl.querySelector("[data-dashboard-grid]");
+      if (grid) {
+        grid.querySelectorAll("[data-dashboard-card]").forEach((card) => {
+          card.classList.add("dash-layout-editing-card");
+          const grip = document.createElement("button");
+          grip.type = "button";
+          grip.className = "dash-card-grip";
+          grip.textContent = card.dataset.cardLabel || "Card";
+          grip.setAttribute("aria-label", `Arrastar ${grip.textContent}`);
+          grip.dataset.cardDrag = "";
+          card.append(grip);
+          ["e", "s", "w", "n", "se", "ne", "sw", "nw"].forEach((dir) => {
+            const handle = document.createElement("button");
+            handle.type = "button";
+            handle.className = `dash-card-resize-handle is-${dir}`;
+            handle.dataset.canvasResize = dir;
+            handle.setAttribute("aria-label", `Redimensionar ${grip.textContent} (${dir})`);
+            card.append(handle);
+          });
+        });
+        layoutEditCleaning?.();
+        layoutEditCleaning = attachDashboardLayoutEditor(grid, store, dashboardWidgetKeys, shell);
+        connectionResizeObserver?.disconnect();
+        if (typeof ResizeObserver === "function") {
+          connectionResizeObserver = new ResizeObserver((entries) => {
+            entries.forEach(({ target }) => {
+              const isWide = target.clientWidth >= 640;
+              const innerGrid = target.querySelector(".kpi-2x2, .dash-ring-grid, .dash-quick-actions-grid");
+              innerGrid?.classList.toggle("is-wide-card", isWide);
+            });
+          });
+          grid.querySelectorAll("[data-dashboard-card]").forEach((card) => connectionResizeObserver.observe(card));
+        }
+      }
+    }
 
     // Mount official core when visible in welcome card
     coreCtrl?.destroy();
@@ -760,17 +1146,15 @@ export function render(container, { store, lifeState, shell, esc }) {
             subEl,
             [
               subtitle,
-              `${runningTasks.length} tarefa ativa e ${pendingApprovals.length} aprovações Guardian aguardando decisão.`,
-              `${s.projects.length} repositórios em /dev monitorados com ${s.notes.length} notas indexadas no Vault.`,
+              `${runningLabel} tarefas ativas e ${pendingLabel} aprovações Guardian aguardando decisão.`,
+              `${projectCountLabel} repositórios em /dev monitorados com ${vaultCountLabel} notas indexadas no Vault.`,
               `${hw.gpuName || "GPU indisponível"} · ${shown(hw.vramUsedGb)}/${shown(hw.vramTotalGb)} GB VRAM · ${hw.activeModel || "nenhum modelo informado"}.`,
             ],
             { store, typeMs: 32, deleteMs: 18, pauseMs: 2500, startDelayMs: 380 }
           )
         );
       }
-      stageEl.querySelectorAll("[data-kpi-count]").forEach((el) => {
-        fxCleanups.push(countUpNumber(el, Number(el.getAttribute("data-kpi-count")), { store, durationMs: 420 }));
-      });
+
     };
     triggerDashboardTextFx();
 
@@ -781,6 +1165,11 @@ export function render(container, { store, lifeState, shell, esc }) {
     });
     stageEl.querySelector("#dash-visual-btn")?.addEventListener("click", () => {
       openVisualModal();
+    });
+    stageEl.querySelector("#dash-layout-edit-btn")?.addEventListener("click", () => {
+      layoutEditMode = !layoutEditMode;
+      draw();
+      if (visualModalOpen) openVisualModal();
     });
     stageEl.querySelector("#dash-customize-studio")?.addEventListener("click", () => {
       shell.openConfigSection("dashboard");
@@ -874,12 +1263,19 @@ export function render(container, { store, lifeState, shell, esc }) {
     const curEnt = p.viewEntrance || "orbital-wave";
     const curHover = p.cardHoverFx || "tilt-3d";
     const curCols = dc.layout || "cockpit";
+    const selectedPreset = dc.layoutPreset || "balanced";
+    const editToggle = modalSlot.querySelector("#vm-layout-edit-toggle");
+    if (editToggle) {
+      editToggle.textContent = layoutEditMode ? "Concluir organização" : "Organizar cards visualmente";
+      editToggle.setAttribute("aria-pressed", String(layoutEditMode));
+    }
 
     modalSlot.querySelectorAll("[data-vm-cover]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-vm-cover") === curCover));
     modalSlot.querySelectorAll("[data-vm-block]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-vm-block") === curBlock));
     modalSlot.querySelectorAll("[data-vm-ent]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-vm-ent") === curEnt));
     modalSlot.querySelectorAll("[data-vm-hover]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-vm-hover") === curHover));
     modalSlot.querySelectorAll("[data-vm-cols]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-vm-cols") === curCols));
+    modalSlot.querySelectorAll("[data-vm-preset]").forEach((b) => b.classList.toggle("active", b.getAttribute("data-vm-preset") === selectedPreset));
 
     const imgRow = modalSlot.querySelector("#vm-image-row");
     if (imgRow) imgRow.classList.toggle("hidden", curCover !== "image-cover");
@@ -994,6 +1390,23 @@ export function render(container, { store, lifeState, shell, esc }) {
             </div>
 
             <div class="visual-row">
+              <span class="visual-row-label">Grade</span>
+              <div class="chip-row">
+                ${[
+                  ["balanced", "Equilibrado"],
+                  ["wide-left", "Foco à esquerda"],
+                  ["wide-right", "Foco à direita"],
+                  ["equal-pairs", "Duplas iguais"],
+                  ["single-focus", "Cards em coluna"],
+                ].map(([id, label]) => `<button type="button" class="chip" data-vm-preset="${id}">${label}</button>`).join("")}
+              </div>
+            </div>
+            <div class="visual-row">
+              <span class="visual-row-label">Arrastar</span>
+              <button type="button" id="vm-layout-edit-toggle" class="btn btn-sm ${layoutEditMode ? "btn-primary" : ""}" aria-pressed="${layoutEditMode}">${layoutEditMode ? "Concluir organização" : "Organizar cards visualmente"}</button>
+            </div>
+            <p class="panel-sub">No modo organizar, arraste pelo puxador, ajuste a largura pela borda direita e mova sobre outra linha para criar novas colunas. O layout salva automaticamente.</p>
+            <div class="visual-row">
               <span class="visual-row-label">Colunas</span>
               <div class="chip-row">
                 ${[
@@ -1020,7 +1433,11 @@ export function render(container, { store, lifeState, shell, esc }) {
     `;
 
     syncVisualModalState();
-
+    modalSlot.querySelector("#vm-layout-edit-toggle")?.addEventListener("click", () => {
+      layoutEditMode = !layoutEditMode;
+      draw();
+      openVisualModal();
+    });
     modalSlot.querySelector("#vm-backdrop")?.addEventListener("click", (e) => {
       if (e.target.id === "vm-backdrop") closeVisualModal();
     });
@@ -1173,33 +1590,107 @@ export function render(container, { store, lifeState, shell, esc }) {
       // Mantém os valores indisponíveis até o serviço responder.
     }
   }
+  function relativeTime(timestamp) {
+    const seconds = Math.max(0, Math.floor(Date.now() / 1000 - Number(timestamp || 0)));
+    if (seconds < 60) return "agora";
+    if (seconds < 3600) return `há ${Math.floor(seconds / 60)} min`;
+    if (seconds < 86400) return `há ${Math.floor(seconds / 3600)} h`;
+    return `há ${Math.floor(seconds / 86400)} d`;
+  }
+
   async function syncDashboardFromBackend() {
-    try {
-      const [summaryRes, spectorRes] = await Promise.allSettled([
-        apiGet("/api/dashboard/summary"),
-        apiGet("/api/spector/overview"),
-      ]);
-      if (unmountedDash) return;
-      let changed = false;
-      if (summaryRes.status === "fulfilled" && summaryRes.value?.ok) {
-        const sum = summaryRes.value;
-        if (sum.ollama?.active_model) {
-          store.state.hardware.activeModel = sum.ollama.active_model;
-          changed = true;
-        }
-        if (sum.sentinel?.disk?.percent_used !== undefined) {
-          store.state.hardware.diskPct = Math.round(sum.sentinel.disk.percent_used);
-          changed = true;
-        }
-      }
-      if (spectorRes.status === "fulfilled" && spectorRes.value?.module === "spector") {
-        store.state.spectorOverview = spectorRes.value;
-        changed = true;
-      }
-      if (changed) draw();
-    } catch {
-      // keep local seed when offline
+    const [summaryRes, spectorRes, projectsRes, runtimeTasksRes, guardianRes, vaultRes] = await Promise.allSettled([
+      apiGet("/api/dashboard/summary"),
+      apiGet("/api/spector/overview"),
+      apiGet("/api/projects"),
+      apiGet("/api/runtime/tasks"),
+      apiGet("/api/guardian"),
+      vaultClient.getTree(true),
+    ]);
+    if (unmountedDash) return;
+    let changed = false;
+    const summary = summaryRes.status === "fulfilled" && summaryRes.value?.ok ? summaryRes.value : null;
+
+    if (summary) {
+      const hw = store.state.hardware;
+      if (summary.ollama) hw.activeModel = summary.ollama.active_model || null;
+      dashboardData.automationCount = null;
+      changed = true;
     }
+
+    if (projectsRes.status === "fulfilled" && projectsRes.value?.ok && Array.isArray(projectsRes.value.projects)) {
+      dashboardData.projects = projectsRes.value.projects.map((project, index) => ({
+        id: project.id || project.path || project.name || `project-${index}`,
+        name: project.name || "Workspace",
+        branch: project.branch || (project.git ? "Git" : "Local"),
+        updated: project.last_commit || (project.git ? "Git" : "Local"),
+        status: project.dirty ? "review" : "active",
+        statusLabel: project.dirty ? "ALTERAÇÕES" : project.git ? "GIT LIMPO" : "SEM GIT",
+        progress: typeof project.progress === "number" ? project.progress : null,
+      }));
+      dashboardData.projectCount = dashboardData.projects.length;
+      changed = true;
+    }
+
+    const runtimeTasks = runtimeTasksRes.status === "fulfilled" && Array.isArray(runtimeTasksRes.value?.tasks)
+      ? runtimeTasksRes.value.tasks.map((task) => ({
+          id: task.id,
+          title: task.metadata?.title || task.title || task.description || task.id,
+          state: task.state || "queued",
+          permission: task.permission_level || "P1",
+        }))
+      : [];
+    const guardianPending = guardianRes.status === "fulfilled" && Array.isArray(guardianRes.value?.pending)
+      ? guardianRes.value.pending.map((approval) => ({
+          id: approval.id,
+          title: approval.action || "Aprovação Guardian",
+          state: "awaiting_approval",
+          permission: `P${approval.risk_level ?? "?"}`,
+        }))
+      : [];
+    if (runtimeTasksRes.status === "fulfilled" || guardianRes.status === "fulfilled") {
+      dashboardData.tasks = [...guardianPending, ...runtimeTasks];
+      dashboardData.taskCount = dashboardData.tasks.length;
+      dashboardData.pendingApprovals = guardianPending.length;
+      dashboardData.runningTasks = dashboardData.tasks.filter((task) => task.state === "running").length;
+      store.state.tasks = dashboardData.tasks;
+      changed = true;
+    }
+
+    if (vaultRes.status === "fulfilled" && vaultRes.value?.counts) {
+      const index = vaultRes.value;
+      dashboardData.vaultConnected = true;
+      dashboardData.vaultCount = Number(index.counts.md) || 0;
+      dashboardData.notes = (Array.isArray(index.files) ? index.files : [])
+        .filter((file) => file.ext === ".md")
+        .sort((a, b) => Number(b.mtime || 0) - Number(a.mtime || 0))
+        .slice(0, 3)
+        .map((file) => ({
+          id: file.path,
+          path: file.path,
+          title: file.title || file.stem || file.name,
+          folder: file.folder === "." ? "Vault" : file.folder,
+          updated: relativeTime(file.mtime),
+          status: file.status || "NOTA",
+          links: Array.isArray(file.links) ? file.links : [],
+        }));
+      dashboardData.vaultLinks = dashboardData.notes.reduce((total, note) => total + note.links.length, 0);
+      changed = true;
+    } else if (vaultRes.status === "fulfilled") {
+      dashboardData.vaultConnected = false;
+      dashboardData.vaultCount = 0;
+      dashboardData.notes = [];
+      changed = true;
+    }
+
+    if (spectorRes.status === "fulfilled" && spectorRes.value?.module === "spector") {
+      store.state.spectorOverview = spectorRes.value;
+      changed = true;
+    }
+
+    // Real telemetry is available from existing state; never display seeded activity as live data.
+    dashboardData.loading = false;
+    if (changed) draw();
   }
   syncHardwareTelemetry();
   syncDashboardFromBackend();
@@ -1213,5 +1704,9 @@ export function render(container, { store, lifeState, shell, esc }) {
     coreCtrl?.destroy();
     unsubLife?.();
     unsubStore?.();
+    layoutEditCleaning?.();
+    connectionResizeObserver?.disconnect();
+    connectionResizeObserver = null;
+    document.querySelectorAll(".dash-layout-drag-ghost, .dash-layout-placeholder").forEach((el) => el.remove());
   };
 }

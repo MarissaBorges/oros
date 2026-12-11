@@ -44,10 +44,13 @@ export function render(container, { store, lifeState, shell, esc }) {
                     </div>
                     <h2 class="panel-title" style="font-size:var(--text-xl);">${esc(active.title)}</h2>
                   </div>
+                  <div class="chip-row">
+                  ${active.sessionId ? `<button type="button" id="res-ask-oros" class="btn btn-sm btn-primary">Perguntar ao OROS</button>` : ""}
                   <button type="button" id="res-save-vault" class="btn btn-sm btn-primary">
                     <span class="material-symbols-outlined" aria-hidden="true">bookmark_add</span>
                     <span>Enviar para Vault</span>
                   </button>
+                  </div>
                 </header>
 
                 <div class="prose-block" style="display:flex;flex-direction:column;gap:10px;font-size:var(--text-sm);color:var(--text-soft);">
@@ -82,6 +85,7 @@ export function render(container, { store, lifeState, shell, esc }) {
                         <span class="badge">${esc(src.kind)}</span>
                       </div>
                       <p style="margin:4px 0 0;font-size:var(--text-xs);color:var(--text-soft);">${esc(src.excerpt)}</p>
+                      ${/^https?:\/\//i.test(src.url || "") ? `<a href="${esc(src.url)}" target="_blank" rel="noopener noreferrer" style="font-size:var(--text-xs);">Abrir referência [${src.num}]</a>` : ""}
                     </div>`
                     )
                     .join("")}
@@ -134,56 +138,104 @@ export function render(container, { store, lifeState, shell, esc }) {
 
       const id = "res-" + Date.now();
       let newReport = null;
+      let receivedSources = [];
+      let sessionId = null;
       try {
-        await streamPostSse("/api/research/stream", { query: q, max_results: 6, save_to_vault: true }, {
+        await streamPostSse("/api/research/stream", { query: q, max_results: 12, save_to_vault: true }, {
           onEvent: (eventName, data) => {
-            if (eventName === "searching") {
+            const kind = data?.event || eventName;
+            if (data?.session_id) sessionId = data.session_id;
+            if (kind === "searching") {
+              receivedSources = data.sources || receivedSources;
               lifeState.set("thinking", {
                 source: "RESEARCH",
                 reason: `Encontradas ${data.sources_found || 0} fontes…`,
               });
             }
-            if (eventName === "completed") {
+            if (kind === "completed" || kind === "error") {
+              const semantics = kind === "error" ? "error" : data.semantics;
+              const documents = data.results || data.sources || receivedSources;
+              const citations = documents.map((r, idx) => ({
+                num: idx + 1,
+                title: r.title || r.url || `Fonte ${idx + 1}`,
+                kind: (r.source || "WEB").toUpperCase(),
+                excerpt: r.snippet || r.text?.slice(0, 300) || r.url || "",
+                url: r.url || "",
+              }));
+              let statusText = "CONCLUÍDA";
+              let summary1 = "";
+              let summary2 = "";
+              let sources = citations;
+
+              switch (semantics) {
+                case "success":
+                  statusText = "CONCLUÍDA";
+                  summary1 = `Pesquisa concluída com ${documents.length} documento(s).`;
+                  summary2 = data.report?.path ? `Relatório salvo no Vault em ${data.report.path}.` : "Pronto para envio ao Vault.";
+                  break;
+                case "partial":
+                  statusText = "PARCIAL";
+                  summary1 = `Pesquisa parcial: ${documents.length} documento(s); algumas fontes não responderam.`;
+                  summary2 = "Tente novamente para obter resultados completos.";
+                  break;
+                case "empty":
+                  statusText = "SEM RESULTADOS";
+                  summary1 = "Fontes consultadas, mas nenhum resultado encontrado para esse termo.";
+                  summary2 = "Tente com outro termo de busca.";
+                  sources = [];
+                  break;
+                case "unavailable":
+                  statusText = "FONTES INDISPONÍVEIS";
+                  summary1 = "Nenhuma fonte de pesquisa está disponível no momento.";
+                  summary2 = "Verifique sua conexão ou tente novamente mais tarde.";
+                  sources = [];
+                  break;
+                case "error":
+                  statusText = "ERRO";
+                  summary1 = data.error || "Falha interna ao executar a pesquisa.";
+                  summary2 = sources.length ? "Documentos recebidos antes da falha permanecem disponíveis abaixo." : "Tente novamente mais tarde.";
+                  break;
+                default:
+                  statusText = "ERRO";
+                  summary1 = `Estado de pesquisa desconhecido: ${semantics || "ausente"}.`;
+                  summary2 = "Verifique a execução e tente novamente.";
+              }
+
               newReport = {
                 id,
                 mode: selectedMode,
-                status: (data.results && data.results.length) ? "CONCLUÍDA" : "SEM RESULTADOS",
+                status: statusText,
                 time: "agora",
-                tokens: 960,
-                sha256: "live",
+                tokens: 0,
+                sha256: data.report?.sha256 || "—",
                 projectId: "oros",
                 title: q,
-                summary1: (data.results && data.results.length)
-                  ? `Pesquisa concluída com ${data.results.length} resultados e ${(data.extracted || []).length} extrações.`
-                  : (data.warning || "A fonte web respondeu sem resultados."),
-                summary2: data.report?.path ? `Relatório salvo no Vault em ${data.report.path}.` : "Pronto para envio ao Vault.",
-                sources: (data.results && data.results.length)
-                  ? data.results.map((r, idx) => ({
-                      num: idx + 1,
-                      title: r.title || r.url || `Fonte ${idx + 1}`,
-                      kind: "WEB",
-                      excerpt: r.snippet || r.url || "",
-                    }))
-                  : [{ num: 1, title: "Pesquisa sem resultados externos", kind: "INFO", excerpt: q }],
+                summary1,
+                summary2,
+                sources,
+                semantics,
+                sessionId,
               };
             }
             draw();
           },
         });
-        // Se o stream fechou sem evento completed (edge case), monta um report mínimo
+        // Um stream sem estado terminal é uma interrupção de execução.
         if (!newReport) {
           newReport = {
             id,
             mode: selectedMode,
-            status: "SEM RESULTADOS",
+            status: "ERRO",
             time: "agora",
             tokens: 0,
             sha256: "local",
             projectId: "oros",
             title: q,
-            summary1: "A pesquisa não retornou resultados.",
-            summary2: "Tente novamente com outro termo.",
-            sources: [],
+            summary1: "Pesquisa interrompida antes de informar o resultado.",
+            summary2: "Tente novamente; os documentos já recebidos estão abaixo.",
+            sources: receivedSources.map((r, idx) => ({ num: idx + 1, title: r.title || r.url, kind: (r.source || "WEB").toUpperCase(), excerpt: r.snippet || "", url: r.url || "" })),
+            semantics: "error",
+            sessionId,
           };
         }
       } catch (err) {
@@ -199,7 +251,9 @@ export function render(container, { store, lifeState, shell, esc }) {
           title: q,
           summary1: `Não foi possível consultar fontes externas (${err.message}).`,
           summary2: "Tente novamente com rede ativa ou use o modo Vault Local.",
-          sources: [],
+          sources: receivedSources.map((r, idx) => ({ num: idx + 1, title: r.title || r.url, kind: (r.source || "WEB").toUpperCase(), excerpt: r.snippet || "", url: r.url || "" })),
+          semantics: "error",
+          sessionId,
         };
       }
 
@@ -225,6 +279,24 @@ export function render(container, { store, lifeState, shell, esc }) {
         shell.notifyUser({ title: "Falha ao salvar no Vault", detail: err.message, module: "Research", level: "warning" });
       }
       store.emitEvent("VAULT", "research.promoted_to_vault", { title: active.title }, 5.5);
+    });
+    container.querySelector("#res-ask-oros")?.addEventListener("click", async () => {
+      if (!active?.sessionId) return;
+      try {
+        const created = await apiPost("/api/chat/history", { title: `Pesquisa: ${active.title}` });
+        const backendId = created?.conversation_id;
+        if (!backendId) throw new Error("Não foi possível criar a conversa.");
+        await apiPost("/api/research/attach", { conversation_id: backendId, session_id: active.sessionId });
+        const id = `db-${backendId}`;
+        store.state.threads.unshift({ id, backendId, project: "research", updated: "agora",
+          title: `Pesquisa: ${active.title}`, researchSessionId: active.sessionId,
+          vaultNoteId: "etapa-1-arquitetura", messages: [] });
+        store.state.activeChatThreadId = id;
+        store.save();
+        shell.navigate("chat");
+      } catch (err) {
+        shell.notifyUser({ title: "Não foi possível abrir a conversa", detail: err.message, module: "Research", level: "warning" });
+      }
     });
   }
 

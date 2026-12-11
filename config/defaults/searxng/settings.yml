@@ -1,9 +1,16 @@
+# O.R.O.S. SearXNG configuration
+use_default_settings: true
+
 server:
-  secret: "oros-s3cr3t-k3y-2026-local-only-change-in-production"
+  secret_key: "oros-s3cr3t-k3y-2026-local-only-change-in-production"
   bind_address: "0.0.0.0:8080"
   base_url: "http://127.0.0.1:8081/"
+  image_proxy: true
   default_doi_resolver: "https://doi.org"
 
 search:
+  formats:
+    - html
+    - json
   safe_search: 0
   autocomplete: ""

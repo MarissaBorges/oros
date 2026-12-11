@@ -555,18 +555,17 @@ def test_whisper_gpu_runtime_resolution_and_no_speech_loop_contracts(monkeypatch
         assert token in rt_js
 
 
-def test_instant_ack_proactive_maintenance_and_no_comma_senhor(monkeypatch) -> None:
+def test_no_instant_ack_proactive_maintenance_and_no_comma_senhor(monkeypatch) -> None:
     from backend import orchestrator as orch_mod
     from backend import sentinel as sentinel_mod
     from backend import voice as voice_mod
 
-    # 1. Instant acknowledgment for actionable commands, None for simple greeting/time, no comma before Senhor
+    # Commands and greetings wait for their actual answer instead of a stock acknowledgment.
     ack_sys = orch_mod.build_instant_ack("analise como esta a saude do sistema")
-    assert ack_sys == "Claro Senhor, vou analisar agora a saúde do sistema."
-    assert ", Senhor" not in ack_sys
+    assert ack_sys is None
 
     ack_proj = orch_mod.build_instant_ack("quais projetos eu tenho no dev?")
-    assert ack_proj is not None and "projetos" in ack_proj and ", Senhor" not in ack_proj
+    assert ack_proj is None
 
     assert orch_mod.build_instant_ack("Oi OROS") is None
     assert orch_mod.build_instant_ack("Que horas são?") is None
@@ -623,15 +622,15 @@ def test_instant_ack_proactive_maintenance_and_no_comma_senhor(monkeypatch) -> N
         assert not res_pending["resolved_actions"]
         assert res_pending["pending_actions"][0]["requires_terminal"] is True
 
-    # 4. Stream 'ack' event emitted before inference completes + frontend hooks present
+    # 4. No stock acknowledgment is emitted before inference completes.
     with monkeypatch.context() as m:
         emitted: list[dict] = []
         m.setattr(orch_mod, "search_sources", lambda *_a, **_kw: [])
         m.setattr(orch_mod, "get_ollama_models", lambda: (False, []))
         m.setattr(orch_mod, "ask_huggingface", lambda *_a, **_kw: ("Disco saudável, Senhor.", None))
         orch_res = orch_mod.run_orchestrator("analise a saúde do sistema", on_event=emitted.append)
-        assert orch_res["ack"] == "Claro Senhor, vou analisar agora a saúde do sistema."
-        assert emitted and emitted[0]["type"] == "ack"
+        assert orch_res["ack"] == ""
+        assert all(event["type"] != "ack" for event in emitted)
         assert ", Senhor" not in orch_res["answer"]
         assert "Disco saudável Senhor." in orch_res["answer"]
 
@@ -772,9 +771,9 @@ def test_visible_floating_terminal_updates_error_diagnosis_and_agy(monkeypatch) 
         assert blocked_agy["ok"] is False
         assert blocked_agy["visible_terminal"] is False
 
-    # 6. Instant ack mentions floating terminal for coding + frontend prompt queue tokens exist
+    # 6. Coding also waits for the real result; frontend prompt queue remains available.
     coding_ack = orch_mod.build_instant_ack("Edite o código com o Antigravity")
-    assert coding_ack is not None and "terminal flutuante" in coding_ack
+    assert coding_ack is None
 
     root = Path(__file__).resolve().parent.parent
     js = (root / "frontend" / "js" / "realtime-voice.js").read_text(encoding="utf-8")

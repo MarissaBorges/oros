@@ -41,6 +41,7 @@ DEFAULT_USER_PREFS: dict[str, Any] = {
     "voice": "en-AU-WilliamMultilingualNeural",
     "rate": "+2%",
     "sttModel": "small",
+    "asrEngine": "faster-whisper",
     "voiceContinuous": True,
     "autoSpeak": True,
 }
@@ -67,6 +68,10 @@ def _sanitize_updates(raw: dict[str, Any]) -> dict[str, Any]:
         if key == "rate":
             rate_val = str(value or "").strip() or DEFAULT_USER_PREFS["rate"]
             clean[key] = rate_val
+            continue
+        if key == "asrEngine":
+            eng = str(value or "").strip().lower()
+            clean[key] = eng if eng in {"faster-whisper", "nemotron"} else "faster-whisper"
             continue
         if key == "sttModel":
             model_val = str(value or "").strip().lower()
@@ -99,6 +104,8 @@ def _read_voice_settings_fallback() -> dict[str, Any]:
                     out["voice"] = "en-AU-WilliamMultilingualNeural" if v == "pt-BR-FabioNeural" else v
                 if data.get("rate"):
                     out["rate"] = str(data["rate"]).strip()
+                if data.get("asr_engine") in {"faster-whisper", "nemotron"}:
+                    out["asrEngine"] = data["asr_engine"]
                 if data.get("stt_model"):
                     m = str(data["stt_model"]).strip().lower()
                     if m in {"small", "base", "tiny", "medium"}:

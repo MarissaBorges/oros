@@ -60,6 +60,8 @@ export class OrosShell {
     this.elNotifPopover = document.getElementById("notif-popover");
     this.elHeaderPill = document.getElementById("header-pill-slot");
     this.elHeaderLifePill = document.getElementById("header-life-pill");
+    this.elSystemStatus = document.getElementById("header-system-status");
+    this.elSystemStatusLabel = document.getElementById("header-system-status-label");
     this.elBannerSlot = document.getElementById("notif-banner-slot");
     this.elToastStack = document.getElementById("toast-stack");
     this.elDock = document.getElementById("vault-dock");
@@ -500,6 +502,21 @@ export class OrosShell {
       this.elNotifBadge.textContent = String(unread);
       this.elNotifBadge.classList.toggle("hidden", unread === 0);
     }
+  }
+
+  setSystemFeedback(state, detail = "") {
+    const labels = {
+      checking: "Verificando sistema",
+      online: "Sistema conectado",
+      degraded: "Sistema parcial",
+      offline: "Sistema indisponível",
+      error: "Falha na verificação",
+    };
+    const label = labels[state] || "Sistema · aguardando";
+    if (!this.elSystemStatus) return;
+    this.elSystemStatus.dataset.state = state || "unknown";
+    this.elSystemStatus.title = detail || label;
+    if (this.elSystemStatusLabel) this.elSystemStatusLabel.textContent = label;
   }
 
   _renderNotifPopover() {
@@ -1045,6 +1062,7 @@ export class OrosShell {
 
   navigate(routeId, updateHash = true) {
     const mod = MODULES.find((m) => m.id === routeId) || MODULES[0];
+    if (mod.id === this.currentRoute && this.elViewRoot?.childElementCount) return;
     if (updateHash && window.location.hash !== `#${mod.id}`) {
       window.location.hash = `#${mod.id}`;
       return;
@@ -1055,6 +1073,7 @@ export class OrosShell {
     }
     this.currentRoute = mod.id;
     document.documentElement.setAttribute("data-route", mod.id);
+    this.elViewRoot?.setAttribute("aria-busy", "true");
     this._syncSidebarCompact();
     triggerRouteBar(this.elRouteBar, this.store);
     playSoundCue("nav", this.store.state.prefs);
@@ -1086,14 +1105,21 @@ export class OrosShell {
           this.currentCleanup = null;
         }
         if (typeof renderer === "function") {
-          this.currentCleanup =
-            renderer(this.elViewRoot, {
-              store: this.store,
-              lifeState: this.lifeState,
-              shell: this,
-              esc,
-            }) || null;
+          try {
+            this.currentCleanup =
+              renderer(this.elViewRoot, {
+                store: this.store,
+                lifeState: this.lifeState,
+                shell: this,
+                esc,
+              }) || null;
+          } catch (err) {
+            console.error("[View render error]", err);
+            this.elViewRoot.innerHTML = `<section class="panel" role="alert"><h2 class="panel-title">Não foi possível abrir ${esc(mod.label)}</h2><p style="color:var(--text-soft);">O módulo encontrou um erro ao iniciar. Tente reabrir ou escolha outro módulo.</p></section>`;
+          }
         }
+        this.elViewRoot?.setAttribute("aria-busy", "false");
+        this.elViewRoot?.blur?.();
       },
       this.store
     );

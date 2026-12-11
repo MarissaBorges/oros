@@ -195,6 +195,8 @@ class VoiceAsrConfig(BaseContract):
     partial_interval_ms: int = Field(default=320, ge=80, le=2000)
     window_overlap_ms: int = Field(default=400, ge=0, le=2000)
     max_window_seconds: float = Field(default=12.0, ge=2.0, le=30.0)
+    engine: Literal["faster-whisper", "nemotron"] = "faster-whisper"
+    nemotron_python: str = Field(default=".venv-nemotron/bin/python", min_length=1)
 
 
 class VoiceTtsConfig(BaseContract):
@@ -243,6 +245,7 @@ class VoiceRealtimeConfig(BaseContract):
     short_pause_tolerance_ms: int = Field(default=320, ge=50, le=2000)
     max_turn_seconds: float = Field(default=20.0, ge=3.0, le=120.0)
     allow_silent_profile_switch: Literal[False] = False
+    require_confirmation: bool = False
 
 
 class VoiceConfig(BaseContract):

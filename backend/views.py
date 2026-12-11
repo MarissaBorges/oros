@@ -1,11 +1,14 @@
 import json
+import logging
 import mimetypes
 import os
 import queue
+import re
 import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 
 from django.http import FileResponse, HttpResponse, JsonResponse, StreamingHttpResponse
@@ -24,6 +27,7 @@ from .orchestrator import run_orchestrator, scan_projects, warmup_llm_async
 from .rag import get_ollama_models, invalidate_source_cache, search_sources, select_best_chat_model
 from .research import create_report, extract as research_extract, search as research_search
 from .research_runtime.runtime import OROSResearchRuntime
+from .research_runtime import chat_bridge
 from .sentinel import snapshot as sentinel_snapshot
 from .telemetry import snapshot as telemetry_snapshot
 from .shell import run_command
@@ -53,6 +57,7 @@ CONFIG_PATH = ROOT / "config" / "oros.json"
 CHAT_DB = ROOT / "data" / "chat-history.sqlite3"
 
 _research_runtime: OROSResearchRuntime | None = None
+research_logger = logging.getLogger("oros.research.stream")
 
 
 def _get_research_runtime() -> OROSResearchRuntime:
@@ -102,7 +107,159 @@ def _chat_db():
             FOREIGN KEY(conversation_id) REFERENCES conversations(id)
         )
     """)
+    chat_bridge.ensure_tables(connection)
     return connection
+
+
+def _save_research_session(session) -> None:
+    connection = _chat_db()
+    try:
+        chat_bridge.save_session(connection, session)
+    finally:
+        connection.close()
+
+
+def _research_for_chat(query: str, conversation_id: int | None,
+                       on_event=None) -> dict:
+    if on_event:
+        on_event({"type": "research_start", "query": query})
+    runtime = _get_research_runtime()
+    sid = runtime.start(query)
+    session = runtime.execute(sid)
+    _save_research_session(session)
+    if conversation_id:
+        connection = _chat_db()
+        try:
+            chat_bridge.attach_session(connection, int(conversation_id), sid)
+        finally:
+            connection.close()
+    output = {"session_id": sid, "query": query, "semantics": session.semantics,
+              "sources": [{"title": s.title, "url": s.url, "source": s.source,
+                           "snippet": s.snippet or s.text[:300]}
+                          for s in session.sources]}
+    if on_event:
+        on_event({"type": "research_done", **output})
+    return output
+
+
+_MONTHS_PT = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
+              "agosto", "setembro", "outubro", "novembro", "dezembro"]
+
+
+def _screen_news_turn(question: str, conversation_id, on_event=None) -> dict:
+    """Real research -> story cards on screen. No LLM involved, so nothing is invented."""
+    from backend.display import publish_presentation, sanitize_presentation
+
+    now = datetime.now()
+    q = question.casefold()
+    topic = re.sub(r"\b(me|mostre|mostrar|exiba|exibir|apresente|traga|na|tela|as|os|principais|do|da|de|mês|mes|hoje)\b", " ", q)
+    topic = re.sub(r"\s+", " ", topic).strip(" ,.?!") or "notícias"
+    when = f"{_MONTHS_PT[now.month - 1]} {now.year}" if re.search(r"\bm[eê]s\b", q) else now.strftime("%d/%m/%Y")
+    query = f"principais {topic} {when}"
+    if on_event:
+        on_event({"type": "step", "label": "Pesquisando notícias", "detail": query})
+    result = _research_for_chat(query, conversation_id, on_event)
+    slides = []
+    for src in result.get("sources", [])[:8]:
+        slides.append({
+            "kind": "news", "title": src.get("title") or "", "body": src.get("snippet") or "",
+            "source": src.get("source") or "", "url": src.get("url") or "",
+        })
+    pres = sanitize_presentation({"layout": "story", "slides": slides}) if slides else None
+    if pres:
+        publish_presentation(pres)
+        titles = "; ".join(s["title"] for s in pres["slides"][:3] if s["title"])
+        answer = f"Exibi {len(pres['slides'])} notícias na tela, Senhor. Destaques: {titles}."
+    else:
+        answer = ("Pesquisei, mas não encontrei fontes utilizáveis agora, Senhor "
+                  f"(resultado da pesquisa: {result.get('semantics') or 'sem resultado'}). Verifique a conexão ou o SearXNG.")
+    return {
+        "answer": answer, "ack": "", "steps": [{"label": "Pesquisa real", "detail": query}],
+        "sources": result.get("sources", []), "tools_used": [{"name": "web_search", "ok": bool(pres)}],
+        "model": "research-runtime", "runtime": "ResearchRuntime", "presentation": pres,
+        "research_semantics": result.get("semantics", ""), "research_session_ids": [result.get("session_id")],
+        "latency_ms": 0,
+    }
+
+
+def _run_chat_turn(question: str, conversation_id, history, voice_mode, model, on_event=None) -> dict:
+    if chat_bridge.wants_screen_news(question):
+        try:
+            return _screen_news_turn(question, int(conversation_id) if conversation_id else None, on_event)
+        except Exception:
+            research_logger.exception("Falha na pesquisa de notícias para tela")
+            return {"answer": "Não consegui pesquisar as notícias agora, Senhor: a pesquisa falhou. Nada foi exibido.",
+                    "steps": [], "sources": [], "tools_used": [], "model": "research-runtime", "error": "research_failed"}
+    cid = int(conversation_id) if conversation_id else None
+    research_semantics = ""
+    if cid is None and chat_bridge.wants_new_research(question):
+        connection = _chat_db()
+        try:
+            now = time.time()
+            cursor = connection.execute(
+                "INSERT INTO conversations(title,created_at,updated_at) VALUES(?,?,?)",
+                (question[:48].replace("\n", " "), now, now),
+            )
+            connection.commit()
+            cid = cursor.lastrowid
+        finally:
+            connection.close()
+    if chat_bridge.wants_new_research(question):
+        try:
+            result = _research_for_chat(question, cid, on_event)
+            research_semantics = result["semantics"]
+        except Exception:
+            research_logger.exception("Falha ao pesquisar durante conversa %s", cid)
+            research_semantics = "error"
+            if on_event:
+                on_event({"type": "research_done", "semantics": "error", "sources": []})
+
+    def _retrieve() -> list[dict]:
+        if not cid:
+            return []
+        connection = _chat_db()
+        try:
+            return chat_bridge.retrieve(connection, cid, question)
+        finally:
+            connection.close()
+
+    research_sources = _retrieve()
+
+    def _tool_search(query: str) -> dict:
+        nonlocal research_semantics
+        result = _research_for_chat(query, cid, on_event)
+        research_semantics = result["semantics"]
+        research_sources[:] = _retrieve()
+        return result
+
+    def _tool_retrieve(query: str) -> list[dict]:
+        if not cid:
+            return []
+        connection = _chat_db()
+        try:
+            found = chat_bridge.retrieve(connection, cid, query)
+            research_sources[:] = found
+            return found
+        finally:
+            connection.close()
+
+    result = run_orchestrator(
+        question, history=history, voice_mode=voice_mode, model=model,
+        on_event=on_event, research_sources=research_sources,
+        research_semantics=research_semantics, research_search_callback=_tool_search,
+        research_retrieve_callback=_tool_retrieve,
+    )
+    result["research_semantics"] = research_semantics
+    if cid:
+        result["conversation_id"] = cid
+    result["research_session_ids"] = []
+    if cid:
+        connection = _chat_db()
+        try:
+            result["research_session_ids"] = chat_bridge.session_ids(connection, cid)
+        finally:
+            connection.close()
+    return result
 
 
 def _load_db_history(conversation_id: int | None, limit: int = 12) -> list[dict]:
@@ -487,6 +644,7 @@ def research(request):
         runtime = _get_research_runtime()
         session_id = runtime.start(query)
         session = runtime.execute(session_id)
+        _save_research_session(session)
 
         results = [
             {
@@ -575,17 +733,23 @@ def research_stream(request):
     save_to_vault = bool(payload.get("save_to_vault", True))
 
     def event_stream():
-        runtime = _get_research_runtime()
-        session_id = runtime.start(query)
-        yield f"data: {json.dumps({'event': 'started', 'session_id': session_id, 'query': query}, ensure_ascii=False)}\n\n"
+        runtime = None
+        session_id = None
+        terminal = False
         try:
+            runtime = _get_research_runtime()
+            session_id = runtime.start(query)
+            yield f"data: {json.dumps({'event': 'started', 'session_id': session_id, 'query': query}, ensure_ascii=False)}\n\n"
             for event_name, data in runtime._execute_stream(
                 runtime._sessions[session_id]
             ):
                 payload_out = {"event": event_name, **data}
+                if event_name in ("completed", "error"):
+                    terminal = True
                 if event_name == "completed":
                     # Adiciona campos esperados pelo frontend (results/extracted/report)
                     session = runtime._sessions[session_id]
+                    _save_research_session(session)
                     results = [
                         {
                             "title": src.title,
@@ -617,14 +781,21 @@ def research_stream(request):
                     payload_out["extracted"] = extracted
                     payload_out["report"] = report
                     payload_out["warning"] = (
-                        "A fonte web não retornou resultados para essa consulta."
-                        if not results
+                        "Nenhuma fonte disponível." if session.semantics == "unavailable"
+                        else "Fontes consultadas sem resultados." if session.semantics == "empty"
                         else ""
                     )
                     payload_out["runtime"] = "oros_research_runtime"
                 yield f"data: {json.dumps(payload_out, ensure_ascii=False)}\n\n"
-        except Exception as exc:
-            yield f"data: {json.dumps({'event': 'error', 'error': str(exc)}, ensure_ascii=False)}\n\n"
+            if not terminal:
+                raise RuntimeError("Pesquisa encerrada sem evento terminal")
+        except Exception:
+            research_logger.exception("Falha no stream de pesquisa %s", session_id)
+            if runtime is not None and session_id in runtime._sessions:
+                session = runtime._sessions[session_id]
+                session.status = "failed"
+                session.semantics = "error"
+            yield f"data: {json.dumps({'event': 'error', 'session_id': session_id, 'semantics': 'error', 'status': 'failed', 'error': 'Falha interna ao executar a pesquisa.'}, ensure_ascii=False)}\n\n"
 
     return StreamingHttpResponse(
         event_stream(),
@@ -735,6 +906,7 @@ def voice_config_view(request):
         elevenlabs_api_key=payload.get("elevenlabs_api_key"),
         elevenlabs_voice_id=payload.get("elevenlabs_voice_id"),
         stt_model=payload.get("stt_model"),
+        asr_engine=payload.get("asr_engine"),
     )
     if payload.get("stt_model"):
         from backend.app import bootstrap
@@ -1076,6 +1248,7 @@ def conversation_detail(request, conversation_id):
                 ],
             })
         if request.method == "DELETE":
+            connection.execute("DELETE FROM conversation_research WHERE conversation_id=?", (conversation_id,))
             connection.execute("DELETE FROM messages WHERE conversation_id=?", (conversation_id,))
             cursor = connection.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))
             connection.commit()
@@ -1117,6 +1290,28 @@ def conversation_detail(request, conversation_id):
 
 
 @csrf_exempt
+def research_attach(request):
+    """Attach a completed research session to an existing chat conversation."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST."}, status=405)
+    payload = _json(request)
+    try:
+        cid = int(payload.get("conversation_id"))
+    except (TypeError, ValueError):
+        return JsonResponse({"error": "conversation_id is required."}, status=400)
+    sid = str(payload.get("session_id") or "").strip()
+    connection = _chat_db()
+    try:
+        if not connection.execute("SELECT 1 FROM conversations WHERE id=?", (cid,)).fetchone():
+            return JsonResponse({"error": "Conversation not found."}, status=404)
+        if not chat_bridge.attach_session(connection, cid, sid):
+            return JsonResponse({"error": "Research session not found."}, status=404)
+        return JsonResponse({"ok": True, "conversation_id": cid, "session_id": sid})
+    finally:
+        connection.close()
+
+
+@csrf_exempt
 def chat(request):
     if request.method != "POST":
         return JsonResponse({"error": "Use POST."}, status=405)
@@ -1129,8 +1324,8 @@ def chat(request):
     voice_mode = bool(payload.get("voice_mode", False))
     model = str(payload.get("model", "")).strip()
 
-    result = run_orchestrator(question, history=history, voice_mode=voice_mode, model=model)
-    saved_id = _persist_chat_turn(conversation_id, question, result)
+    result = _run_chat_turn(question, conversation_id, history, voice_mode, model)
+    saved_id = _persist_chat_turn(result.get("conversation_id") or conversation_id, question, result)
     if saved_id is not None:
         result["conversation_id"] = saved_id
     return JsonResponse(result)
@@ -1154,14 +1349,11 @@ def chat_stream(request):
 
     def _worker() -> None:
         try:
-            result = run_orchestrator(
-                question,
-                history=history,
-                voice_mode=voice_mode,
-                model=model,
+            result = _run_chat_turn(
+                question, conversation_id, history, voice_mode, model,
                 on_event=lambda ev: events.put(ev) if ev.get("type") != "done" else None,
             )
-            saved_id = _persist_chat_turn(conversation_id, question, result)
+            saved_id = _persist_chat_turn(result.get("conversation_id") or conversation_id, question, result)
             if saved_id is not None:
                 result["conversation_id"] = saved_id
             events.put({"type": "done", **result})

@@ -22,8 +22,12 @@ from .protocols import VoiceCancellationToken
 _DEFAULT_VOICE_SYSTEM_PROMPT = (
     "Você é o O.R.O.S., assistente operacional local e conversacional. "
     "Responda em português brasileiro claro, natural, conciso e adequado para fala em voz alta, "
-    "sem tabelas longas ou blocos extensos de código, tratando o usuário por Senhor sem vírgula antes de Senhor."
+    "sem tabelas longas ou blocos extensos de código. Use sarcasmo leve em conversas informais, "
+    "sem ironizar problemas sérios. Chame o usuário de Senhor apenas ocasionalmente e evite respostas automáticas de confirmação."
 )
+from backend.display import DISPLAY_PROMPT, DisplayDirectiveFilter  # noqa: E402
+
+_DEFAULT_VOICE_SYSTEM_PROMPT += DISPLAY_PROMPT
 _COMMA_SENHOR_RE = re.compile(r"[,;]\s+(senhor\b)", re.IGNORECASE)
 
 
@@ -159,6 +163,35 @@ class VoiceTurnManager:
             yield chunk
             return
 
+        # "Mostre as notícias na tela": real research -> cards, no LLM guesswork
+        from backend.research_runtime.chat_bridge import wants_screen_news
+
+        if wants_screen_news(clean_msg):
+            try:
+                from backend.views import _screen_news_turn
+
+                news = _screen_news_turn(clean_msg, None)
+                reply = news["answer"]
+                if news.get("presentation") and self._dispatcher is not None:
+                    self._dispatcher.publish(
+                        StandardEventType.VOICE_DISPLAY, session_id=sid, payload=news["presentation"],
+                        source="display", persistent=False,
+                    )
+            except Exception:
+                reply = "Não consegui pesquisar as notícias agora, Senhor. Nada foi exibido."
+            self._conversation.context.conversations.add_message(sid, "user", clean_msg, metadata={"turn_id": final_event.turn_id})
+            self._conversation.context.conversations.add_message(
+                sid, "assistant", reply, metadata={"intent": "screen_news", "turn_id": final_event.turn_id}
+            )
+            chunk = LlmStreamChunk(
+                request_id=f"news_{final_event.turn_id}", provider="research_runtime", model_name="research_runtime",
+                delta=reply, accumulated_text=reply, done=True, finish_reason="stop", ttft_ms=0.0, latency_ms=0.0,
+            )
+            if on_chunk is not None:
+                on_chunk(chunk)
+            yield chunk
+            return
+
         # Persist user message immediately so context is preserved even on mid-stream barge-in
         self._conversation.context.conversations.add_message(
             sid,
@@ -217,6 +250,7 @@ class VoiceTurnManager:
             )
 
         acc: list[str] = []
+        dfilter = DisplayDirectiveFilter()
         ttft_recorded = False
         try:
             for chunk in self._inference_runtime.stream_infer(
@@ -227,6 +261,21 @@ class VoiceTurnManager:
             ):
                 if cancel_token is not None and cancel_token.is_cancelled:
                     break
+                clean_delta, presentations = dfilter.feed(chunk.delta or "")
+                if chunk.done:
+                    clean_delta += dfilter.flush()
+                for pres in presentations:
+                    if self._dispatcher is not None:
+                        self._dispatcher.publish(
+                            StandardEventType.VOICE_DISPLAY, session_id=sid, payload=pres,
+                            source="display", persistent=False,
+                        )
+                if clean_delta != (chunk.delta or ""):
+                    chunk = chunk.model_copy(
+                        update={"delta": clean_delta, "accumulated_text": "".join(acc) + clean_delta}
+                    )
+                    if not clean_delta and not chunk.done:
+                        continue
                 if chunk.delta:
                     acc.append(chunk.delta)
                 if not ttft_recorded and chunk.ttft_ms is not None:

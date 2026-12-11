@@ -3,7 +3,7 @@ export function mountLuminousOrb(svgEl, options = {}) {
     if (!svgEl) return { setState() {}, setAudioLevel() {}, setSpeechLevel() {}, setPreset() {}, refreshColors() {}, syncMotion() {}, resize() {}, ping() {}, burst() {}, destroy() {} };
     const canvas = document.createElement("canvas");
     canvas.className = "oros-core-canvas";
-    canvas.style.cssText = "width:100%;height:100%;display:block;touch-action:none;position:relative;z-index:2;border-radius:50%;";
+    canvas.style.cssText = "position:absolute;left:50%;top:50%;width:150%;height:150%;transform:translate(-50%,-50%);display:block;touch-action:none;z-index:2;";
     canvas.setAttribute("role", svgEl.getAttribute("role") || "img");
     canvas.setAttribute("aria-label", "Orbe luminoso do O.R.O.S.");
     svgEl.style.display = "none";
@@ -13,6 +13,8 @@ export function mountLuminousOrb(svgEl, options = {}) {
     if (frame) {
         frame.style.background = "none";
         frame.style.border = "none";
+        frame.style.overflow = "visible";
+        if (getComputedStyle(frame).position === "static") frame.style.position = "relative";
     }
     function themeRgb(name, fallback) {
         const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -23,6 +25,11 @@ export function mountLuminousOrb(svgEl, options = {}) {
     let accent = themeRgb("--accent-hex", "38bdf8");
     let secondary = themeRgb("--secondary-hex", "8b5cf6");
     const color = (rgb, alpha) => `rgba(${rgb.join(",")},${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
+    let curAccent = accent.slice();
+    let curSecondary = secondary.slice();
+    function targetColors() {
+        return { a: accent, b: secondary };
+    }
     let rafId = null;
     let destroyed = false;
     let pointerDown = null;
@@ -82,6 +89,9 @@ export function mountLuminousOrb(svgEl, options = {}) {
             speechLevel: 0,
             targetInputLevel: 0,
             targetSpeechLevel: 0,
+            lastInputAt: 0,
+            lastSpeechAt: 0,
+            pitchHz: 0,
             cur: {
                 speed: STATES.idle.speed,
                             waveAmp: STATES.idle.waveAmp,
@@ -113,6 +123,54 @@ export function mountLuminousOrb(svgEl, options = {}) {
             { isLoop: true, radiusOffset: 1,   freqA: 3, freqB: 4, freqC: 3, speedA: 0.31,  speedB: -0.37, speedC: 0.58,  phaseA: 2.1, phaseB: 3.7, ampA: 16.8, ampB: 9.0,  ampC: 3.3, tilt: 2.48, squash: 0.94, width: 0.68, alpha: 0.94 }
         ];
 
+        // Filamentos extras (determinísticos) para um fundo mais denso
+        (function addExtraStrands() {
+            let seed = 7;
+            const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+            for (let i = 0; i < 14; i++) {
+                const dir = rnd() > 0.5 ? 1 : -1;
+                STRANDS.push({
+                    isLoop: true,
+                    radiusOffset: (rnd() - 0.5) * 32,
+                    freqA: 2 + Math.floor(rnd() * 3), freqB: 2 + Math.floor(rnd() * 4), freqC: 2 + Math.floor(rnd() * 4),
+                    speedA: dir * (0.24 + rnd() * 0.2), speedB: -dir * (0.34 + rnd() * 0.22), speedC: dir * (0.44 + rnd() * 0.24),
+                    phaseA: rnd() * 6.28, phaseB: rnd() * 6.28,
+                    ampA: 13 + rnd() * 7, ampB: 7 + rnd() * 3.5, ampC: 2.4 + rnd() * 1.2,
+                    tilt: rnd() * 3.14, squash: 0.92 + rnd() * 0.05,
+                    width: 0.46 + rnd() * 0.2, alpha: 0.18 + rnd() * 0.5
+                });
+            }
+        })();
+
+        // Partículas brilhantes que correm pelos filamentos (aceleram ao processar)
+        const SPARKS = Array.from({ length: 70 }, (_, i) => ({
+            strand: Math.floor(Math.random() * STRANDS.length),
+            theta: Math.random() * Math.PI * 2,
+            speed: (0.25 + Math.random() * 0.55) * (Math.random() > 0.5 ? 1 : -1),
+            size: 0.9 + Math.random() * 1.8,
+            phase: Math.random() * 6.28,
+            rate: 1.5 + Math.random() * 5
+        }));
+
+        function drawSparks(dt, t, radialScale, voicePulse, cx, cy) {
+            const boost = 1 + sim.cur.procIntensity * 7;
+            for (const sp of SPARKS) {
+                sp.theta = (sp.theta + sp.speed * dt * boost + Math.PI * 2) % (Math.PI * 2);
+                const p = sampleStrand(STRANDS[sp.strand], sp.theta, cx, cy, sim.time, sim.waveTime, voicePulse, radialScale);
+                const tw = Math.pow(0.5 + 0.5 * Math.sin(t * sp.rate + sp.phase), 2.2);
+                const a = (0.25 + 0.75 * tw) * Math.min(1.3, sim.cur.glowIntensity);
+                const rad = sp.size * (1 + sim.cur.procIntensity * 0.5) * 3.2;
+                const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad);
+                g.addColorStop(0, color([255, 255, 255], a));
+                g.addColorStop(0.25, color(curAccent, a * 0.85));
+                g.addColorStop(1, color(curAccent, 0));
+                ctx.fillStyle = g;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
         function lerp(a, b, t) {
             return a + (b - a) * t;
         }
@@ -130,27 +188,28 @@ export function mountLuminousOrb(svgEl, options = {}) {
 
         // Calcula um ponto (x, y) ao longo de um filamento externo
         function sampleStrand(w, theta, cx, cy, t, wt, voicePulse, radialScale) {
-            const ampScale = sim.cur.waveAmp * (1 + voicePulse * 0.26 + sim.clickPulse * 0.38);
+            const ampScale = sim.cur.waveAmp * (1 + voicePulse * 0.85 + sim.clickPulse * 0.38);
 
             const wA = Math.sin(theta * w.freqA + wt * w.speedA + w.phaseA) * w.ampA;
             const wB = Math.cos(theta * w.freqB + wt * w.speedB + w.phaseB) * w.ampB;
             const wC = Math.sin(theta * w.freqC + wt * w.speedC) * w.ampC * (0.45 + voicePulse * 0.75);
 
-            // Vibração de timbre vocal ativa apenas em Falando
+            // Ondulações nas cordas respondem à intensidade e ao tom da fala.
             let timbreWave = 0;
             if (sim.vocal.env > 0.002 || sim.inputLevel > 0.002) {
+                const pitchFactor = 0.7 + sim.vocal.formant * 0.9;
                 const baseHarm = 7 + (w.freqA % 4) * 2;
                 const midHarm = baseHarm + 4 + (w.freqB % 3) * 2;
                 const highHarm = midHarm + 6;
 
                 const antinode = 0.28 + 0.72 * Math.pow(0.5 + 0.5 * Math.sin(theta * 2 + w.phaseA + t * 1.5), 1.35);
 
-                const h1 = Math.sin(theta * baseHarm + t * 17.5 + w.phaseA * 3) * 6.4;
-                const h2 = Math.sin(theta * midHarm - t * 26.0 + w.phaseB * 2) * (3.8 * (0.55 + sim.vocal.formant * 0.75));
-                const h3 = Math.cos(theta * highHarm + t * 38.0 + w.phaseA) * (1.9 * sim.vocal.formant);
+                const h1 = Math.sin(theta * baseHarm + t * 17.5 * pitchFactor + w.phaseA * 3) * 6.4;
+                const h2 = Math.sin(theta * midHarm - t * 26.0 * pitchFactor + w.phaseB * 2) * (3.8 * (0.55 + sim.vocal.formant * 0.75));
+                const h3 = Math.cos(theta * highHarm + t * 38.0 * pitchFactor + w.phaseA) * (1.9 * sim.vocal.formant);
 
                 const bandWeight = 0.65 + 0.45 * Math.min(1.2, w.alpha);
-                timbreWave = (h1 + h2 + h3) * antinode * bandWeight * Math.max(sim.vocal.env, sim.inputLevel * 0.7);
+                timbreWave = (h1 + h2 + h3) * antinode * bandWeight * Math.max(sim.vocal.env, sim.inputLevel) * 2.1;
             }
 
             const r = sim.baseRadius * radialScale + w.radiusOffset + (wA + wB + wC) * ampScale + timbreWave;
@@ -234,11 +293,11 @@ export function mountLuminousOrb(svgEl, options = {}) {
                 );
             }
 
-            ctx.strokeStyle = color(secondary, alphaBase * 0.35);
+            ctx.strokeStyle = color(curSecondary, alphaBase * 0.35);
             ctx.lineWidth = 2.2;
             ctx.stroke();
 
-            ctx.strokeStyle = color(accent, alphaBase);
+            ctx.strokeStyle = color(curAccent, alphaBase);
             ctx.lineWidth = 0.65;
             ctx.stroke();
 
@@ -281,12 +340,12 @@ export function mountLuminousOrb(svgEl, options = {}) {
                         ctx.lineTo(x2, y2);
                     }
 
-                    ctx.strokeStyle = color(secondary, energy * 0.42 * glowMult);
+                    ctx.strokeStyle = color(curSecondary, energy * 0.42 * glowMult);
                     ctx.lineWidth = 2.6 + energy * 2.4;
                     ctx.stroke();
 
-                    ctx.strokeStyle = color(accent, energy * 0.85 * glowMult);
-                    ctx.lineWidth = 0.85 + energy * 0.75;
+                    ctx.strokeStyle = color(curAccent, Math.min(1, energy * 1.15 * glowMult));
+                    ctx.lineWidth = 1.1 + energy * 1.2;
                     ctx.stroke();
                 }
             }
@@ -314,15 +373,15 @@ export function mountLuminousOrb(svgEl, options = {}) {
             }
             ctx.closePath();
 
-            ctx.strokeStyle = color(secondary, Math.min(0.32, 0.18 * level));
+            ctx.strokeStyle = color(curSecondary, Math.min(0.32, 0.18 * level));
             ctx.lineWidth = (3.4 + level * 1.2) * w.width;
             ctx.stroke();
 
-            ctx.strokeStyle = color(accent, Math.min(0.88, 0.64 * level));
+            ctx.strokeStyle = color(curAccent, Math.min(0.88, 0.64 * level));
             ctx.lineWidth = (1.1 + level * 0.30) * w.width;
             ctx.stroke();
 
-            ctx.strokeStyle = color(accent, Math.min(1, 0.95 * coreLevel));
+            ctx.strokeStyle = color(curAccent, Math.min(1, 0.95 * coreLevel));
             ctx.lineWidth = 0.52 * w.width;
             ctx.stroke();
         }
@@ -345,30 +404,32 @@ export function mountLuminousOrb(svgEl, options = {}) {
             sim.cur.radiusScale = lerp(sim.cur.radiusScale, target.radiusScale, smoothSlow);
             sim.cur.glowIntensity = lerp(sim.cur.glowIntensity, target.glowIntensity, smoothSlow);
 
+            const tc = targetColors();
+            const kc = 1 - Math.exp(-3.2 * dt);
+            for (let i = 0; i < 3; i++) {
+                curAccent[i] = lerp(curAccent[i], tc.a[i], kc);
+                curSecondary[i] = lerp(curSecondary[i], tc.b[i], kc);
+            }
             sim.clickPulse = Math.max(0, sim.clickPulse - dt * 1.6);
-            sim.inputLevel = lerp(sim.inputLevel, sim.targetInputLevel, 1 - Math.exp(-18 * dt));
-            sim.speechLevel = lerp(sim.speechLevel, sim.targetSpeechLevel, 1 - Math.exp(-18 * dt));
-            sim.targetInputLevel *= Math.exp(-7 * dt);
-            sim.targetSpeechLevel *= Math.exp(-7 * dt);
+            if (performance.now() - sim.lastInputAt > 180) sim.targetInputLevel = 0;
+            if (performance.now() - sim.lastSpeechAt > 180) sim.targetSpeechLevel = 0;
+            sim.inputLevel = lerp(sim.inputLevel, sim.targetInputLevel, 1 - Math.exp(-(sim.targetInputLevel > sim.inputLevel ? 24 : 9) * dt));
+            sim.speechLevel = lerp(sim.speechLevel, sim.targetSpeechLevel, 1 - Math.exp(-(sim.targetSpeechLevel > sim.speechLevel ? 24 : 9) * dt));
 
             // Tempos acumulados contínuos (evitam saltos de fase ao trocar de modo)
             sim.waveTime += dt * sim.cur.speed;
             sim.meshWaveTime += dt * (2.6 + sim.cur.procIntensity * 3.2);
 
             // A amplitude da voz real define a vibração dos filamentos.
-            const targetVocalEnv = sim.cur.speakIntensity * sim.speechLevel;
-            sim.vocal.env = lerp(sim.vocal.env, targetVocalEnv, 1 - Math.exp(-5.0 * dt));
-            sim.vocal.formant = 0.5 + 0.5 * Math.sin(sim.time * 3.9 + Math.sin(sim.time * 1.7));
-
-            const rawVoice =
-                Math.sin(sim.time * 5.2) * 0.45 +
-                Math.sin(sim.time * 10.6) * 0.32 +
-                Math.cos(sim.time * 2.7) * 0.23;
+            const targetVocalEnv = sim.speechLevel;
+            sim.vocal.env = lerp(sim.vocal.env, targetVocalEnv, 1 - Math.exp(-14 * dt));
+            const normalizedPitch = sim.pitchHz ? Math.max(0, Math.min(1, (sim.pitchHz - 75) / 375)) : 0.45;
+            sim.vocal.formant = lerp(sim.vocal.formant, normalizedPitch, 1 - Math.exp(-10 * dt));
             const inputPulse = sim.state === "listening" ? sim.inputLevel : 0;
-            const voicePulse = Math.max(inputPulse, sim.vocal.env, Math.max(0, rawVoice) * sim.cur.voiceMod * (sim.state === "processing" ? 1 : 0.04));
+            const voicePulse = Math.max(inputPulse, sim.vocal.env);
 
             const breath = 1 + Math.sin(sim.time * 1.4) * 0.012;
-            const radialScale = sim.cur.radiusScale * breath + voicePulse * 0.024 + sim.clickPulse * 0.032;
+            const radialScale = sim.cur.radiusScale * breath + voicePulse * 0.085 + sim.clickPulse * 0.032;
 
             const cx = sim.width * 0.5;
             const cy = sim.height * 0.5;
@@ -397,6 +458,7 @@ export function mountLuminousOrb(svgEl, options = {}) {
             for (let i = 0; i < STRANDS.length; i++) {
                 drawStrand(STRANDS[i], allPts[i], sim.time);
             }
+            drawSparks(dt, sim.time, radialScale, voicePulse, cx, cy);
 
 
             ctx.restore();
@@ -437,9 +499,18 @@ export function mountLuminousOrb(svgEl, options = {}) {
         sim.pointer.active = event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
     }
     function onVoiceLevel(event) {
-        const { source, level } = event.detail || {};
-        if (source === "input" && sim.state === "listening") sim.targetInputLevel = Math.max(0, Math.min(1, Number(level) || 0));
-        if (source === "output" && sim.state === "speaking") sim.targetSpeechLevel = Math.max(0, Math.min(1, Number(level) || 0));
+        const { source, level, pitchHz } = event.detail || {};
+        if (source === "input") setAudioLevel(level);
+        if (source === "output") setSpeechLevel(level, pitchHz);
+    }
+    function setAudioLevel(level) {
+        sim.targetInputLevel = sim.state === "listening" ? Math.max(0, Math.min(1, Number(level) || 0)) : 0;
+        sim.lastInputAt = performance.now();
+    }
+    function setSpeechLevel(level, pitchHz = 0) {
+        sim.targetSpeechLevel = sim.state === "speaking" ? Math.max(0, Math.min(1, Number(level) || 0)) : 0;
+        sim.pitchHz = Math.max(0, Number(pitchHz) || 0);
+        sim.lastSpeechAt = performance.now();
     }
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointerup", onPointerUp);
@@ -452,12 +523,15 @@ export function mountLuminousOrb(svgEl, options = {}) {
         observer.observe(canvas);
     }
     resize();
-    setState(({ communicating: "speaking", speaking: "speaking", thinking: "processing", executing: "processing", listening: "listening" })[options.initialState] || "idle");
+    const MAP = { communicating: "speaking", speaking: "speaking", thinking: "processing", executing: "processing", listening: "listening" };
+    setState(MAP[options.initialState] || "idle");
+    curAccent = targetColors().a.slice();
+    curSecondary = targetColors().b.slice();
     start();
     return {
-        setState(state) { setState(({ communicating: "speaking", speaking: "speaking", thinking: "processing", executing: "processing", listening: "listening" })[state] || "idle"); },
-        setAudioLevel(level) { sim.targetInputLevel = sim.state === "listening" ? Math.max(0, Math.min(1, Number(level) || 0)) : 0; },
-        setSpeechLevel(level) { sim.targetSpeechLevel = sim.state === "speaking" ? Math.max(0, Math.min(1, Number(level) || 0)) : 0; },
+        setState(state) { setState(MAP[state] || "idle"); },
+        setAudioLevel,
+        setSpeechLevel,
         setPreset() {}, refreshColors() {
             accent = themeRgb("--accent-hex", "38bdf8");
             secondary = themeRgb("--secondary-hex", "8b5cf6");

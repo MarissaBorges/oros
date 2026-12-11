@@ -28,6 +28,7 @@ from .rag import (
     select_best_chat_model,
 )
 from .research import create_report, extract as research_extract, search as research_search
+from .security.input_validation import EXTERNAL_DATA_RULE, isolate_external
 from .sentinel import run_proactive_maintenance, snapshot as sentinel_snapshot
 from .shell import is_allowed_directory, load_config, run_command, validate_command
 from .vault import Vault, VaultError
@@ -472,11 +473,14 @@ class RunShellTool(BaseTool):
 class WebSearchTool(BaseTool):
     tool_id = "web_search"
 
+    def __init__(self, search_callback: Callable[[str], dict[str, Any]] | None = None):
+        self.search_callback = search_callback
+
     @property
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name="web_search",
-            description="Pesquisa na internet via DuckDuckGo e opcionalmente extrai o conteúdo do principal resultado.",
+            description="Pesquisa em fontes externas pelo OROS Research Runtime e devolve documentos com referências.",
             parameters={
                 "type": "object",
                 "properties": {
@@ -493,6 +497,15 @@ class WebSearchTool(BaseTool):
         if not query:
             return ToolResult(tool_name=self.tool_id, content="Consulta de pesquisa vazia.", success=False)
         try:
+            if self.search_callback is not None:
+                data = self.search_callback(query)
+                records = [isolate_external(f"web_search_{i}",
+                    f"Título: {s.get('title', '')}\nURL: {s.get('url', '')}\nTrecho: {s.get('snippet', '')}",
+                    max_chars=900) for i, s in enumerate(data.get("sources", [])[:8], 1)]
+                safe = {k: v for k, v in data.items() if k != "sources"}
+                safe["sources"] = records
+                return ToolResult(tool_name=self.tool_id, content=_dump(safe),
+                                  success=data.get("semantics") in {"success", "partial", "empty"})
             results = research_search(query, max_results=5)
             extracted = []
             for item in results[:2]:
@@ -512,6 +525,36 @@ class WebSearchTool(BaseTool):
             )
         except Exception as exc:
             return ToolResult(tool_name=self.tool_id, content=f"Erro na pesquisa web: {exc}", success=False)
+
+
+class ResearchDocumentsTool(BaseTool):
+    tool_id = "research_documents"
+
+    def __init__(self, retrieve_callback: Callable[[str], list[dict]]):
+        self.retrieve_callback = retrieve_callback
+
+    @property
+    def spec(self) -> ToolSpec:
+        return ToolSpec(
+            name="research_documents",
+            description="Consulta novamente os documentos das pesquisas associadas a esta conversa. Retorna trechos e URLs para citar.",
+            parameters={"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+            category="research",
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        query = str(params.get("query", "")).strip()
+        if not query:
+            return ToolResult(tool_name=self.tool_id, content="Consulta vazia.", success=False)
+        try:
+            found = self.retrieve_callback(query)
+            records = [isolate_external(f"research_doc_{i}",
+                f"Título: {s.get('title', '')}\nURL: {s.get('url', '')}\nTrecho: {s.get('excerpt', '')}",
+                max_chars=1400) for i, s in enumerate(found[:8], 1)]
+            return ToolResult(tool_name=self.tool_id,
+                              content=_dump({"query": query, "documents": records}), success=True)
+        except Exception as exc:
+            return ToolResult(tool_name=self.tool_id, content=f"Falha ao consultar documentos: {exc}", success=False)
 
 
 class OpenOrFocusTool(BaseTool):
@@ -659,7 +702,60 @@ class SaveLearningTool(BaseTool):
         return ToolResult(tool_name=self.tool_id, content=_dump(res), success=bool(res.get("ok")))
 
 
-def build_oros_tools(on_event: Callable[[dict[str, Any]], None] | None = None) -> list[BaseTool]:
+class PresentOnScreenTool(BaseTool):
+    tool_id = "present_on_screen"
+
+    def __init__(self, on_event: Callable[[dict[str, Any]], None] | None = None):
+        self.on_event = on_event
+
+    @property
+    def spec(self) -> ToolSpec:
+        slide = {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["card", "article", "news", "image", "quote"]},
+                "title": {"type": "string"}, "subtitle": {"type": "string"},
+                "body": {"type": "string", "description": "Markdown curto."},
+                "image_url": {"type": "string"}, "source": {"type": "string"}, "url": {"type": "string"},
+            },
+        }
+        return ToolSpec(
+            name="present_on_screen",
+            description=(
+                "Exibe uma apresentação (cards estilo story) sobre a tela de imersão. Os slides avançam sozinhos "
+                "pelo tempo de leitura e fecham ao final. Use para notícias, artigos, resumos e cards formatados. "
+                "Com action=close fecha o que estiver na tela."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["show", "close"]},
+                    "layout": {"type": "string", "enum": ["story", "side_by_side"]},
+                    "slides": {"type": "array", "items": slide},
+                },
+                "required": [],
+            },
+            category="display",
+        )
+
+    def execute(self, **params: Any) -> ToolResult:
+        from backend.display import publish_presentation, sanitize_presentation
+
+        pres = sanitize_presentation(params)
+        if pres is None:
+            return ToolResult(tool_name=self.tool_id, content="Apresentação inválida: informe slides com título ou corpo.", success=False)
+        delivered = publish_presentation(pres)
+        if self.on_event is not None:
+            try:
+                self.on_event({"type": "display", **pres})
+            except Exception:
+                pass
+        n = len(pres.get("slides", []))
+        return ToolResult(tool_name=self.tool_id, content=_dump({"displayed": delivered, "slides": n}), success=True)
+
+
+def build_oros_tools(on_event: Callable[[dict[str, Any]], None] | None = None,
+                     research_search_callback: Callable[[str], dict[str, Any]] | None = None) -> list[BaseTool]:
     return [
         GetCurrentTimeTool(),
         ListProjectsTool(),
@@ -668,11 +764,12 @@ def build_oros_tools(on_event: Callable[[dict[str, Any]], None] | None = None) -
         DesktopContextTool(),
         SystemHealthTool(on_event=on_event),
         RunShellTool(on_event=on_event),
-        WebSearchTool(),
+        WebSearchTool(search_callback=research_search_callback),
         OpenOrFocusTool(),
         AntigravityCoderTool(on_event=on_event),
         MemorySearchTool(),
         SaveLearningTool(),
+        PresentOnScreenTool(on_event=on_event),
     ]
 
 
@@ -710,6 +807,7 @@ def select_tools_for_query(question: str, all_tools: list[BaseTool]) -> list[Bas
         (("terminal", "comando", "execute", "rode", "rodar", "pytest", "teste", "testes", "shell", "bash", "ls ", "status"), ["run_shell", "list_projects"]),
         (("pesquis", "busque na web", "internet", "google", "duckduckgo", "notícia", "notícias", "preço", "clima", "tempo em", "como configurar", "como instalar", "o que é"), ["memory_search", "web_search", "save_learning"]),
         (("lembra", "lembre", "memória", "aprenda", "aprendizado", "salva isso", "documente", "guarda isso", "não esqueça"), ["memory_search", "save_learning"]),
+        (("mostre", "exiba", "exibir", "apresent", "na tela", "slides", "cards", "card ", "story"), ["present_on_screen", "web_search"]),
         (("abra ", "abrir ", "focar", "foque", "navegador", "browser", "site", "url", "http", "war room", "modo foco"), ["open_or_focus", "desktop_context"]),
         (("codar", "code", "código", "programa", "script", "bug", "corrij", "refator", "implement", "antigravity", "agy", "feature", "arquivo", "crie um", "criar um", "edite", "alterar"), ["code_with_antigravity", "list_projects", "run_shell"]),
     ]
@@ -727,53 +825,7 @@ def select_tools_for_query(question: str, all_tools: list[BaseTool]) -> list[Bas
 
 
 def build_instant_ack(question: str) -> str | None:
-    """Return an immediate natural JARVIS acknowledgment before heavy tool execution."""
-    normalized = _normalize_user_question(question)
-    folded = re.sub(r"[?!.,:;]+", " ", normalized.casefold())
-    folded = re.sub(r"\s+", " ", folded).strip()
-    if not folded:
-        return None
-
-    greeting_only = {
-        "oi", "olá", "ola", "oi oros", "olá oros", "ola oros", "e aí", "e ai",
-        "bom dia", "boa tarde", "boa noite", "tudo bem", "obrigado", "obrigada",
-        "valeu", "tchau", "oros", "ok", "entendi",
-    }
-    if folded in greeting_only:
-        return None
-
-    action_or_info_kw = (
-        "saúde", "saude", "sentinel", "disco", "arch", "pacote", "atualiza",
-        "sistema", "projeto", "vault", "obsidian", "nota", "código", "codigo",
-        "bug", "corrij", "pesquis", "abra", "abrir", "terminal", "execute", "rode",
-    )
-    if any(k in folded for k in ("hora", "horas", "data", "que dia", "horário", "relógio")) and not any(
-        k in folded for k in action_or_info_kw
-    ):
-        return None
-
-    if any(k in folded for k in ("codar", "código", "codigo", "programa", "script", "bug", "corrij", "refator", "implement", "antigravity", "agy", "edite")):
-        return "Claro Senhor, vou abrir o terminal flutuante do Antigravity CLI agora."
-    if any(k in folded for k in ("saúde", "saude", "sentinel", "disco", "arch", "pacote", "atualiza", "serviço", "alerta", "briefing", "resumo operacional", "manutenção", "sistema")):
-        return "Claro Senhor, vou analisar agora a saúde do sistema."
-    if any(k in folded for k in ("projeto", "projetos", "repo", "repositório", "branch", "git", "/dev")):
-        return "Claro Senhor, vou verificar seus projetos agora."
-    if any(k in folded for k in ("vault", "obsidian", "nota", "notas", "diário", "minha-mente", "anote", "anotar", "lembrete")):
-        if any(k in folded for k in ("anot", "cri", "salv", "escrev", "registr")):
-            return "Claro Senhor, vou registrar isso no seu Vault agora."
-        return "Claro Senhor, vou consultar o seu Vault agora."
-    if any(k in folded for k in ("abra ", "abrir ", "focar", "foque", "navegador", "browser", "war room", "modo foco")):
-        return "Claro Senhor, vou abrir isso agora."
-    if any(k in folded for k in ("tela", "janela", "janelas", "desktop", "hyprland", "clipboard", "screenshot", "captura")):
-        return "Claro Senhor, vou verificar sua área de trabalho agora."
-    if any(k in folded for k in ("pesquis", "busque na web", "internet", "google", "duckduckgo", "notícia", "preço", "clima")):
-        return "Claro Senhor, vou pesquisar isso agora."
-    if any(k in folded for k in ("terminal", "comando", "execute", "rode", "rodar", "pytest", "teste", "testes", "shell", "bash")):
-        return "Claro Senhor, vou executar isso agora."
-    if any(k in folded for k in ("lembra", "lembre", "memória", "aprenda", "aprendizado")):
-        return "Claro Senhor, vou consultar minha memória agora."
-    if len(folded.split()) >= 3:
-        return "Claro Senhor, vou verificar isso agora."
+    """Legacy hook: only the final answer should be spoken."""
     return None
 
 
@@ -934,6 +986,8 @@ def _build_system_prompt(
     *,
     live_grounding: str = "",
     active_tools: list[BaseTool] | None = None,
+    research_sources: list[dict] | None = None,
+    research_semantics: str = "",
 ) -> str:
     now = datetime.now()
     days = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
@@ -942,30 +996,33 @@ def _build_system_prompt(
 
     prompt = (
         "<persona>\n"
-        "Você é OROS, uma inteligência artificial pessoal estilo JARVIS: brilhante, serena, precisa, proativa e culta, com elegância de mordomo britânico.\n"
-        "Trate o usuário SEMPRE por 'Senhor' (nunca use nomes próprios) e NUNCA coloque vírgula antes de 'Senhor' (escreva 'Claro Senhor', 'tudo certo Senhor', 'já foram resolvidas Senhor'). Inteligência e clareza vêm sempre em primeiro lugar.\n"
+        "Você é OROS, uma inteligência artificial pessoal perspicaz, precisa e prestativa. Seu humor é seco e levemente sarcástico quando a conversa é informal.\n"
+        "Chame o usuário de 'Senhor' apenas ocasionalmente, quando soar natural; nunca repita o tratamento em respostas consecutivas. Evite bordões e promessas genéricas como 'vou verificar isso agora'.\n"
         "</persona>\n\n"
         "<contexto>\n"
         f"Data e hora exatas agora: {days[now.weekday()]}, {now.strftime('%d/%m/%Y')} às {now.strftime('%H:%M')} (horário de Brasília).\n"
         f"Sistema: Arch Linux + Hyprland | Vault: {vault_path} | Projetos: /home/borges/dev | Antigravity CLI (agy): {'ativo' if agy_ok else 'indisponível'}.\n"
         "</contexto>\n\n"
         "<regras_criticas>\n"
-        "1. Compreenda sempre a intenção real do Senhor mesmo com erros de digitação ou transcrição de voz (ex: 'que oras são' significa 'que horas são'). NUNCA ecoe, repita ou devolva a pergunta do usuário.\n"
+        "1. Compreenda a intenção real do usuário mesmo com erros de digitação ou transcrição de voz (ex: 'que oras são' significa 'que horas são'). Uma saudação simples pede apenas uma saudação breve. NUNCA invente uma tarefa nem ecoe a pergunta.\n"
         "2. Use SEMPRE os fatos reais de <contexto>, <dados_reais_ao_vivo>, <acoes_proativas_executadas>, <memoria_aprendida> e das ferramentas. NUNCA diga 'não tenho acesso' quando os dados ou ferramentas estiverem disponíveis.\n"
-        "3. Seja proativo e transparente: atualizações do sistema (`pacman`) e sessões do Antigravity CLI NUNCA rodam escondidas nem com sudo sem senha — sempre abrem em terminal flutuante visível para o Senhor acompanhar e digitar a senha quando solicitada. Quando <acoes_proativas_executadas> mostrar itens marcados como [RESOLVIDO], diga objetivamente o que encontrou e que já foi resolvido (ex: 'Tinham 19 atualizações pendentes que já foram resolvidas Senhor'). Se houver [PENDENTE] ou diagnóstico de erro, explique claramente a causa sem fingir conclusão.\n"
+        "3. Seja proativo e transparente: atualizações do sistema (`pacman`) e sessões do Antigravity CLI NUNCA rodam escondidas nem com sudo sem senha — sempre abrem em terminal flutuante visível para o usuário acompanhar e digitar a senha quando solicitada. Quando <acoes_proativas_executadas> mostrar itens marcados como [RESOLVIDO], diga objetivamente o que encontrou e que já foi resolvido. Se houver [PENDENTE] ou diagnóstico de erro, explique claramente a causa sem fingir conclusão.\n"
         "4. Para criar, editar ou corrigir código, acione `code_with_antigravity` (que abre o Antigravity CLI visivelmente em terminal flutuante). Para ler/gravar notas, use as ferramentas do Vault. Nunca altere argumentos de ferramentas por humor.\n"
-        "5. Nunca escreva placeholders como [hora] ou [data]. NUNCA use vírgula antes de 'Senhor' (evite ', Senhor' para não soar artificial na fala). Responda em Português do Brasil claro, direto e natural (1 a 3 frases curtas em perguntas simples), sem 'kkk', 'haha' ou excesso de emojis.\n"
+        "5. Nunca escreva placeholders como [hora] ou [data]. Responda em Português do Brasil claro, direto e natural (1 a 3 frases curtas em perguntas simples). Use ironia leve e contextual em conversas informais; em erros, segurança, saúde e assuntos sérios, seja objetivo e respeitoso. Sem 'kkk', 'haha' ou excesso de emojis.\n"
+        "6. Não afirme que uma pesquisa foi salva no Vault sem confirmação de uma ferramenta de gravação.\n"
         "</regras_criticas>\n\n"
         "<regras_de_conhecimento>\n"
         "Se não souber um fato técnico ou recente que não esteja no contexto, nunca invente: consulte `memory_search`, depois `web_search`, e salve o resumo objetivo com `save_learning`.\n"
         "</regras_de_conhecimento>\n\n"
         "<exemplos_de_tom>\n"
         "Usuário: Que horas são?\n"
-        f"OROS: São {now.strftime('%H:%M')} Senhor. Em que posso adiantar o seu trabalho agora?\n"
+        f"OROS: São {now.strftime('%H:%M')}. O relógio segue trabalhando sem reclamar.\n"
         "Usuário: Analise a saúde do sistema.\n"
-        "OROS: O disco está saudável e sem falhas críticas Senhor. Tinham 19 atualizações pendentes que já foram resolvidas e o sistema está em dia.\n"
+        "OROS: O disco está saudável e sem falhas críticas. As atualizações pendentes já foram resolvidas e o sistema está em dia.\n"
         "Usuário: Meu script quebrou de novo.\n"
-        "OROS: Deixe-me ver o erro Senhor e já colocamos ordem nisso em instantes.\n"
+        "OROS: Mostre o erro. Prometo julgá-lo em silêncio.\n"
+        "Usuário: Oi.\n"
+        "OROS: Olá.\n"
         "</exemplos_de_tom>\n"
     )
     if live_grounding:
@@ -974,13 +1031,25 @@ def _build_system_prompt(
         tool_lines = "\n".join(f"- `{t.spec.name}`: {t.spec.description}" for t in active_tools)
         prompt += f"\n<ferramentas_disponiveis>\n{tool_lines}\n</ferramentas_disponiveis>\n"
     if voice_mode:
-        prompt += "\n<modo_voz>Resposta falada em voz alta: máximo 2 frases curtas, calorosas e conversacionais em português do Brasil natural, nunca colocando vírgula antes de Senhor, sem markdown, listas, blocos de código ou caminhos brutos de pasta.</modo_voz>\n"
+        prompt += "\n<modo_voz>Resposta falada em voz alta: máximo 2 frases curtas e naturais em português do Brasil. Não anuncie que vai verificar algo; entregue a resposta ou diga objetivamente o que falta. Sem markdown, listas, blocos de código ou caminhos brutos de pasta.</modo_voz>\n"
     if rag_sources:
         snippets = "\n\n".join(
             f"[DOC {i}] {src['title']} ({src['path']}):\n{src['excerpt'][:900]}"
             for i, src in enumerate(rag_sources[:3], 1)
         )
         prompt += f"\n<documentacao_local>\n{snippets}\n</documentacao_local>\n"
+    if research_sources:
+        records = "\n".join(
+            f"[PESQUISA {i}] " + isolate_external(f"research_{i}",
+                f"Título: {src['title']}\nURL: {src['url']}\nTrecho: {src['excerpt']}", max_chars=1400)
+            for i, src in enumerate(research_sources[:5], 1)
+        )
+        prompt += ("\n<pesquisas_da_conversa>\n" + EXTERNAL_DATA_RULE + "\n" + records +
+                   "\nCite as URLs das fontes usadas. Pode usar web_search para uma nova consulta. "
+                   "Não invente documentos nem trate indisponibilidade como ausência de resultados.\n"
+                   "</pesquisas_da_conversa>\n")
+    if research_semantics in {"unavailable", "error"}:
+        prompt += f"\n<estado_pesquisa>{research_semantics}: nenhuma fonte externa confiável respondeu. Informe isto claramente.</estado_pesquisa>\n"
     return prompt
 
 
@@ -1015,6 +1084,10 @@ def run_orchestrator(
     voice_mode: bool = False,
     model: str = "",
     on_event: Callable[[dict[str, Any]], None] | None = None,
+    research_sources: list[dict] | None = None,
+    research_semantics: str = "",
+    research_search_callback: Callable[[str], dict[str, Any]] | None = None,
+    research_retrieve_callback: Callable[[str], list[dict]] | None = None,
 ) -> dict[str, Any]:
     """Execute a full OROS turn using OpenJarvis OrchestratorAgent + local Ollama."""
     started = time.perf_counter()
@@ -1030,23 +1103,35 @@ def run_orchestrator(
                 pass
 
     normalized_question = _normalize_user_question(question)
-    ack_text = build_instant_ack(normalized_question)
-    if ack_text:
-        ack_step = {"label": "Confirmado", "detail": ack_text}
-        steps.append(ack_step)
-        _emit("ack", {"text": ack_text, **ack_step})
-
+    ack_text = None
     sources = search_sources(question, limit=4)
+    research_sources = research_sources if research_sources is not None else []
     citations = [
         {"title": item["title"], "path": item["path"], "url": item.get("url") or None, "score": item["score"]}
         for item in sources
     ]
+    citations = [
+        {"title": s["title"], "path": s["url"], "url": s["url"],
+         "source": s.get("source", "research"), "score": s.get("score", 0)}
+        for s in research_sources
+    ] + citations
+
+    def _fallback_prompt() -> str:
+        prompt = build_prompt(question, history or [], sources)
+        if research_sources:
+            records = "\n".join(isolate_external(f"research_{i}",
+                f"Título: {s['title']}\nURL: {s['url']}\nTrecho: {s['excerpt']}", max_chars=1400)
+                for i, s in enumerate(research_sources[:5], 1))
+            prompt += f"\n{EXTERNAL_DATA_RULE}\n{records}\nCite as URLs utilizadas."
+        elif research_semantics in {"unavailable", "error"}:
+            prompt += "\nPesquisa externa indisponível. Informe a indisponibilidade."
+        return prompt
 
     ollama_ok, installed_models = get_ollama_models()
     chosen_model = model.strip() if model and model.strip() in installed_models else select_best_chat_model(installed_models)
 
     if not ollama_ok:
-        prompt = build_prompt(question, history or [], sources)
+        prompt = _fallback_prompt()
         answer, error = ask_huggingface(prompt)
         if error or not answer:
             return {
@@ -1114,8 +1199,10 @@ def run_orchestrator(
     live_grounding, grounded_tools = _gather_live_grounding(normalized_question, on_event=on_event)
     tools_used.extend(grounded_tools)
 
-    all_tools = build_oros_tools(on_event=on_event)
+    all_tools = build_oros_tools(on_event=on_event, research_search_callback=research_search_callback)
     selected_tools = select_tools_for_query(normalized_question, all_tools)
+    if research_sources and research_retrieve_callback is not None:
+        selected_tools.append(ResearchDocumentsTool(research_retrieve_callback))
     # Remove read-only tools whose live output is already grounded in <dados_reais_ao_vivo>
     # so the local 3B/4B model answers accurately in 1 fast turn instead of wasting tool loops.
     grounded_names = {t["name"] for t in grounded_tools}
@@ -1128,6 +1215,8 @@ def run_orchestrator(
         rag_sources=sources,
         live_grounding=live_grounding,
         active_tools=tools,
+        research_sources=research_sources,
+        research_semantics=research_semantics,
     )
     engine = _get_ollama_engine()
 
@@ -1165,7 +1254,7 @@ def run_orchestrator(
     except Exception as exc:
         # Graceful fallback to direct Ollama /api/chat without tools if a model
         # does not support function calling (e.g., deepseek-r1:1.5b).
-        fallback_prompt = build_prompt(question, history or [], sources)
+        fallback_prompt = _fallback_prompt()
         fb_answer, fb_error, fb_model = ask_ollama(fallback_prompt)
         if fb_answer:
             answer = fb_answer
@@ -1178,7 +1267,7 @@ def run_orchestrator(
             answer = f"Não consegui processar com o modelo local agora. {error}"
 
     if not answer and not error:
-        answer = "Pronto Senhor. Concluí a verificação mas o modelo retornou uma resposta vazia. Pode repetir ou reformular?"
+        answer = "A resposta veio vazia. Pode repetir ou reformular?"
     answer = polish_oros_answer(answer)
 
     latency_ms = int((time.perf_counter() - started) * 1000)
@@ -1191,7 +1280,11 @@ def run_orchestrator(
         "ack": ack_text or "",
         "answer": answer,
         "steps": steps,
-        "sources": citations,
+        "sources": ([
+            {"title": s["title"], "path": s["url"], "url": s["url"],
+             "source": s.get("source", "research"), "score": s.get("score", 0)}
+            for s in research_sources
+        ] + [c for c in citations if not c.get("source")]),
         "tools_used": tools_used,
         "pending_approvals": pending_approvals,
         "model": chosen_model,

@@ -12,13 +12,13 @@ class ResponseHandler:
 
     def build_acknowledgement(self, task: Task) -> str:
         return (
-            f"Claro, Senhor. Iniciei '{task.description}' em segundo plano "
+            f"Iniciei '{task.description}' em segundo plano "
             f"(tarefa {task.id}) e aviso assim que houver novidades ou conclusão."
         )
 
     def build_task_list_response(self, tasks: list[Task]) -> str:
         if not tasks:
-            return "Não há tarefas registradas no momento, Senhor."
+            return "Não há tarefas registradas no momento."
         lines = [
             f"- {t.id} [{t.state.value}]: {t.description}" for t in tasks[:10]
         ]
@@ -40,12 +40,14 @@ class ResponseHandler:
         history: list[dict[str, Any]],
         active_tasks: list[Task],
     ) -> str:
+        if message.strip().casefold().strip(" .!?") in {"oi", "olá", "ola", "oi oros"}:
+            return "Olá."
         bg_note = (
             f" ({len(active_tasks)} tarefa(s) em execução paralela no momento)"
             if active_tasks
             else ""
         )
         return (
-            f"Compreendido, Senhor. Recebi sua mensagem: \"{message.strip()}\"{bg_note}. "
+            f"Recebi sua mensagem: \"{message.strip()}\"{bg_note}. "
             f"Histórico da sessão: {len(history)} registro(s)."
         )

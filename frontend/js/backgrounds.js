@@ -334,19 +334,9 @@ export class OrosBackgroundEngine {
     const themeSec = s.getPropertyValue("--secondary-hex").trim() || "#0077ff";
     const themeId = document.documentElement.getAttribute("data-theme") || "";
     const light = document.documentElement.getAttribute("data-scheme") === "light" || ["paper-ink", "minimal-light"].includes(themeId);
-    const stateColors = {
-      listening: ["#00ffaa", "#00b894"],
-      thinking: ["#ffaa00", "#ff5500"],
-      executing: ["#38bdf8", themeSec],
-      communicating: ["#b84dff", "#ff2a85"],
-      alert: ["#ffaa00", "#ff4422"],
-      error: ["#ff4d6d", "#991b1b"],
-      offline: ["#64748b", "#334155"],
-    };
-    const pair = stateColors[this.lifeState];
     return {
-      accent: pair ? pair[0] : themeAccent,
-      secondary: pair ? pair[1] : themeSec,
+      accent: themeAccent,
+      secondary: themeSec,
       light,
     };
   }
@@ -1363,9 +1353,11 @@ export class OrosBackgroundEngine {
       if (!reduced) {
         n.x += n.vx * speedFactor;
         n.y += n.vy * speedFactor;
-        if (this.lifeState === "listening") {
-          n.x += (cx - n.x) * 0.0018;
-          n.y += (cy - n.y) * 0.0018;
+        if (this.lifeState === "thinking") {
+          // Nós mais agitados: deriva sinuosa independente do centro/orbe
+          const wob = t * 1.6 + n.phase * 3;
+          n.x += Math.cos(wob) * 0.45;
+          n.y += Math.sin(wob * 1.17) * 0.45;
         }
         if (n.x < 0) n.x = w;
         if (n.x > w) n.x = 0;
@@ -1448,7 +1440,9 @@ export class OrosBackgroundEngine {
       this.drawFrame(performance.now());
       return;
     }
-    const FRAME_INTERVAL = 1000 / 32;
+    // The full-screen canvas is decorative; 20 fps keeps it fluid without
+    // competing with chat input, voice playback, and the rest of the desktop.
+    const FRAME_INTERVAL = 1000 / 20;
     const tick = (now) => {
       if (now - this._lastDrawMs >= FRAME_INTERVAL) {
         this._lastDrawMs = now;

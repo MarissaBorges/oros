@@ -53,6 +53,7 @@ class StandardEventType(str, Enum):
     VOICE_TTS_CHUNK = "voice.tts_chunk"
     VOICE_BARGE_IN = "voice.barge_in"
     VOICE_ERROR = "voice.error"
+    VOICE_DISPLAY = "voice.display"
 
 
 class Event(BaseContract):

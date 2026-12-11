@@ -1,11 +1,9 @@
 services:
   searxng:
-    image: searxng/searxng:latest
+    image: searxng/searxng:2026.12.6-410179429
     container_name: oros-searxng
     ports:
       - "8081:8080"
-    env_file:
-      - .env
     environment:
       - SEARXNG_BASE_URL=${SEARXNG_BASE_URL}
       - SEARXNG_SECRET=${SEARXNG_SECRET}
@@ -22,8 +20,6 @@ services:
     ports:
       - "6379:6379"
     command: ["redis-server", "--appendonly", "yes"]
-    env_file:
-      - .env
     volumes:
       - oros_redis_data:/data
     restart: unless-stopped
@@ -35,8 +31,6 @@ services:
     container_name: oros-qdrant
     ports:
       - "6333:6333"
-    env_file:
-      - .env
     volumes:
       - oros_qdrant_data:/storage
     restart: unless-stopped

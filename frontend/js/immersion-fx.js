@@ -47,24 +47,14 @@ export const IMMERSION_FX_MODES = [
   },
 ];
 
-function readThemePalette(life) {
+function readThemePalette() {
   try {
     const cs = getComputedStyle(document.documentElement);
     const accent = cs.getPropertyValue("--accent-hex").trim() || "#00f0ff";
     const secondary = cs.getPropertyValue("--secondary-hex").trim() || "#0077ff";
-    const stateMap = {
-      listening: ["#00ffaa", "#00b894"],
-      thinking: ["#ffaa00", "#ff5500"],
-      executing: ["#38bdf8", secondary],
-      communicating: ["#b84dff", "#ff2a85"],
-      alert: ["#ffaa00", "#ff4422"],
-      error: ["#ff4d6d", "#991b1b"],
-      offline: ["#64748b", "#334155"],
-    };
-    const pair = stateMap[life];
     return {
-      primary: pair ? pair[0] : accent,
-      secondary: pair ? pair[1] : secondary,
+      primary: accent,
+      secondary,
     };
   } catch {
     return { primary: "#00f0ff", secondary: "#0077ff" };
@@ -105,8 +95,7 @@ export function mountImmersionFx({ stageEl, canvasEl, haloEl, store, lifeState }
   let cachedCenter = { cx: 400, cy: 280, coreR: 120 };
   let cachedSlotCenters = [];
   let cachedStageRect = { left: 0, top: 0 };
-  let lastPaletteLife = null;
-  let cachedPalette = readThemePalette("idle");
+  let cachedPalette = readThemePalette();
   let lastDrawMs = 0;
   const FRAME_INTERVAL = 27;
 
@@ -178,10 +167,6 @@ export function mountImmersionFx({ stageEl, canvasEl, haloEl, store, lifeState }
     const reduced = isMotionDisabled(store);
     const spd = getSpeedFactor(store);
     const life = lifeState?.getState?.() || "idle";
-    if (life !== lastPaletteLife) {
-      lastPaletteLife = life;
-      cachedPalette = readThemePalette(life);
-    }
     const { primary, secondary } = cachedPalette;
     const { cx, cy, coreR } = cachedCenter;
 
@@ -435,8 +420,7 @@ export function mountImmersionFx({ stageEl, canvasEl, haloEl, store, lifeState }
       if (!rafId) startLoop();
     },
     refresh() {
-      cachedPalette = readThemePalette(lifeState?.getState?.() || "idle");
-      lastPaletteLife = lifeState?.getState?.() || "idle";
+      cachedPalette = readThemePalette();
       syncHaloDom();
       updateLayoutCache();
       startLoop();

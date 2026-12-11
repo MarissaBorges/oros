@@ -1085,7 +1085,7 @@ export function mountOrosCore(svgEl, options = {}) {
 
   function needsHighFps() {
     if (sim.cam.isDragging || waves.length > 0) return true;
-    if (["listening", "thinking", "executing", "communicating", "alert"].includes(sim.state)) return true;
+    if (["thinking", "executing", "communicating", "alert"].includes(sim.state)) return true;
     const baseVel = 0.0022 * sim.cur.ringSpeed;
     return Math.abs(sim.cam.velX) > 0.004 || Math.abs(sim.cam.velY - baseVel) > 0.004;
   }
@@ -1095,7 +1095,7 @@ export function mountOrosCore(svgEl, options = {}) {
       rafId = null;
       return;
     }
-    const interval = needsHighFps() ? 0 : 22; // ~60fps active, ~45fps calm idle
+    const interval = needsHighFps() ? 0 : 50; // ~60fps active, ~20fps calm idle
     if (interval === 0 || now - lastDrawMs >= interval) {
       lastDrawMs = now;
       stepFrame(now);

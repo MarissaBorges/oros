@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 from backend.speech.contracts import CorrectionEdit, PostCorrectionResult
 
@@ -329,6 +330,20 @@ class ConservativePostCorrector:
         text = re.sub(r"\s+", " ", (raw_text or "")).strip()
         if not text:
             return PostCorrectionResult(raw_text=raw_text or "", normalized_text="", corrected_text="")
+
+        # Whisper can turn steady microphone noise into a repeated word or short
+        # fragment. Reject the whole loop before normalization can turn it into
+        # a plausible command.
+        tokens = re.findall(r"[\wÀ-ÿ]+", text.casefold())
+        if len(tokens) >= 5:
+            dominant_count = Counter(tokens).most_common(1)[0][1]
+            if dominant_count >= 4 and dominant_count / len(tokens) >= 0.4:
+                return PostCorrectionResult(
+                    raw_text=raw_text,
+                    normalized_text="",
+                    corrected_text="",
+                    hallucination_filtered=True,
+                )
 
         parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", text) if p.strip()]
         if len(parts) >= 3:

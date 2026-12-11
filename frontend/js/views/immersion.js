@@ -33,6 +33,11 @@ export function render(container, { store, lifeState, shell, esc }) {
   let immFxCtrl = null;
   let unsubLife = null;
   let unsubStore = null;
+  let globalWakePoll = null;
+  let globalWakeRequest = null;
+  let lastGlobalWakeState = null;
+  let lastGlobalHeard = "";
+  let lastGlobalReply = "";
   let zenMode = false;
   let immFxMenuOpen = false;
   const hiddenSlots = new Set(SLOT_KEYS);
@@ -151,8 +156,8 @@ export function render(container, { store, lifeState, shell, esc }) {
       button.setAttribute("aria-pressed", active ? "true" : "false");
       button.setAttribute("aria-label", pending ? "Atualizando captura de voz" : active ? "Parar de ouvir" : paused ? "Retomar captura" : "Iniciar captura de voz");
       button.title = pending ? "Atualizando captura de voz…" : active ? "Parar de ouvir" : paused ? "Retomar captura" : "Iniciar captura de voz";
-      button.style.borderColor = active ? "var(--state-listening)" : "";
-      button.style.color = active ? "var(--state-listening)" : "";
+      button.style.borderColor = active ? "var(--accent)" : "";
+      button.style.color = active ? "var(--accent)" : "";
       const icon = button.querySelector(".material-symbols-outlined");
       if (icon) icon.textContent = active ? "graphic_eq" : paused ? "play_arrow" : "mic";
     }
@@ -247,7 +252,7 @@ export function render(container, { store, lifeState, shell, esc }) {
           <section class="immersion-center" aria-label="Orbe central do O.R.O.S." style="align-self:stretch;height:100%;min-height:0;justify-content:center;">
             <div class="chip-row">
               <span id="imm-state-badge" class="badge" style="font-size:var(--text-2xs);padding:2px 8px;">${LIFE_STATE_LABELS[curLife] || curLife.toUpperCase()}</span>
-              <span id="imm-state-hud" class="mono" style="font-size:var(--text-2xs);color:${meta.color || "var(--accent)"};">${esc(meta.hud)}</span>
+              <span id="imm-state-hud" class="mono" style="font-size:var(--text-2xs);color:var(--text-soft);">${esc(meta.hud)}</span>
               <span id="imm-tele-hud" class="mono" style="font-size:var(--text-2xs);color:var(--text-muted);">· ORBE · 16 FILAMENTOS</span>
               <span id="imm-voice-feedback" class="badge badge-danger hidden" role="status"></span>
             </div>
@@ -319,7 +324,7 @@ export function render(container, { store, lifeState, shell, esc }) {
 
         <!-- MULTIMODAL PROMPT BAR -->
         <form id="imm-prompt-form" class="prompt-dock">
-          <button type="button" id="imm-mic-btn" class="icon-btn" title="${isListening ? "Parar de ouvir" : "Iniciar captura de voz"}" aria-label="${isListening ? "Parar de ouvir" : "Iniciar captura de voz"}" aria-pressed="${isListening ? "true" : "false"}" style="${isListening ? "border-color:var(--state-listening);color:var(--state-listening);" : ""}">
+          <button type="button" id="imm-mic-btn" class="icon-btn" title="${isListening ? "Parar de ouvir" : "Iniciar captura de voz"}" aria-label="${isListening ? "Parar de ouvir" : "Iniciar captura de voz"}" aria-pressed="${isListening ? "true" : "false"}" style="${isListening ? "border-color:var(--accent);color:var(--accent);" : ""}">
             <span class="material-symbols-outlined" aria-hidden="true">${isListening ? "graphic_eq" : "mic"}</span>
           </button>
           <button type="button" id="imm-voice-pause-btn" class="btn btn-sm btn-ghost" ${rtStatus?.active ? "" : "disabled"}>${rtStatus?.paused ? "Retomar" : "Pausar"}</button>
@@ -448,9 +453,10 @@ export function render(container, { store, lifeState, shell, esc }) {
       draw();
       try {
         const res = await apiPost("/api/chat", { message: text });
-        lastOrosLine = res?.answer || `Compreendido, Senhor. "${text}" processado.`;
-      } catch {
-        lastOrosLine = `Compreendido, Senhor. Artefatos sincronizados para "${text}" (modo local).`;
+        lastOrosLine = res?.answer || "Não recebi resposta do orquestrador, Senhor.";
+        if (res?.presentation) window.dispatchEvent(new CustomEvent("oros:display", { detail: res.presentation }));
+      } catch (err) {
+        lastOrosLine = `Não consegui falar com o backend, Senhor (${String(err?.message || err).slice(0, 120)}). Nada foi processado.`;
       }
       summonSlotsForReply(text, lastOrosLine);
       lifeState.set("communicating", { source: "VOICE", reason: "Resposta vocal", durationMs: 1400 });
@@ -547,12 +553,69 @@ export function render(container, { store, lifeState, shell, esc }) {
     }
   });
 
+  async function syncGlobalWake() {
+    if (window.orosTestApp?.rtVoice?.getStatus?.()?.active) {
+      lastGlobalWakeState = null;
+      return;
+    }
+    if (globalWakeRequest) return;
+    const controller = new AbortController();
+    globalWakeRequest = controller;
+    try {
+      const response = await fetch("/api/voice/wake/status", { signal: controller.signal, cache: "no-store" });
+      if (!response.ok || controller.signal.aborted) return;
+      const status = await response.json();
+      if (controller.signal.aborted || window.orosTestApp?.rtVoice?.getStatus?.()?.active) return;
+      const wakeState = status.running ? status.state : "stopped";
+      const mapped = {
+        warming: "thinking",
+        listening: "listening",
+        hearing: "listening",
+        recognizing: "thinking",
+        activated: "attention",
+        processing: "thinking",
+        speaking: "communicating",
+        stopped: "idle",
+      }[wakeState] || "idle";
+      if (wakeState !== lastGlobalWakeState) {
+        lastGlobalWakeState = wakeState;
+        lifeState.set(mapped, { source: "WAKE", reason: `Escuta global: ${wakeState}`, silentEvent: true });
+        if (wakeState === "hearing" || wakeState === "activated") coreCtrl?.burst?.(0.65);
+      }
+      coreCtrl?.setAudioLevel?.(wakeState === "hearing" ? Number(status.audio_level) || 0 : 0);
+      coreCtrl?.setSpeechLevel?.(
+        wakeState === "speaking" ? Number(status.audio_level) || 0 : 0,
+        wakeState === "speaking" ? Number(status.pitch_hz) || 0 : 0,
+      );
+      const heard = String(status.last_heard || "").trim();
+      const reply = String(status.last_reply || "").trim();
+      if (heard && heard !== lastGlobalHeard) {
+        lastGlobalHeard = heard;
+        lastUserLine = heard;
+        const line = container.querySelector("#imm-user-line");
+        if (line) line.textContent = heard;
+      }
+      if (reply && reply !== lastGlobalReply) {
+        lastGlobalReply = reply;
+        lastOrosLine = reply;
+        const line = container.querySelector("#imm-oros-line");
+        if (line) line.textContent = reply;
+      }
+    } catch (error) {
+      if (error?.name !== "AbortError") console.warn("[OROS] Estado da escuta global indisponível", error);
+    } finally {
+      if (globalWakeRequest === controller) globalWakeRequest = null;
+    }
+  }
+  syncGlobalWake();
+  globalWakePoll = setInterval(syncGlobalWake, 100);
+
   unsubLife = lifeState.subscribe((nextState, meta) => {
     coreCtrl?.setState(nextState);
     const hud = container.querySelector("#imm-state-hud");
     const badge = container.querySelector("#imm-state-badge");
     if (hud) {
-      hud.style.color = meta.color || "var(--accent)";
+      hud.style.color = "var(--text-soft)";
       stopHudFx?.();
       stopHudFx = scrambleReveal(hud, meta.hud, { store, durationMs: 220 });
     }
@@ -666,6 +729,8 @@ export function render(container, { store, lifeState, shell, esc }) {
   window.addEventListener("resize", scheduleSlotCollisionResolution);
 
   return () => {
+    clearInterval(globalWakePoll);
+    globalWakeRequest?.abort();
     clearCycleTimers();
     if (collisionFrame !== null) cancelAnimationFrame(collisionFrame);
     container.removeEventListener("pointermove", scheduleSlotCollisionResolution);

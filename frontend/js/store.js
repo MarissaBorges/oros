@@ -133,6 +133,9 @@ function createSeedState() {
     },
     dashboardConfig: {
       layout: "cockpit",
+      layoutPreset: "balanced",
+      layoutRows: null,
+      layoutRects: null,
       welcomeStyle: "jarvis-cockpit",
       blockStyle: "default",
       coverImage: "",
@@ -688,6 +691,7 @@ class OrosStore {
     if (typeof remote.cornerTicks === "boolean") patch.cornerTicks = remote.cornerTicks;
     if (typeof remote.scanlines === "boolean") patch.scanlines = remote.scanlines;
     if (typeof remote.sttModel === "string") patch.sttModel = remote.sttModel;
+    if (typeof remote.asrEngine === "string") patch.asrEngine = remote.asrEngine;
     if (typeof remote.voice === "string") patch.ttsVoice = remote.voice;
     if (Object.keys(patch).length > 0) {
       this.state.prefs = { ...this.state.prefs, ...patch };

@@ -22,6 +22,12 @@ dev = [
 browser = [
   "playwright>=1.40",
 ]
+research-tools = [
+    "google-search-results>=2.4.2",
+    "langchain-community>=0.4.2",
+    "langchain-exa>=1.2.0",
+    "langchain-tavily>=0.2.18",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

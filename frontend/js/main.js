@@ -6,6 +6,7 @@ import { OrosBackgroundEngine } from "./backgrounds.js";
 import { playBootSequence } from "./boot-welcome.js";
 import { OrosShell } from "./shell.js";
 import { initRealtimeVoiceController } from "./realtime-voice.js";
+import { mountPresentationOverlay } from "./presentation-overlay.js";
 
 import { render as renderDashboard } from "./views/dashboard.js";
 import { render as renderImmersion } from "./views/immersion.js";
@@ -52,7 +53,8 @@ async function boot() {
   });
 
   const rtVoice = initRealtimeVoiceController({ store, lifeState, shell });
-  window.orosTestApp = { store, lifeState, shell, bgEngine, rtVoice };
+  const presentation = mountPresentationOverlay();
+  window.orosTestApp = { store, lifeState, shell, bgEngine, rtVoice, presentation };
   window.orosApp = window.orosTestApp;
 
   store.hydratePreferencesFromBackend();

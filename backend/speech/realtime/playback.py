@@ -12,6 +12,7 @@ from typing import Any, Callable
 import numpy as np
 
 from backend.contracts.voice import AudioDeviceInfo, QueueDropPolicy, TtsAudioChunk
+from backend.speech.audio_features import measure_pcm_s16le
 
 from .capture import list_audio_devices
 from .protocols import BoundedEventQueue
@@ -148,7 +149,8 @@ class ContinuousAudioPlayback:
         self._thread: threading.Thread | None = None
         self._ref_ring = _ReferenceAudioRing(target_rate=16000)
         self._last_error: str | None = None
-        self.level_callback: Callable[[float], None] | None = None
+        self.timeline_callback: Callable[[int, int, str], None] | None = None
+        self.level_callback: Callable[[float, float], None] | None = None
 
     @property
     def is_playing(self) -> bool:
@@ -257,12 +259,14 @@ class ContinuousAudioPlayback:
                     if proc.stdin is not None:
                         proc.stdin.write(chunk.pcm_s16le)
                         proc.stdin.flush()
+                        if chunk.sequence == 0 and chunk.chunk_index == 0 and self.timeline_callback is not None:
+                            self.timeline_callback(chunk.turn_id, chunk.generation_id, "playback_first_write")
                     self._ref_ring.push(chunk.pcm_s16le, chunk.sample_rate)
                     if self.level_callback is not None:
                         samples = np.frombuffer(chunk.pcm_s16le, dtype=np.int16).astype(np.float32) / 32768.0
-                        level = min(1.0, float(np.sqrt(np.mean(samples * samples))) * 5.0) if samples.size else 0.0
+                        level, pitch_hz = measure_pcm_s16le(chunk.pcm_s16le, chunk.sample_rate)
                         try:
-                            self.level_callback(level)
+                            self.level_callback(level, pitch_hz)
                         except Exception:
                             pass  # Visual feedback must not interrupt playback.
             except Exception as exc:
@@ -302,6 +306,7 @@ class SimulatedAudioPlayback:
         self._played_chunks: list[TtsAudioChunk] = []
         self._flushed_count = 0
         self._ref_ring = _ReferenceAudioRing(target_rate=16000)
+        self.timeline_callback: Callable[[int, int, str], None] | None = None
 
     @property
     def is_playing(self) -> bool:
@@ -346,6 +351,8 @@ class SimulatedAudioPlayback:
             if not self._running or chunk.generation_id != self._generation_id:
                 return False
             self._played_chunks.append(chunk)
+            if chunk.sequence == 0 and chunk.chunk_index == 0 and self.timeline_callback is not None:
+                self.timeline_callback(chunk.turn_id, chunk.generation_id, "playback_first_write")
             if chunk.pcm_s16le:
                 self._ref_ring.push(chunk.pcm_s16le, chunk.sample_rate)
             if chunk.is_last_chunk and chunk.is_final_segment:
