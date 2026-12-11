@@ -8,6 +8,8 @@ import re
 import subprocess
 import threading
 import time
+from contextvars import ContextVar
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -18,7 +20,6 @@ from .desktop import active_windows, capture_screen, find_window, focus_window, 
 from .guardian import Guardian
 from .live_terminal import can_launch_floating_terminal, run_in_floating_terminal
 from .memory import save_learning, search_memory
-from .openjarvis_bridge import ensure_openjarvis_path
 from .rag import (
     ask_huggingface,
     ask_ollama,
@@ -35,21 +36,343 @@ from .vault import Vault, VaultError
 from .voice import normalize_spoken_tech_text
 from .warroom import start_war_room
 
-ensure_openjarvis_path()
-
-from openjarvis.agents._stubs import AgentContext  # noqa: E402
-from openjarvis.agents.orchestrator import OrchestratorAgent  # noqa: E402
-from openjarvis.core.events import Event, EventBus, EventType  # noqa: E402
-from openjarvis.core.types import Conversation, Message, Role, ToolResult  # noqa: E402
-from openjarvis.engine.ollama import OllamaEngine  # noqa: E402
-from openjarvis.tools._stubs import BaseTool, ToolSpec  # noqa: E402
+from backend.contracts.models import ModelMessage, ModelProfile
+from backend.contracts.events import Event, StandardEventType
+from backend.contracts.policies import PermissionLevel
+from backend.cognition.engine import CognitiveEngine
+from backend.cognition.context_engine import ContextEngine, ContextItem
+from backend.cognition.evaluator import Evaluator
+from backend.cognition.tool_use import ToolDefinition, ToolObservation, ToolRegistry
+from backend.contracts.tools import ToolCallRequest
+from backend.autonomy.permissions.permission_resolver import PermissionManager
+from backend.security.execution_gateway import ExecutionGateway
+from backend.config.config_manager import ConfigManager
+from backend.core.event_bus import EventBus as OrosEventBus
+from backend.core.model_router import DefaultModelRouter
+from backend.core.policy_manager import PolicyManager
+from backend.infrastructure.models.inference_manager import InferenceManager
+from backend.infrastructure.models.inference_runtime import InferenceRuntime
+from backend.infrastructure.models.local_provider import LocalModelProvider
 
 # Tune default context window for consumer GPUs (e.g. GTX 1650 4GB VRAM)
 # so qwen2.5:3b + KV cache stays 100% on GPU without CPU spillover.
 os.environ.setdefault("JARVIS_NUM_CTX", os.getenv("OROS_NUM_CTX", "4096"))
 
-_ENGINE_LOCK = threading.Lock()
-_OLLAMA_ENGINE: OllamaEngine | None = None
+# ---------------------------------------------------------------------------
+# Componentes OROS reutilizados pelo adaptador do caminho legado (legacy chat).
+# Inicialização preguiçosa via _ensure_oros_components().
+# ---------------------------------------------------------------------------
+_config_manager: ConfigManager | None = None
+_event_bus: OrosEventBus | None = None
+_policy_manager: PolicyManager | None = None
+_model_router: DefaultModelRouter | None = None
+_local_provider: LocalModelProvider | None = None
+_inference_manager: InferenceManager | None = None
+_inference_runtime: InferenceRuntime | None = None
+_tool_registry: ToolRegistry | None = None
+_context_engine: ContextEngine | None = None
+_evaluator: Evaluator | None = None
+_cognitive_engine: CognitiveEngine | None = None
+
+# Contexto da chamada atual (lido pelos wrappers de ferramenta para eventos
+# e callbacks por chamada). Preenchido no início de run_orchestrator() e
+# esvaziado ao final.
+_current_call_ctx: ContextVar[dict[str, Any] | None] = ContextVar(
+    "oros_orchestrator_call_ctx", default=None
+)
+_components_lock = threading.Lock()
+
+_GUARDED_TOOLS = {"run_shell", "code_with_antigravity", "vault_write_note", "open_or_focus"}
+
+
+@dataclass(slots=True)
+class ToolResult:
+    tool_name: str
+    content: str
+    success: bool = True
+    usage: dict[str, Any] = field(default_factory=dict)
+    cost_usd: float = 0.0
+    latency_seconds: float = 0.0
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+def _publish_adapter_event(event_type: StandardEventType, payload: dict[str, Any],
+                           sse_type: str | None = None) -> None:
+    if _event_bus is not None:
+        _event_bus.publish(Event(event_type=event_type, source="legacy_chat_adapter",
+                                 payload=payload, persistent=False))
+    ctx = _current_call_ctx.get()
+    if ctx is not None and sse_type and ctx.get("on_event") is not None:
+        try:
+            ctx["on_event"]({"type": sse_type, **payload})
+        except Exception:
+            pass
+
+
+class _LegacyInferenceRuntime(InferenceRuntime):
+    def infer(self, request):
+        ctx = _current_call_ctx.get()
+        turn = 1
+        if ctx is not None:
+            ctx["turns"] = ctx.get("turns", 0) + 1
+            turn = ctx["turns"]
+        _publish_adapter_event(StandardEventType.COGNITION_TURN_STARTED,
+                               {"turn": turn}, "step")
+        try:
+            response, decision = super().infer(request)
+        except Exception:
+            _publish_adapter_event(StandardEventType.COGNITION_TURN_ENDED,
+                                   {"turn": turn, "ok": False}, "step")
+            raise
+        _publish_adapter_event(StandardEventType.COGNITION_TURN_ENDED,
+                               {"turn": turn, "ok": True}, "step")
+        return response, decision
+
+
+class _LegacyContextEngine(ContextEngine):
+    def build_request(self, message, *, profile=ModelProfile.GENERAL,
+                      history=(), context=(), metadata=None):
+        request = super().build_request(message, profile=profile, history=history,
+                                        context=context, metadata=metadata)
+        ctx = _current_call_ctx.get()
+        if ctx is None:
+            return request
+        return request.model_copy(update={
+            "model_name": ctx.get("model_name"),
+            "temperature": ctx.get("temperature", 0.2),
+            "max_tokens": ctx.get("max_tokens"),
+        })
+
+
+class _LegacyToolRegistry(ToolRegistry):
+    """Apply the legacy Guardian gate before the OROS execution gateway."""
+
+    def execute(self, call, *, allowed_names, task_id=None, approval_id=None, specialist=None):
+        try:
+            request = ToolCallRequest.from_provider_call(call)
+        except (TypeError, ValueError):
+            return super().execute(call, allowed_names=allowed_names, task_id=task_id,
+                                   approval_id=approval_id, specialist=specialist)
+        name = request.tool_name
+        _publish_adapter_event(StandardEventType.COGNITION_TOOL_STARTED,
+                               {"tool": name, "label": f"Executando {name}"}, "tool_start")
+        if name in _GUARDED_TOOLS and name in allowed_names:
+            args = request.arguments
+            action = f"{name} {args.get('command') or args.get('prompt') or args.get('path') or args.get('url') or ''}".strip()
+            resource = str(args.get('working_dir') or args.get('project_path') or args.get('path') or args.get('url') or '')
+            auth = Guardian().authorize(action, resource)
+            if not auth['allowed']:
+                ctx = _current_call_ctx.get()
+                if ctx is not None:
+                    ctx['pending_approvals'].append(auth)
+                    ctx['steps'].append({'label': 'Guardian Gate', 'detail': f"Ação de risco nível {auth['risk_level']} aguarda aprovação ({auth['id'][:8]})."})
+                    callback = ctx.get('on_event')
+                    if callback is not None:
+                        try:
+                            callback({'type': 'approval_required', 'approval': auth, 'tool': name})
+                        except Exception:
+                            pass
+                _publish_adapter_event(StandardEventType.COGNITION_TOOL_ENDED,
+                                       {"tool": name, "ok": False}, "tool_done")
+                return ToolObservation(name, False, error='Guardian approval required',
+                                       status='awaiting_approval', approval_id=auth['id'])
+        observation = super().execute(call, allowed_names=allowed_names, task_id=task_id,
+                                      approval_id=approval_id, specialist=specialist)
+        if observation.status == 'awaiting_approval':
+            ctx = _current_call_ctx.get()
+            if ctx is not None:
+                auth = {'id': observation.approval_id, 'status': 'pending', 'allowed': False,
+                        'tool': name, 'source': 'execution_gateway'}
+                ctx['pending_approvals'].append(auth)
+                callback = ctx.get('on_event')
+                if callback is not None:
+                    try:
+                        callback({'type': 'approval_required', 'approval': auth, 'tool': name})
+                    except Exception:
+                        pass
+        _publish_adapter_event(StandardEventType.COGNITION_TOOL_ENDED,
+                               {"tool": name, "ok": bool(observation.allowed and observation.status == 'completed')},
+                               "tool_done")
+        return observation
+
+
+def _ensure_oros_components() -> None:
+    """Inicializa (uma única vez) os componentes OROS reutilizados pelo adaptador."""
+    global _config_manager, _event_bus, _policy_manager, _model_router
+    global _local_provider, _inference_manager, _inference_runtime
+    global _tool_registry, _context_engine, _evaluator, _cognitive_engine
+    if _cognitive_engine is not None:
+        return
+    with _components_lock:
+        if _cognitive_engine is not None:
+            return
+        config_manager = ConfigManager()
+        config_manager.load()
+        event_bus = OrosEventBus()
+        policy_manager = PolicyManager(config_manager, event_bus=event_bus)
+        model_router = DefaultModelRouter(config_manager)
+        local_provider = LocalModelProvider(config_manager)
+        inference_manager = InferenceManager()
+        inference_runtime = _LegacyInferenceRuntime(
+            local_provider,
+            model_router,
+            providers={"local": local_provider},
+            inference_manager=inference_manager,
+            consumption_manager=None,
+        )
+        from backend.app.bootstrap import get_application
+        app = get_application()
+        gateway = ExecutionGateway(
+            PermissionManager(policy_manager), app.approval_manager,
+            app.evidence_tracker, app.context.execution_logs,
+        )
+        tool_registry = _LegacyToolRegistry(policy_manager, gateway=gateway)
+        _register_legacy_tools(tool_registry)
+        prompt_root = Path(__file__).resolve().parent / "prompts"
+        context_engine = _LegacyContextEngine(
+            lambda name: (prompt_root / f"{name}.md").read_text(encoding="utf-8"),
+        )
+        evaluator = Evaluator()
+        cognitive_engine = CognitiveEngine(inference_runtime, context_engine, tool_registry, evaluator)
+        (_config_manager, _event_bus, _policy_manager, _model_router) = (
+            config_manager, event_bus, policy_manager, model_router
+        )
+        (_local_provider, _inference_manager, _inference_runtime) = (
+            local_provider, inference_manager, inference_runtime
+        )
+        (_tool_registry, _context_engine, _evaluator, _cognitive_engine) = (
+            tool_registry, context_engine, evaluator, cognitive_engine
+        )
+
+
+# Domínio e nível de permissão por categoria das ferramentas legacy.
+_CATEGORY_TO_DOMAIN = {
+    "system": "system",
+    "workspace": "workspace",
+    "vault": "vault",
+    "shell": "shell",
+    "desktop": "desktop",
+    "research": "research",
+    "coding": "coding",
+    "memory": "memory",
+    "display": "display",
+}
+
+_CATEGORY_TO_PERMISSION = {
+    "system": PermissionLevel.P0,
+    "workspace": PermissionLevel.P0,
+    "vault": PermissionLevel.P1,
+    "shell": PermissionLevel.P3,
+    "desktop": PermissionLevel.P1,
+    "research": PermissionLevel.P1,
+    "coding": PermissionLevel.P3,
+    "memory": PermissionLevel.P1,
+    "display": PermissionLevel.P1,
+}
+
+
+def _register_legacy_tools(registry: ToolRegistry) -> None:
+    """Registra as 14 ferramentas legacy no ToolRegistry do OROS.
+
+    As instâncias são criadas sob demanda pelos factories (que leem
+    _current_call_ctx para on_event e callbacks de pesquisa). Aqui usamos
+    build_oros_tools() apenas para obter os specs (name, description,
+    parameters, category).
+    """
+    temp_tools = [*build_oros_tools(), ResearchDocumentsTool(lambda _query: [])]
+    factories: dict[str, Callable[[dict[str, Any] | None], Any]] = {
+        "get_current_time": lambda ctx: GetCurrentTimeTool(),
+        "list_projects": lambda ctx: ListProjectsTool(),
+        "vault_read_or_search": lambda ctx: VaultReadOrSearchTool(),
+        "vault_write_note": lambda ctx: VaultWriteTool(),
+        "desktop_context": lambda ctx: DesktopContextTool(),
+        "system_health": lambda ctx: SystemHealthTool(
+            on_event=ctx.get("on_event") if ctx else None
+        ),
+        "run_shell": lambda ctx: RunShellTool(
+            on_event=ctx.get("on_event") if ctx else None
+        ),
+        "web_search": lambda ctx: WebSearchTool(
+            search_callback=ctx.get("research_search_callback") if ctx else None
+        ),
+        "open_or_focus": lambda ctx: OpenOrFocusTool(),
+        "code_with_antigravity": lambda ctx: AntigravityCoderTool(
+            on_event=ctx.get("on_event") if ctx else None
+        ),
+        "memory_search": lambda ctx: MemorySearchTool(),
+        "save_learning": lambda ctx: SaveLearningTool(),
+        "present_on_screen": lambda ctx: PresentOnScreenTool(
+            on_event=ctx.get("on_event") if ctx else None
+        ),
+        "research_documents": lambda ctx: ResearchDocumentsTool(
+            retrieve_callback=(ctx or {}).get("research_retrieve_callback") or (lambda _query: [])
+        ),
+    }
+    for tool in temp_tools:
+        spec = tool.spec
+        factory = factories[tool.tool_id]
+        registry.register(
+            ToolDefinition(
+                name=spec.name,
+                description=spec.description,
+                parameters=spec.parameters,
+                domain=_CATEGORY_TO_DOMAIN.get(spec.category, "general"),
+                permission=_CATEGORY_TO_PERMISSION.get(
+                    spec.category, PermissionLevel.P0
+                ),
+                handler=_make_tool_handler(tool.tool_id, factory),
+                specialist=spec.category,
+            )
+        )
+
+
+def _make_tool_handler(
+    tool_id: str,
+    factory: Callable[[dict[str, Any] | None], Any],
+) -> Callable[[dict[str, Any]], Any]:
+    """Cria o handler da ferramenta; o registro cuida dos eventos e do Guardian.
+
+    Executado pelo ToolRegistry em cada tools.execute(). Não modifica o
+    CognitiveEngine: toda a interceptação ocorre aqui, no adaptador.
+    """
+
+    def handler(args: dict[str, Any]) -> Any:
+        ctx = _current_call_ctx.get() or {}
+        try:
+            tool = factory(ctx)
+            result = tool.execute(**args)
+            ok = bool(getattr(result, "success", True))
+            content = getattr(result, "content", str(result))
+            if not ok:
+                raise RuntimeError(content)
+            return content
+        except Exception as exc:
+            raise RuntimeError(f"Tool execution error: {exc}") from exc
+
+    return handler
+
+
+def _history_to_model_messages(
+    history: list[dict[str, Any]] | None,
+) -> list[ModelMessage]:
+    """Converte o histórico do formato legacy (lista de dict) para ModelMessage."""
+    msgs: list[ModelMessage] = []
+    if not history:
+        return msgs
+    for item in history[-6:]:
+        role_raw = str(item.get("role", "user")).lower()
+        content = str(item.get("content", "")).strip()
+        if not content or len(content) < 2:
+            continue
+        folded = content.casefold()
+        if "que oras são essas" in folded or folded in {"um, um, um...", "olá-los."}:
+            continue
+        if role_raw == "assistant":
+            msgs.append(ModelMessage(role="assistant", content=content))
+        elif role_raw == "user":
+            msgs.append(ModelMessage(role="user", content=content))
+    return msgs
+
 
 _PROJECTS_CACHE_LOCK = threading.Lock()
 _PROJECTS_CACHE: dict[str, Any] = {"timestamp": 0.0, "projects": []}
@@ -192,15 +515,6 @@ def scan_projects(force: bool = False) -> list[dict[str, Any]]:
     return list(projects)
 
 
-def _get_ollama_engine() -> OllamaEngine:
-    global _OLLAMA_ENGINE
-    with _ENGINE_LOCK:
-        if _OLLAMA_ENGINE is None:
-            endpoint = os.getenv("OROS_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
-            _OLLAMA_ENGINE = OllamaEngine(host=endpoint, timeout=180.0)
-        return _OLLAMA_ENGINE
-
-
 def _dump(payload: Any, limit: int = 3500) -> str:
     text = json.dumps(payload, ensure_ascii=False)
     if len(text) > limit:
@@ -209,11 +523,53 @@ def _dump(payload: Any, limit: int = 3500) -> str:
 
 
 # ---------------------------------------------------------------------------
-# OROS OpenJarvis BaseTool implementations
+# OROS ferramentas (contrato próprio — substitui BaseTool/ToolSpec do OpenJarvis)
 # ---------------------------------------------------------------------------
 
 
-class GetCurrentTimeTool(BaseTool):
+@dataclass
+class ToolSpec:
+    """Especificação própria de uma ferramenta OROS.
+
+    Substitui ``openjarvis.tools._stubs.ToolSpec`` apenas nos campos usados
+    pelo caminho legado: name, description, parameters, category e
+    timeout_seconds. Não é um registry nem gerenciador de ferramentas.
+    """
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
+    category: str = ""
+    cost_estimate: float = 0.0
+    latency_estimate: float = 0.0
+    requires_confirmation: bool = False
+    timeout_seconds: float = 30.0
+    required_capabilities: list[str] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+class _OrosTool:
+    """Base mínima própria do OROS para ferramentas do caminho legado.
+
+    Substitui ``openjarvis.tools._stubs.BaseTool`` no que é realmente usado:
+    ``spec`` e ``execute()`` definidas por cada subclasse, mais
+    ``to_openai_function()`` compartilhada. Não é um registry, gerenciador ou
+    framework de ferramentas.
+    """
+
+    def to_openai_function(self) -> dict[str, Any]:
+        s = self.spec
+        return {
+            "type": "function",
+            "function": {
+                "name": s.name,
+                "description": s.description,
+                "parameters": s.parameters,
+            },
+        }
+
+
+class GetCurrentTimeTool(_OrosTool):
     tool_id = "get_current_time"
 
     @property
@@ -240,7 +596,7 @@ class GetCurrentTimeTool(BaseTool):
         )
 
 
-class ListProjectsTool(BaseTool):
+class ListProjectsTool(_OrosTool):
     tool_id = "list_projects"
 
     @property
@@ -268,7 +624,7 @@ class ListProjectsTool(BaseTool):
         )
 
 
-class VaultReadOrSearchTool(BaseTool):
+class VaultReadOrSearchTool(_OrosTool):
     tool_id = "vault_read_or_search"
 
     @property
@@ -312,7 +668,7 @@ class VaultReadOrSearchTool(BaseTool):
             return ToolResult(tool_name=self.tool_id, content=f"Erro no vault: {exc}", success=False)
 
 
-class VaultWriteTool(BaseTool):
+class VaultWriteTool(_OrosTool):
     tool_id = "vault_write_note"
 
     @property
@@ -345,7 +701,7 @@ class VaultWriteTool(BaseTool):
             return ToolResult(tool_name=self.tool_id, content=f"Erro ao gravar nota: {exc}", success=False)
 
 
-class DesktopContextTool(BaseTool):
+class DesktopContextTool(_OrosTool):
     tool_id = "desktop_context"
 
     @property
@@ -372,7 +728,7 @@ class DesktopContextTool(BaseTool):
         return ToolResult(tool_name=self.tool_id, content=_dump(snap), success=True)
 
 
-class SystemHealthTool(BaseTool):
+class SystemHealthTool(_OrosTool):
     tool_id = "system_health"
 
     def __init__(self, on_event: Callable[[dict[str, Any]], None] | None = None) -> None:
@@ -397,7 +753,7 @@ class SystemHealthTool(BaseTool):
         )
 
 
-class RunShellTool(BaseTool):
+class RunShellTool(_OrosTool):
     tool_id = "run_shell"
 
     def __init__(self, on_event: Callable[[dict[str, Any]], None] | None = None) -> None:
@@ -470,7 +826,7 @@ class RunShellTool(BaseTool):
         return ToolResult(tool_name=self.tool_id, content=_dump(result), success=bool(result.get("ok")))
 
 
-class WebSearchTool(BaseTool):
+class WebSearchTool(_OrosTool):
     tool_id = "web_search"
 
     def __init__(self, search_callback: Callable[[str], dict[str, Any]] | None = None):
@@ -527,7 +883,7 @@ class WebSearchTool(BaseTool):
             return ToolResult(tool_name=self.tool_id, content=f"Erro na pesquisa web: {exc}", success=False)
 
 
-class ResearchDocumentsTool(BaseTool):
+class ResearchDocumentsTool(_OrosTool):
     tool_id = "research_documents"
 
     def __init__(self, retrieve_callback: Callable[[str], list[dict]]):
@@ -557,7 +913,7 @@ class ResearchDocumentsTool(BaseTool):
             return ToolResult(tool_name=self.tool_id, content=f"Falha ao consultar documentos: {exc}", success=False)
 
 
-class OpenOrFocusTool(BaseTool):
+class OpenOrFocusTool(_OrosTool):
     tool_id = "open_or_focus"
 
     @property
@@ -593,7 +949,7 @@ class OpenOrFocusTool(BaseTool):
         return ToolResult(tool_name=self.tool_id, content="Informe url, focus_window ou war_room_project.", success=False)
 
 
-class AntigravityCoderTool(BaseTool):
+class AntigravityCoderTool(_OrosTool):
     tool_id = "code_with_antigravity"
 
     def __init__(self, on_event: Callable[[dict[str, Any]], None] | None = None) -> None:
@@ -642,7 +998,7 @@ class AntigravityCoderTool(BaseTool):
         return ToolResult(tool_name=self.tool_id, content=_dump(res), success=bool(res.get("ok")))
 
 
-class MemorySearchTool(BaseTool):
+class MemorySearchTool(_OrosTool):
     tool_id = "memory_search"
 
     @property
@@ -673,7 +1029,7 @@ class MemorySearchTool(BaseTool):
         )
 
 
-class SaveLearningTool(BaseTool):
+class SaveLearningTool(_OrosTool):
     tool_id = "save_learning"
 
     @property
@@ -702,7 +1058,7 @@ class SaveLearningTool(BaseTool):
         return ToolResult(tool_name=self.tool_id, content=_dump(res), success=bool(res.get("ok")))
 
 
-class PresentOnScreenTool(BaseTool):
+class PresentOnScreenTool(_OrosTool):
     tool_id = "present_on_screen"
 
     def __init__(self, on_event: Callable[[dict[str, Any]], None] | None = None):
@@ -755,7 +1111,7 @@ class PresentOnScreenTool(BaseTool):
 
 
 def build_oros_tools(on_event: Callable[[dict[str, Any]], None] | None = None,
-                     research_search_callback: Callable[[str], dict[str, Any]] | None = None) -> list[BaseTool]:
+                     research_search_callback: Callable[[str], dict[str, Any]] | None = None) -> list[_OrosTool]:
     return [
         GetCurrentTimeTool(),
         ListProjectsTool(),
@@ -792,7 +1148,7 @@ def _normalize_user_question(question: str) -> str:
     return normalize_spoken_tech_text(text)
 
 
-def select_tools_for_query(question: str, all_tools: list[BaseTool]) -> list[BaseTool]:
+def select_tools_for_query(question: str, all_tools: list[_OrosTool]) -> list[_OrosTool]:
     """Select only relevant tools for the query to cut local 3B/4B prompt eval latency by 3-5x."""
     folded = _normalize_user_question(question).casefold()
     by_name = {tool.spec.name: tool for tool in all_tools}
@@ -861,6 +1217,11 @@ def _gather_live_grounding(
         pass
 
     live_facts: list[str] = []
+
+    if any(kw in folded for kw in ("hora", "horas", "oras", "data", "dia ", "hoje", "semana", "relógio")):
+        clock_result = GetCurrentTimeTool().execute()
+        live_facts.append(f"Data e hora locais: {clock_result.content}")
+        auto_tools.append({"name": "get_current_time", "ok": True})
 
     # 2. System health / Sentinel / Briefing grounding + safe proactive maintenance
     if any(kw in folded for kw in ("saúde", "saude", "sentinel", "disco", "arch", "pacote", "atualiza", "alerta", "briefing", "resumo operacional", "prioritária", "sistema", "manutenção")):
@@ -985,7 +1346,7 @@ def _build_system_prompt(
     rag_sources: list[dict],
     *,
     live_grounding: str = "",
-    active_tools: list[BaseTool] | None = None,
+    active_tools: list[_OrosTool] | None = None,
     research_sources: list[dict] | None = None,
     research_semantics: str = "",
 ) -> str:
@@ -1058,25 +1419,6 @@ def get_current_system_prompt(voice_mode: bool = False) -> str:
     return _build_system_prompt(voice_mode=voice_mode, rag_sources=[])
 
 
-def _history_to_messages(history: list[dict[str, Any]]) -> list[Message]:
-    # Keep short-term active window lean (last 6 messages) for fast 4GB VRAM inference,
-    # while skipping noisy/repetitive STT artifacts so they never poison future turns.
-    msgs: list[Message] = []
-    for item in history[-6:]:
-        role_raw = str(item.get("role", "user")).lower()
-        content = str(item.get("content", "")).strip()
-        if not content or len(content) < 2:
-            continue
-        folded = content.casefold()
-        if "que oras são essas" in folded or folded in {"um, um, um...", "olá-los."}:
-            continue
-        if role_raw == "assistant":
-            msgs.append(Message(role=Role.ASSISTANT, content=content))
-        elif role_raw == "user":
-            msgs.append(Message(role=Role.USER, content=content))
-    return msgs
-
-
 def run_orchestrator(
     question: str,
     *,
@@ -1089,7 +1431,7 @@ def run_orchestrator(
     research_search_callback: Callable[[str], dict[str, Any]] | None = None,
     research_retrieve_callback: Callable[[str], list[dict]] | None = None,
 ) -> dict[str, Any]:
-    """Execute a full OROS turn using OpenJarvis OrchestratorAgent + local Ollama."""
+    """Execute a full OROS turn using CognitiveEngine + local Ollama (InferenceRuntime)."""
     started = time.perf_counter()
     steps: list[dict[str, str]] = []
     tools_used: list[dict[str, Any]] = []
@@ -1144,7 +1486,7 @@ def run_orchestrator(
                 "sources": citations,
                 "tools_used": [],
                 "model": chosen_model,
-                "runtime": "OpenJarvis",
+                "runtime": "OROS",
                 "error": error or "Ollama indisponível",
                 "latency_ms": int((time.perf_counter() - started) * 1000),
             }
@@ -1163,23 +1505,7 @@ def run_orchestrator(
     steps.append({"label": "Processando", "detail": "Analisando sua solicitação..."})
     _emit("step", steps[-1])
 
-    bus = EventBus()
     guardian = Guardian()
-
-    def _on_tool_call(event: Event) -> None:
-        name = str(event.data.get("tool") or event.data.get("tool_name") or event.data.get("name") or "tool")
-        step = {"label": f"Executando {name}", "detail": f"Acionando ferramenta local `{name}`."}
-        steps.append(step)
-        _emit("tool_start", {"tool": name, **step})
-
-    def _on_tool_result(event: Event) -> None:
-        name = str(event.data.get("tool") or event.data.get("tool_name") or event.data.get("name") or "tool")
-        ok = bool(event.data.get("success", True))
-        tools_used.append({"name": name, "ok": ok})
-        _emit("tool_done", {"tool": name, "ok": ok})
-
-    bus.subscribe(EventType.TOOL_CALL_START, _on_tool_call)
-    bus.subscribe(EventType.TOOL_CALL_END, _on_tool_result)
 
     def _guardian_gate(tool_name: str, args: dict[str, Any]) -> bool:
         if tool_name in {"run_shell", "code_with_antigravity", "vault_write_note", "open_or_focus"}:
@@ -1199,7 +1525,7 @@ def run_orchestrator(
     live_grounding, grounded_tools = _gather_live_grounding(normalized_question, on_event=on_event)
     tools_used.extend(grounded_tools)
 
-    all_tools = build_oros_tools(on_event=on_event, research_search_callback=research_search_callback)
+    all_tools = build_oros_tools()
     selected_tools = select_tools_for_query(normalized_question, all_tools)
     if research_sources and research_retrieve_callback is not None:
         selected_tools.append(ResearchDocumentsTool(research_retrieve_callback))
@@ -1218,25 +1544,31 @@ def run_orchestrator(
         research_sources=research_sources,
         research_semantics=research_semantics,
     )
-    engine = _get_ollama_engine()
 
-    # Calibrated temperature: 0.18 when calling action tools (high precision),
-    # 0.32 in grounded conversation/analysis (sharp, intelligent, never echoes nonsense).
-    dynamic_temp = 0.18 if tools else 0.32
-    agent = OrchestratorAgent(
-        engine=engine,
-        model=chosen_model,
-        tools=tools,
-        bus=bus,
-        max_turns=5,
-        temperature=dynamic_temp,
-        max_tokens=700 if not voice_mode else 320,
-        mode="function_calling",
-        system_prompt=system_prompt,
-        parallel_tools=True,
-        before_tool_call=_guardian_gate,
-    )
-    context = AgentContext(conversation=Conversation(messages=_history_to_messages(history or [])))
+    # Garante que os componentes OROS estejam inicializados
+    _ensure_oros_components()
+
+    # Contexto da chamada para os wrappers de ferramenta (on_event, callbacks,
+    # pending_approvals e steps são compartilhados por referência mutável)
+    call_token = _current_call_ctx.set({
+        "on_event": on_event,
+        "research_search_callback": research_search_callback,
+        "research_retrieve_callback": research_retrieve_callback,
+        "pending_approvals": pending_approvals,
+        "steps": steps,
+        "turns": 0,
+        "model_name": chosen_model,
+        "temperature": 0.18 if tools else 0.32,
+        "max_tokens": 320 if voice_mode else 700,
+    })
+
+    # Converte histórico para ModelMessage
+    model_messages = _history_to_model_messages(history or [])
+
+    # Nomes das ferramentas habilitadas para o CognitiveEngine
+    enabled_tools = [t.spec.name for t in tools]
+    if research_sources and research_retrieve_callback is not None:
+        enabled_tools.append("research_documents")
 
     error: str | None = None
     answer = ""
@@ -1244,16 +1576,29 @@ def run_orchestrator(
     turns = 1
 
     try:
-        result = agent.run(normalized_question, context=context)
-        answer = (result.content or "").strip()
-        usage = dict(result.metadata or {})
-        turns = int(result.turns or 1)
-        if not tools_used and result.tool_results:
-            for tr in result.tool_results:
-                tools_used.append({"name": tr.tool_name, "ok": tr.success})
+        cog_result = _cognitive_engine.answer(
+            normalized_question,
+            history=model_messages,
+            context=[ContextItem(kind="legacy_chat", source="legacy_chat", content=system_prompt, priority=1.0)],
+            enabled_tools=enabled_tools,
+            max_tool_rounds=4,  # max_turns=5 -> 4 rodadas de tool + 1 resposta final
+        )
+        answer = (cog_result.answer or "").strip()
+        # Constrói tools_used a partir das observações do CognitiveEngine
+        for obs in cog_result.observations:
+            tools_used.append({
+                "name": obs.name,
+                "ok": bool(obs.allowed and obs.status == "completed"),
+            })
+        failed = [obs for obs in cog_result.observations if obs.status == "failed"]
+        if failed and not any(obs.name in answer for obs in failed):
+            answer = f"{answer}\n\nA ferramenta {failed[0].name} falhou: {failed[0].error or 'execução não concluída'}.".strip()
+        usage = {}
+        turns = max(1, (_current_call_ctx.get() or {}).get("turns", 1))
     except Exception as exc:
         # Graceful fallback to direct Ollama /api/chat without tools if a model
-        # does not support function calling (e.g., deepseek-r1:1.5b).
+        # does not support function calling (e.g., deepseek-r1:1.5b) or the tool
+        # loop limit is exceeded (CognitiveEngine raises AssertionError).
         fallback_prompt = _fallback_prompt()
         fb_answer, fb_error, fb_model = ask_ollama(fallback_prompt)
         if fb_answer:
@@ -1265,6 +1610,9 @@ def run_orchestrator(
             if fb_error:
                 error = f"{error} | {fb_error}"
             answer = f"Não consegui processar com o modelo local agora. {error}"
+
+    finally:
+        _current_call_ctx.reset(call_token)
 
     if not answer and not error:
         answer = "A resposta veio vazia. Pode repetir ou reformular?"
@@ -1288,7 +1636,7 @@ def run_orchestrator(
         "tools_used": tools_used,
         "pending_approvals": pending_approvals,
         "model": chosen_model,
-        "runtime": "OpenJarvis",
+        "runtime": "OROS",
         "turns": turns,
         "usage": usage,
         "latency_ms": latency_ms,
