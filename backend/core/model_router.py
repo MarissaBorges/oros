@@ -12,6 +12,16 @@ from backend.contracts.models import (
     RoutingDecision,
 )
 
+# Módulos auxiliares do Orchestrator (subordinados a este router).
+# Importados sob TYPE_CHECKING para evitar acoplamento em tempo de execução
+# quando o orchestrator ainda não está inicializado.
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # pragma: no cover - apenas para type hints
+    from backend.intelligence.orchestrator.circuit_breaker import CircuitBreaker
+    from backend.intelligence.orchestrator.health import HealthMonitor
+    from backend.intelligence.orchestrator.quotas import QuotaManager
+
 _SPECIALIST_KINDS = frozenset(
     {"terminal", "shell", "antigravity", "tool", "tools", "code", "specialist"}
 )
@@ -34,9 +44,34 @@ class DefaultModelRouter:
         config_manager: ConfigManager,
         *,
         vram_probe: Callable[[], dict[str, Any]] | None = None,
+        health_monitor: "HealthMonitor" | None = None,
+        circuit_breaker: "CircuitBreaker" | None = None,
+        quota_manager: "QuotaManager" | None = None,
     ) -> None:
         self._config_manager = config_manager
         self._vram_probe = vram_probe
+        self._health_monitor = health_monitor
+        self._circuit_breaker = circuit_breaker
+        self._quota_manager = quota_manager
+
+    def is_provider_available(self, provider_id: str) -> bool:
+        """Verifica disponibilidade de um provedor via orchestrator (opcional).
+
+        Se nenhum módulo do orchestrator estiver configurado, considera
+        disponível (não altera o comportamento atual do router).
+        """
+        if self._circuit_breaker is not None:
+            if not self._circuit_breaker.allow_request(provider_id):
+                return False
+        if self._health_monitor is not None:
+            snap = self._health_monitor.snapshot(provider_id)
+            if snap.state.blocks_new_requests():
+                return False
+        if self._quota_manager is not None:
+            q = self._quota_manager.status(provider_id)
+            if q.rate_limited:
+                return False
+        return True
 
     def select_profile(self, request: ModelRequest) -> ModelProfile:
         cfg = self._config_manager.get()

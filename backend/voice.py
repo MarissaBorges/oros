@@ -352,9 +352,6 @@ def load_voice_config() -> dict[str, Any]:
                 default.update(data)
         except (OSError, json.JSONDecodeError):
             pass
-    # Migrate broken legacy voice ID if still saved
-    if default.get("voice") == "pt-BR-FabioNeural":
-        default["voice"] = DEFAULT_TTS_VOICE
     default["stt_model"] = _normalize_whisper_model(str(default.get("stt_model") or "base"))
     default["elevenlabs_configured"] = bool(get_elevenlabs_api_key())
     return default
@@ -377,8 +374,6 @@ def save_voice_config(
     stt_changed = False
     if voice is not None and voice.strip():
         new_voice = voice.strip()
-        if new_voice == "pt-BR-FabioNeural":
-            new_voice = DEFAULT_TTS_VOICE
         cfg["voice"] = new_voice
         voice_or_rate_changed = True
     if rate is not None and rate.strip():
@@ -396,6 +391,15 @@ def save_voice_config(
 
     if asr_engine is not None and asr_engine.strip().lower() in {"faster-whisper", "nemotron"}:
         cfg["asr_engine"] = asr_engine.strip().lower()
+
+    if voice_or_rate_changed:
+        from .voice_manager.config import get_voice_configuration_manager
+
+        get_voice_configuration_manager().update_selection(
+            voice_id=cfg["voice"] if voice is not None else None,
+            rate=cfg["rate"] if rate is not None else None,
+            validate_capabilities=True,
+        )
 
     VOICE_SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
     tmp = VOICE_SETTINGS_FILE.with_suffix(".tmp")
@@ -695,19 +699,16 @@ def _get_tts_loop() -> asyncio.AbstractEventLoop:
 
 
 def warmup_tts_async() -> bool:
-    """Pre-warm local Piper ONNX model in RAM (~95ms synthesis) and IPv4 Edge TTS loop."""
+    """Pre-warm only the selected Piper model and the Edge TTS loop."""
     def _warm() -> None:
         try:
             _get_tts_loop()
-            cfg = load_voice_config()
-            active = str(cfg.get("voice") or "")
+            from .voice_manager import get_voice_configuration_manager
+
+            active = get_voice_configuration_manager().get().voice_id
             if active.startswith("piper:"):
                 _synthesize_piper_local("Pronto.", active.split(":", 1)[1].strip())
             else:
-                local_piper = _installed_piper_voices()
-                if local_piper:
-                    stem = Path(local_piper[0]["path"]).stem
-                    _synthesize_piper_local("Pronto.", stem)
                 try:
                     socket.getaddrinfo("speech.platform.bing.com", 443, socket.AF_INET)
                 except OSError:
@@ -742,6 +743,11 @@ def voice_status() -> dict[str, Any]:
         pass
 
     cfg = load_voice_config()
+    from .voice_manager import get_voice_configuration_manager
+
+    active_voice = get_voice_configuration_manager().get()
+    cfg["voice"] = active_voice.voice_id
+    cfg["rate"] = active_voice.rate_percent
     local_piper = _installed_piper_voices()
     speech_info = _SPEECH_PIPELINE.status() if _SPEECH_PIPELINE is not None else None
     model_loaded = bool(speech_info and speech_info["loaded"])
@@ -767,11 +773,12 @@ def voice_status() -> dict[str, Any]:
                 "piper_local": piper_installed and bool(local_piper),
                 "elevenlabs": bool(get_elevenlabs_api_key()),
             },
-            "active_voice": cfg["voice"],
+            "active_voice": active_voice.voice_id,
             "default_voice": DEFAULT_TTS_VOICE,
             "local_models_count": len(local_piper),
             "voices": list_all_voices(),
             "config": cfg,
+            "active_voice_config": active_voice.model_dump(),
         },
         "ffmpeg": bool(shutil.which("ffmpeg")),
     }
@@ -1020,98 +1027,14 @@ def stream_speech_chunks(
     voice: str = "",
     rate: str = "",
 ) -> tuple[Iterator[bytes], str]:
-    """Stream synthesized audio chunks immediately as they arrive (low-latency TTFA)."""
-    spoken = clean_for_speech(text)
-    if not spoken:
-        return iter(()), "audio/mpeg"
+    """Stream the centrally selected voice without provider substitution."""
+    from .voice_manager import get_voice_configuration_manager, get_voice_manager
 
-    cfg = load_voice_config()
-    chosen_voice = (voice or "").strip() or cfg.get("voice") or DEFAULT_TTS_VOICE
-    if chosen_voice == "pt-BR-FabioNeural":
-        chosen_voice = DEFAULT_TTS_VOICE
-    chosen_rate = (rate or "").strip() or cfg.get("rate") or "+2%"
-
-    cache_key = hashlib.sha256(f"{chosen_voice}|{chosen_rate}|{spoken}".encode("utf-8")).hexdigest()
-    with _TTS_CACHE_LOCK:
-        cached = _TTS_CACHE.get(cache_key)
-        if cached is not None:
-            _TTS_CACHE.move_to_end(cache_key)
-            return iter((cached[0],)), cached[1]
-
-    if chosen_voice.startswith("piper:") or chosen_voice.startswith("elevenlabs:"):
-        audio, mime, _err = synthesize_speech_with_mime(text, voice=chosen_voice, rate=chosen_rate)
-        return (iter((audio,)) if audio else iter(())), mime
-
-    # True chunked streaming over persistent IPv4 Edge TTS WebSocket
-    q: queue.Queue[bytes | None] = queue.Queue()
-    collected: list[bytes] = []
-    spoken_piper = clean_for_speech(text, for_piper=True)
-
-    async def _pump() -> None:
-        import aiohttp
-        import edge_tts
-
-        try:
-            async with _get_edge_semaphore():
-                for attempt in range(2):
-                    connector = aiohttp.TCPConnector(family=socket.AF_INET, ttl_dns_cache=600)
-                    try:
-                        comm = edge_tts.Communicate(
-                            text=spoken,
-                            voice=chosen_voice,
-                            rate=chosen_rate,
-                            connector=connector,
-                            connect_timeout=8,
-                            receive_timeout=15,
-                        )
-                        async for ch in comm.stream():
-                            if ch.get("type") == "audio":
-                                data = ch["data"]
-                                collected.append(data)
-                                q.put(data)
-                        if collected:
-                            _mark_edge_succeeded(chosen_voice)
-                            break
-                    except Exception:
-                        if collected:
-                            break
-                    finally:
-                        if not connector.closed:
-                            await connector.close()
-                    if attempt == 0 and not collected:
-                        await asyncio.sleep(0.35)
-
-            if not collected:
-                _mark_edge_failed(chosen_voice)
-                local_piper = _installed_piper_voices()
-                if local_piper:
-                    try:
-                        fb = _synthesize_piper_local(spoken_piper, Path(local_piper[0]["path"]).stem, rate=chosen_rate)
-                        q.put(fb)
-                    except Exception:
-                        pass
-        finally:
-            if collected:
-                full = b"".join(collected)
-                with _TTS_CACHE_LOCK:
-                    _TTS_CACHE[cache_key] = (full, "audio/mpeg", chosen_voice, "edge")
-                    while len(_TTS_CACHE) > _TTS_CACHE_MAX:
-                        _TTS_CACHE.popitem(last=False)
-            q.put(None)
-
-    asyncio.run_coroutine_threadsafe(_pump(), _get_tts_loop())
-
-    def _gen() -> Iterator[bytes]:
-        while True:
-            try:
-                item = q.get(timeout=15.0)
-            except queue.Empty:
-                break
-            if item is None:
-                break
-            yield item
-
-    return _gen(), "audio/mpeg"
+    selected = get_voice_configuration_manager().get()
+    if (voice and voice != selected.voice_id) or (rate and rate != selected.rate_percent):
+        raise ValueError("Requested voice/rate differs from Config.")
+    mime = "audio/wav" if selected.provider_id in {"piper", "simulated"} else "audio/mpeg"
+    return get_voice_manager().stream(text), mime
 
 
 def _rate_to_length_scale(rate: str) -> float:
@@ -1173,110 +1096,26 @@ def synthesize_speech_detailed(
     voice: str = "",
     rate: str = "",
 ) -> tuple[bytes | None, str, str | None, dict[str, Any]]:
-    """Synthesize speech via Edge Multilingual HD, Local Piper ONNX, or ElevenLabs API.
+    """Synthesize with the active voice and report any unavailable selection."""
+    from .voice_manager import get_voice_configuration_manager, get_voice_manager
 
-    Returns ``(audio_bytes, mime_type, error_message, metadata)``.
-    Never caches fallback Piper audio under an Edge voice cache key.
-    """
-    spoken = clean_for_speech(text)
-    if not spoken:
-        return None, "audio/mpeg", "Texto vazio para síntese de voz.", {
-            "requested_voice": (voice or "").strip(),
-            "used_voice": "",
-            "engine": "",
-            "fallback": False,
-            "cached": False,
-        }
-
-    cfg = load_voice_config()
-    chosen_voice = (voice or "").strip() or cfg.get("voice") or DEFAULT_TTS_VOICE
-    if chosen_voice == "pt-BR-FabioNeural":
-        chosen_voice = DEFAULT_TTS_VOICE
-    chosen_rate = (rate or "").strip() or cfg.get("rate") or "+2%"
-    spoken_piper = clean_for_speech(text, for_piper=True)
-
-    cache_key = hashlib.sha256(f"{chosen_voice}|{chosen_rate}|{spoken}".encode("utf-8")).hexdigest()
-    with _TTS_CACHE_LOCK:
-        cached = _TTS_CACHE.get(cache_key)
-        if cached is not None:
-            _TTS_CACHE.move_to_end(cache_key)
-            c_audio, c_mime, c_used_voice, c_engine = cached
-            return c_audio, c_mime, None, {
-                "requested_voice": chosen_voice,
-                "used_voice": c_used_voice,
-                "engine": c_engine,
-                "fallback": False,
-                "cached": True,
-            }
-
-    audio: bytes | None = None
-    mime = "audio/mpeg"
-    error: str | None = None
-    used_voice = chosen_voice
-    engine = "edge"
-    used_fallback = False
-
-    try:
-        if chosen_voice.startswith("piper:"):
-            stem = chosen_voice.split(":", 1)[1].strip()
-            audio = _synthesize_piper_local(spoken_piper, stem, rate=chosen_rate)
-            mime = "audio/wav"
-            engine = "piper"
-            used_voice = chosen_voice
-        elif chosen_voice.startswith("elevenlabs:"):
-            vid = chosen_voice.split(":", 1)[1].strip() or cfg.get("elevenlabs_voice_id", "JBFqnCBsd6RMkjVDRZzb")
-            audio = _synthesize_elevenlabs(spoken, vid)
-            mime = "audio/mpeg"
-            engine = "elevenlabs"
-            used_voice = f"elevenlabs:{vid}"
-        else:
-            local_piper = _installed_piper_voices()
-            if local_piper and _edge_in_cooldown(chosen_voice):
-                fallback_stem = Path(local_piper[0]["path"]).stem
-                audio = _synthesize_piper_local(spoken_piper, fallback_stem, rate=chosen_rate)
-                mime = "audio/wav"
-                engine = "piper"
-                used_voice = f"piper:{fallback_stem}"
-                used_fallback = True
-            else:
-                audio = _run_edge_tts_sync(spoken, chosen_voice, chosen_rate, timeout=22.0)
-                _mark_edge_succeeded(chosen_voice)
-                mime = "audio/mpeg"
-                engine = "edge"
-                used_voice = chosen_voice
-    except Exception as exc:
-        error = str(exc)
-        if not chosen_voice.startswith(("piper:", "elevenlabs:")):
-            _mark_edge_failed(chosen_voice)
-        local_piper = _installed_piper_voices()
-        if local_piper and not chosen_voice.startswith("piper:"):
-            try:
-                fallback_stem = Path(local_piper[0]["path"]).stem
-                audio = _synthesize_piper_local(spoken_piper, fallback_stem, rate=chosen_rate)
-                mime = "audio/wav"
-                engine = "piper"
-                used_voice = f"piper:{fallback_stem}"
-                used_fallback = True
-                error = None
-            except Exception as piper_exc:
-                error = f"{error} | Fallback Piper falhou: {piper_exc}"
-
-    meta = {
-        "requested_voice": chosen_voice,
-        "used_voice": used_voice,
-        "engine": engine,
-        "fallback": used_fallback,
+    selected = get_voice_configuration_manager().get()
+    mime = "audio/wav" if selected.provider_id in {"piper", "simulated"} else "audio/mpeg"
+    metadata = {
+        "requested_voice": selected.voice_id,
+        "used_voice": "",
+        "engine": selected.provider_id,
+        "fallback": False,
         "cached": False,
     }
-    if not audio:
-        return None, mime, error or "O sintetizador retornou áudio vazio.", meta
-
-    if not used_fallback:
-        with _TTS_CACHE_LOCK:
-            _TTS_CACHE[cache_key] = (audio, mime, used_voice, engine)
-            while len(_TTS_CACHE) > _TTS_CACHE_MAX:
-                _TTS_CACHE.popitem(last=False)
-    return audio, mime, None, meta
+    if (voice and voice != selected.voice_id) or (rate and rate != selected.rate_percent):
+        return None, mime, "Requested voice/rate differs from Config.", metadata
+    try:
+        result = get_voice_manager().synthesize(text)
+    except Exception as exc:
+        return None, mime, str(exc), metadata
+    metadata["used_voice"] = result.voice_id
+    return result.audio, result.mime_type, None, metadata
 
 
 def synthesize_speech_with_mime(

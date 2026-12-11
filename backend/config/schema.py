@@ -200,6 +200,8 @@ class VoiceAsrConfig(BaseContract):
 
 
 class VoiceTtsConfig(BaseContract):
+    # Legacy defaults load existing YAML; active TTS selection is persisted
+    # by backend.voice_manager.config.ActiveVoiceConfig.
     provider: Literal["local"] = "local"
     model: str = Field(default="auto", min_length=1)
     voice: str = Field(default="piper:pt_BR-cadu-medium", min_length=1)
@@ -271,6 +273,25 @@ class VoiceConfig(BaseContract):
         return self
 
 
+class IntelligenceConfig(BaseContract):
+    """Grupos lógicos de roteamento e provedores de inteligência (Fase 2).
+
+    Os grupos são categorias de roteamento, não nomes fixos de provedor.
+    O usuário escolhe modelos e prioridades pela interface.
+    """
+
+    routing_groups: dict[str, list[str]] = Field(
+        default_factory=lambda: {
+            "oros-primary": [],
+            "oros-fast": [],
+            "oros-reasoning": [],
+            "oros-backup": [],
+            "oros-local": [],
+        }
+    )
+    cloud_budget_enabled: bool = Field(default=True, ge=0, le=1)
+
+
 class OrosConfig(BaseContract):
     """Root validated O.R.O.S. configuration model."""
 
@@ -290,3 +311,4 @@ class OrosConfig(BaseContract):
     spector: SpectorConfig = Field(default_factory=SpectorConfig)
     research_runtime: ResearchRuntimeConfig = Field(default_factory=ResearchRuntimeConfig)
     voice: VoiceConfig = Field(default_factory=VoiceConfig)
+    intelligence: IntelligenceConfig = Field(default_factory=IntelligenceConfig)

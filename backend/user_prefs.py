@@ -63,7 +63,7 @@ def _sanitize_updates(raw: dict[str, Any]) -> dict[str, Any]:
             continue
         if key == "voice":
             voice_val = str(value or "").strip() or DEFAULT_USER_PREFS["voice"]
-            clean[key] = "en-AU-WilliamMultilingualNeural" if voice_val == "pt-BR-FabioNeural" else voice_val
+            clean[key] = voice_val
             continue
         if key == "rate":
             rate_val = str(value or "").strip() or DEFAULT_USER_PREFS["rate"]
@@ -101,7 +101,7 @@ def _read_voice_settings_fallback() -> dict[str, Any]:
                 out: dict[str, Any] = {}
                 if data.get("voice"):
                     v = str(data["voice"]).strip()
-                    out["voice"] = "en-AU-WilliamMultilingualNeural" if v == "pt-BR-FabioNeural" else v
+                    out["voice"] = v
                 if data.get("rate"):
                     out["rate"] = str(data["rate"]).strip()
                 if data.get("asr_engine") in {"faster-whisper", "nemotron"}:
@@ -128,8 +128,11 @@ def load_user_preferences() -> dict[str, Any]:
                     prefs.update(_sanitize_updates(data))
             except (OSError, json.JSONDecodeError):
                 pass
-    if prefs.get("voice") == "pt-BR-FabioNeural":
-        prefs["voice"] = "en-AU-WilliamMultilingualNeural"
+    from .voice_manager import get_voice_configuration_manager
+
+    active = get_voice_configuration_manager().get()
+    prefs["voice"] = active.voice_id
+    prefs["rate"] = active.rate_percent
     return prefs
 
 
@@ -157,8 +160,20 @@ def save_user_preferences(
                 except (OSError, json.JSONDecodeError):
                     pass
         merged.update(sanitized)
-        if merged.get("voice") == "pt-BR-FabioNeural":
-            merged["voice"] = "en-AU-WilliamMultilingualNeural"
+
+        from .voice_manager import get_voice_configuration_manager
+
+        active_manager = get_voice_configuration_manager()
+        if sync_voice and ("voice" in sanitized or "rate" in sanitized or replace):
+            active = active_manager.update_selection(
+                voice_id=str(merged["voice"]) if "voice" in sanitized or replace else None,
+                rate=str(merged["rate"]) if "rate" in sanitized or replace else None,
+                validate_capabilities=True,
+            )
+        else:
+            active = active_manager.get()
+        merged["voice"] = active.voice_id
+        merged["rate"] = active.rate_percent
 
         USER_PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
         tmp = USER_PREFS_FILE.with_suffix(".tmp")

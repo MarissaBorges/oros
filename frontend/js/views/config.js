@@ -88,6 +88,7 @@ const STUDIO_SECTIONS = [
   { id: "dashboard", label: "Dashboard", title: "Dashboard e cards", icon: "dashboard_customize" },
   { id: "acessibilidade", label: "Acessibilidade", title: "Acessibilidade e som", icon: "accessibility_new" },
   { id: "sistema", label: "Voz & IA", title: "Voz, IA e sistema", icon: "tune" },
+  { id: "inteligencia", label: "Inteligência", title: "Provedores, modelos, roteamento e uso", icon: "psychology" },
 ];
 
 const PRIMARY_SWATCHES = ["", "#00f0ff", "#2effb2", "#f59e0b", "#a855f7", "#ff2e63", "#ff2222", "#ff5533", "#2db2ff", "#4eff88", "#e2e8f0", "#b82810"];
@@ -181,10 +182,62 @@ export function render(container, { store, lifeState, shell, esc }) {
         return renderAccessibilityTab(p);
       case "sistema":
         return renderSystemTab(p);
+      case "inteligencia":
+        return renderIntelligenceTab(p);
       case "arquitetura":
       default:
         return renderArchitectureTab(p);
     }
+  }
+
+  function renderIntelligenceTab(p) {
+    return `
+      <section class="panel corner-tick">
+        <header class="panel-head">
+          <div>
+            <h2 class="panel-title">Intelligence Control Center</h2>
+            <p class="panel-sub">Provedores, modelos, roteamento, uso e saúde da infraestrutura de inteligência.</p>
+          </div>
+          <span class="badge badge-accent">Interface — sem edição de arquivos</span>
+        </header>
+
+        <nav class="studio-subnav" style="margin-top:8px;" aria-label="Áreas de inteligência">
+          <button type="button" class="studio-subtab active" data-intel-sec="providers">Providers</button>
+          <button type="button" class="studio-subtab" data-intel-sec="models">Models</button>
+          <button type="button" class="studio-subtab" data-intel-sec="routing">Routing</button>
+          <button type="button" class="studio-subtab" data-intel-sec="usage">Usage &amp; Health</button>
+        </nav>
+
+        <div id="intel-providers" class="intel-section">
+          <div class="panel-head" style="margin-top:12px;">
+            <strong>Providers &amp; Credenciais</strong>
+            <button type="button" id="intel-add-provider-btn" class="btn btn-sm btn-primary">+ Provedor</button>
+          </div>
+          <div id="intel-providers-list" class="panel" style="margin-top:8px;">Carregando provedores...</div>
+        </div>
+
+        <div id="intel-models" class="intel-section" style="display:none;">
+          <div class="panel-head" style="margin-top:12px;">
+            <strong>Modelos &amp; Grupos de Roteamento</strong>
+          </div>
+          <div id="intel-models-list" class="panel" style="margin-top:8px;">Carregando modelos...</div>
+        </div>
+
+        <div id="intel-routing" class="intel-section" style="display:none;">
+          <div class="panel-head" style="margin-top:12px;">
+            <strong>Estratégia de Roteamento</strong>
+          </div>
+          <div id="intel-routing-list" class="panel" style="margin-top:8px;">Carregando roteamento...</div>
+        </div>
+
+        <div id="intel-usage" class="intel-section" style="display:none;">
+          <div class="panel-head" style="margin-top:12px;">
+            <strong>Uso &amp; Saúde</strong>
+          </div>
+          <div id="intel-usage-list" class="panel" style="margin-top:8px;">Carregando saúde...</div>
+        </div>
+      </section>
+    `;
   }
 
   function renderArchitectureTab(p) {
@@ -1155,7 +1208,8 @@ export function render(container, { store, lifeState, shell, esc }) {
 
   function renderSystemTab(p) {
     const voices = voiceStatus?.tts?.voices || [];
-    const activeVoice = currentTtsVoice || voiceStatus?.tts?.active_voice || p.ttsVoice || "";
+    const activeVoice = voiceStatus?.active_voice_config?.voice_id || currentTtsVoice || p.ttsVoice || "";
+    const activeRate = voiceStatus?.active_voice_config?.speech_rate ?? p.speechRate;
     return `
       <section class="grid-12">
         <article class="panel col-span-5">
@@ -1208,8 +1262,8 @@ export function render(container, { store, lifeState, shell, esc }) {
             </label>
           </div>
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:var(--text-xs);">Velocidade de fala (<span id="cfg-speech-val">${p.speechRate}</span>x)</span>
-            <input id="cfg-speech-rate" type="range" min="0.8" max="1.4" step="0.1" value="${p.speechRate}" style="width:140px;">
+            <span style="font-size:var(--text-xs);">Velocidade de fala (<span id="cfg-speech-val">${activeRate}</span>x)</span>
+            <input id="cfg-speech-rate" type="range" min="0.8" max="1.4" step="0.1" value="${activeRate}" style="width:140px;">
           </div>
           <label style="display:flex;justify-content:space-between;font-size:var(--text-xs);cursor:pointer;">
             <span>Wake word ("OROS") via oros-wake.service</span>
@@ -1276,6 +1330,84 @@ export function render(container, { store, lifeState, shell, esc }) {
     `;
   }
 
+  async function loadIntelligenceSection(sec) {
+    try {
+      if (sec === "providers") {
+        const data = await apiGet("/api/intelligence/providers");
+        container.querySelector("#intel-providers-list").innerHTML = renderIntelligenceProviders(data.providers || []);
+      } else if (sec === "models") {
+        const data = await apiGet("/api/intelligence/models");
+        container.querySelector("#intel-models-list").innerHTML = renderIntelligenceModels(data.routing_groups || {});
+      } else if (sec === "usage") {
+        const data = await apiGet("/api/intelligence/usage");
+        container.querySelector("#intel-usage-list").innerHTML = renderIntelligenceUsage(data.usage || {});
+      } else if (sec === "health") {
+        const data = await apiGet("/api/intelligence/health");
+        container.querySelector("#intel-usage-list").innerHTML = renderIntelligenceHealth(data.providers || []);
+      }
+    } catch (e) {
+      container.querySelector(`#intel-${sec}-list`)?.insertAdjacentHTML("beforeend", `<p style="color:var(--error);">Erro ao carregar: ${esc(String(e))}</p>`);
+    }
+  }
+
+  function renderIntelligenceProviders(providers) {
+    if (!providers.length) return "<p style='color:var(--text-soft);'>Nenhum provedor cadastrado.</p>";
+    return `
+      <table class="intel-table">
+        <thead><tr><th>Provedor</th><th>Tipo</th><th>Status</th><th>Prioridade</th><th>Credenciais</th></tr></thead>
+        <tbody>
+          ${providers.map((p) => `
+            <tr>
+              <td><strong>${esc(p.name)}</strong> <br><span style="font-size:var(--text-xs);color:var(--text-soft);">${esc(p.provider_id)}</span></td>
+              <td>${esc(p.type)}</td>
+              <td><span class="badge ${p.status === "available" ? "badge-accent" : "badge-secondary"}">${esc(p.status)}</span></td>
+              <td>${p.priority}</td>
+              <td>${(p.credentials || []).map((c) => `<div style="font-size:var(--text-xs);margin-bottom:4px;">${esc(c.masked_key)} <span class="badge ${c.is_active ? "badge-accent" : "badge-secondary"}" style="font-size:var(--text-xs);">${c.auth_state}</span></div>`).join("") || "<span style='color:var(--text-soft);'>sem credenciais</span>"}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    `;
+  }
+
+  function renderIntelligenceModels(groups) {
+    const order = ["oros-primary", "oros-fast", "oros-reasoning", "oros-backup", "oros-local"];
+    return `
+      <div class="intel-grid">
+        ${order.map((gid) => {
+          const models = groups[gid] || [];
+          const labels = { "oros-primary": "Conversação padrão", "oros-fast": "Respostas rápidas", "oros-reasoning": "Raciocínio", "oros-backup": "Alternativos", "oros-local": "Local" };
+          return `<div class="intel-card"><strong>${labels[gid]}</strong> <span style="font-size:var(--text-xs);color:var(--text-soft);">(${gid})</span><br>${models.map((m) => `<span class="badge badge-secondary">${esc(m)}</span>`).join(" ") || "<span style='color:var(--text-soft);'>sem modelos</span>"}</div>`;
+        }).join("")}
+      </div>
+    `;
+  }
+
+  function renderIntelligenceUsage(usage) {
+    return `
+      <table class="intel-table">
+        <thead><tr><th>Métrica</th><th>Valor</th><th>Nota</th></tr></thead>
+        <tbody>
+          <tr><td>Requisições (período)</td><td>${usage.requests || 0}</td><td>Consumo observado pelo OROS</td></tr>
+          <tr><td>Custo (USD, período)</td><td>US$ ${(usage.usd || 0).toFixed(4)}</td><td>Estimativa, não quota oficial</td></tr>
+        </tbody>
+      </table>
+      <p style="font-size:var(--text-xs);color:var(--text-soft);margin-top:8px;">Diferença: quota oficial (provedor) vs consumo observado (OROS) vs estimativa (histórico).</p>
+    `;
+  }
+
+  function renderIntelligenceHealth(providers) {
+    if (!providers.length) return "<p style='color:var(--text-soft);'>Nenhum provedor.</p>";
+    return `
+      <table class="intel-table">
+        <thead><tr><th>Provedor</th><th>Status operacional</th></tr></thead>
+        <tbody>
+          ${providers.map((p) => `<tr><td>${esc(p.name)}</td><td><span class="badge ${p.status === "available" ? "badge-accent" : "badge-secondary"}">${esc(p.status)}</span></td></tr>`).join("")}
+        </tbody>
+      </table>
+    `;
+  }
+
   function bindEvents() {
     container.querySelectorAll("[data-studio-sec]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1283,6 +1415,37 @@ export function render(container, { store, lifeState, shell, esc }) {
         playSoundCue("click", store.state.prefs);
         draw();
       });
+    });
+
+    container.querySelectorAll("[data-intel-sec]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        container.querySelectorAll("[data-intel-sec]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const sec = btn.getAttribute("data-intel-sec");
+        container.querySelectorAll(".intel-section").forEach((s) => (s.style.display = "none"));
+        container.querySelector(`#intel-${sec}`).style.display = "block";
+        loadIntelligenceSection(sec);
+        playSoundCue("click", store.state.prefs);
+      });
+    });
+
+    container.querySelector("#intel-add-provider-btn")?.addEventListener("click", async () => {
+      const name = prompt("Nome do provedor (ex.: Gemini):");
+      if (!name) return;
+      const provider_id = prompt("ID do provedor (ex.: gemini):");
+      if (!provider_id) return;
+      const type = prompt("Tipo (cloud/local):", "cloud") || "cloud";
+      const endpoint = prompt("Endpoint (opcional):") || "";
+      const priority = parseInt(prompt("Prioridade (0 = primeira):", "0") || "0", 10);
+      try {
+        await apiPost("/api/intelligence/providers", {
+          provider_id, name, type, endpoint: endpoint || undefined, status: "available", priority,
+        });
+        shell.notifyUser({ title: "Provedor registrado", detail: name, module: "Config", level: "success" });
+        loadIntelligenceSection("providers");
+      } catch (e) {
+        shell.notifyUser({ title: "Erro ao registrar provedor", detail: String(e), module: "Config", level: "error" });
+      }
     });
 
     container.querySelector("#cfg-surprise-btn")?.addEventListener("click", () => {
@@ -1850,21 +2013,26 @@ export function render(container, { store, lifeState, shell, esc }) {
 
     // Tab 8: Sistema
     container.querySelector("#cfg-voice-profile")?.addEventListener("change", (e) => {
-      currentTtsVoice = e.target.value;
-      store.updatePrefs({ ttsVoice: currentTtsVoice });
-      apiPost("/api/voice/config", { voice: currentTtsVoice }).then((cfg) => {
+      const chosenVoice = e.target.value;
+      apiPost("/api/voice/config", { voice: chosenVoice }).then((cfg) => {
         if (cfg?.ok) {
-          voiceStatus = { ...(voiceStatus || {}), tts: { ...(voiceStatus?.tts || {}), active_voice: cfg.voice } };
+          currentTtsVoice = cfg.active_voice_config?.voice_id || cfg.voice;
+          store.updatePrefs({ ttsVoice: currentTtsVoice,
+            speechRate: cfg.active_voice_config?.speech_rate ?? store.state.prefs.speechRate });
+          voiceStatus = { ...(voiceStatus || {}), active_voice_config: cfg.active_voice_config,
+            tts: { ...(voiceStatus?.tts || {}), active_voice: currentTtsVoice } };
           draw();
         }
       }).catch((err) => shell.notifyUser({ title: "Falha ao trocar voz", detail: err.message, module: "Config", level: "warning" }));
     });
-    container.querySelector("#cfg-speech-rate")?.addEventListener("input", (e) => {
+    container.querySelector("#cfg-speech-rate")?.addEventListener("change", (e) => {
       const v = Number(e.target.value);
-      const lbl = container.querySelector("#cfg-speech-val");
-      if (lbl) lbl.textContent = String(v);
-      store.updatePrefs({ speechRate: v });
-      apiPost("/api/voice/config", { rate: `${v >= 1 ? "+" : ""}${Math.round((v - 1) * 100)}%` }).catch(() => {});
+      apiPost("/api/voice/config", { rate: `${v >= 1 ? "+" : ""}${Math.round((v - 1) * 100)}%` }).then((cfg) => {
+        if (!cfg?.ok) return;
+        voiceStatus = { ...(voiceStatus || {}), active_voice_config: cfg.active_voice_config };
+        store.updatePrefs({ speechRate: cfg.active_voice_config?.speech_rate ?? v });
+        draw();
+      }).catch((err) => shell.notifyUser({ title: "Falha ao alterar velocidade", detail: err.message, module: "Config", level: "warning" }));
     });
     container.querySelector("#cfg-wake-word")?.addEventListener("change", (e) => {
       const enabled = e.target.checked;
@@ -1928,8 +2096,9 @@ export function render(container, { store, lifeState, shell, esc }) {
   apiGet("/api/voice/status").then((status) => {
     if (configDisposed || !status?.tts) return;
     voiceStatus = status;
-    currentTtsVoice = status.tts.active_voice || currentTtsVoice;
-    if (!store.state.prefs.ttsVoice && currentTtsVoice) store.updatePrefs({ ttsVoice: currentTtsVoice });
+    currentTtsVoice = status.active_voice_config?.voice_id || status.tts.active_voice || currentTtsVoice;
+    if (currentTtsVoice) store.updatePrefs({ ttsVoice: currentTtsVoice,
+      speechRate: status.active_voice_config?.speech_rate ?? store.state.prefs.speechRate });
     draw();
   }).catch(() => {});
   return () => {

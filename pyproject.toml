@@ -13,6 +13,8 @@ dependencies = [
   "piper-tts>=1.2",
   "pydantic>=2.7",
   "pyyaml>=6.0",
+  "cryptography>=51.0.1",
+  "litellm>=1.113.2",
 ]
 
 [project.optional-dependencies]

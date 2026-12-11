@@ -1,10 +1,47 @@
 from django.urls import include, path
 
 from . import vault_bridge, views
+from backend.intelligence.credentials import api as credentials_api
+from backend.intelligence import api_views as intelligence_api
 
 
 urlpatterns = [
     path("api/spector/", include("backend.spector.urls")),
+    path("api/intelligence/providers", credentials_api.list_providers, name="intelligence-list-providers"),
+    path("api/intelligence/providers", credentials_api.register_provider, name="intelligence-register-provider"),
+    path(
+        "api/intelligence/providers/<str:provider_id>/credentials",
+        credentials_api.list_credentials,
+        name="intelligence-list-credentials",
+    ),
+    path(
+        "api/intelligence/providers/<str:provider_id>/credentials",
+        credentials_api.add_credential,
+        name="intelligence-add-credential",
+    ),
+    path(
+        "api/intelligence/credentials/<str:credential_id>/toggle",
+        credentials_api.toggle_credential,
+        name="intelligence-toggle-credential",
+    ),
+    path(
+        "api/intelligence/credentials/<str:credential_id>/validate",
+        credentials_api.validate_credential,
+        name="intelligence-validate-credential",
+    ),
+    path(
+        "api/intelligence/credentials/<str:credential_id>/replace",
+        credentials_api.replace_credential,
+        name="intelligence-replace-credential",
+    ),
+    path(
+        "api/intelligence/credentials/<str:credential_id>",
+        credentials_api.remove_credential,
+        name="intelligence-remove-credential",
+    ),
+    path("api/intelligence/models", intelligence_api.intelligence_models, name="intelligence-models"),
+    path("api/intelligence/usage", intelligence_api.intelligence_usage, name="intelligence-usage"),
+    path("api/intelligence/health", intelligence_api.intelligence_health, name="intelligence-health"),
     path("", views.frontend, name="frontend"),
     path("api/status", views.status, name="status"),
     path("api/foundation/health", views.foundation_health, name="foundation-health"),

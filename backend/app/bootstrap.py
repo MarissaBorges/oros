@@ -69,6 +69,12 @@ from backend.infrastructure.models import (
     OpenAIModelProvider,
     create_model_provider,
 )
+from backend.intelligence.credentials.manager import CredentialManager, MasterKeyError
+from backend.intelligence.gateway.litellm_client import LiteLLMAdapter
+from backend.intelligence.orchestrator.circuit_breaker import CircuitBreaker
+from backend.intelligence.orchestrator.health import HealthMonitor
+from backend.intelligence.orchestrator.quotas import QuotaManager
+from backend.intelligence.providers.adapter import ExecutionAdapter
 from backend.infrastructure.persistence.migrations import ALL_MIGRATIONS
 from backend.infrastructure.persistence.repositories import (
     SQLiteEvolutionChangeSetRepository,
@@ -465,6 +471,14 @@ def create_application(
         logger=logger.with_context(component="policy_manager"),
     )
     model_router = DefaultModelRouter(config_manager)
+    # Orchestrator (subordinado ao router): health, circuit breaker e quotas.
+    # Não altera a seleção existente se os módulos não forem configurados.
+    _orchestrator_health = HealthMonitor()
+    _orchestrator_breaker = CircuitBreaker()
+    _orchestrator_quotas = QuotaManager(ConsumptionManager(config_manager, db))
+    model_router._health_monitor = _orchestrator_health
+    model_router._circuit_breaker = _orchestrator_breaker
+    model_router._quota_manager = _orchestrator_quotas
     local_model_provider = create_model_provider(config_manager)
     provider_pool = {
         "openai": OpenAIModelProvider(config_manager),
@@ -483,6 +497,13 @@ def create_application(
         inference_manager=inference_manager,
         consumption_manager=ConsumptionManager(config_manager, db),
     )
+    try:
+        credential_manager = CredentialManager(db)
+    except MasterKeyError:
+        credential_manager = None
+    execution_adapter = ExecutionAdapter()
+    execution_adapter.register_for_model(LiteLLMAdapter(), "default")
+    inference_runtime.execution_adapter = execution_adapter
     prompt_registry = PromptRegistry(repos.prompts)
     evidence_tracker = EvidenceTracker(repos.evidences, repos.execution_logs)
     approval_manager = ApprovalManager(db)
@@ -555,6 +576,7 @@ def create_application(
         focus=repos.focus,
         evolution=repos.evolution,
         execution_logs=repos.execution_logs,
+        credentials=credential_manager,
     )
 
     objective_manager = ObjectiveManager(repos.focus)

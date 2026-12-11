@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Optional
 
 from backend.config.config_manager import ConfigManager
 
@@ -43,3 +44,4 @@ class ApplicationContext:
     focus: FocusObjectiveStoreProtocol
     evolution: EvolutionProposalStoreProtocol
     execution_logs: ExecutionLogStoreProtocol
+    credentials: Optional["CredentialManager"] = None
