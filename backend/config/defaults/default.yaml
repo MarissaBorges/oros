@@ -227,8 +227,8 @@ voice:
     barge_in: true
     continuous_capture: true
     barge_in_min_speech_ms: 140
-    end_of_turn_silence_ms: 650
-    short_pause_tolerance_ms: 320
+    end_of_turn_silence_ms: 400
+    short_pause_tolerance_ms: 200
     max_turn_seconds: 20.0
     allow_silent_profile_switch: false
 
@@ -246,3 +246,80 @@ research_runtime:
   allow_playwright_fallback: false
   cloud_model_for_complex_reasoning: false
   monthly_cloud_budget_usd: 10.0
+
+spector:
+  enabled: true
+  free_models_only: true
+  free_fallback_chain:
+    - "groq:openai/gpt-oss-20b"
+    - "groq:qwen/qwen3.8-27b"
+    - "groq:openai/gpt-oss-120b"
+    - "gemini:gemini-3.5-flash-lite"
+    - "gemini:gemini-3.1-flash-lite"
+    - "gemini:gemini-3-flash-preview"
+    - "openrouter:openrouter/free"
+    - "openrouter:nvidia/nemotron-3.5-super-vl:free"
+    - "openrouter:meta/muse-ember-1.1:free"
+    - "openrouter:nvidia/nemotron-3-ultra-550b-a55b:free"
+    - "openrouter:recursive/flint-v1.1:free"
+  task_models:
+    conversation_reply: qwen3:4b-instruct
+  default_city: ""
+  default_state: ""
+  default_region: ""
+  default_radius_km: 30
+  default_country: BR
+  default_max_candidates: 10
+  default_min_rating: 4.0
+  auto_enrich_corporate: true
+  auto_deep_scan: false
+  free_sources_only: true
+  auto_outreach: false
+  enabled_sources:
+    - google_maps_places
+    - google_maps_web
+  google_places:
+    enabled: false
+    licensing_authorized: false
+    billing_account_ref: default-zero-cost
+    billing:
+      mode: zero_cost
+      monthly_budget_brl: 0.0
+      allow_paid_overage: false
+      safety_margin_percent: 5
+      fail_closed: true
+      require_verified_sku: true
+      require_verified_billing_account: true
+      block_on_catalog_expiration: true
+      block_on_billing_discrepancy: true
+      block_on_detected_cost: true
+      reset_timezone: America/Los_Angeles
+      max_catalog_age_days: 90
+      persist_usage: true
+      atomic_reservations: true
+      count_uncertain_requests: true
+      count_retries: true
+      count_pagination: true
+    quotas:
+      distribution_mode: adaptive
+      monthly_hard_limit: true
+      daily_limit: true
+      minute_limit: true
+      per_search_limit: true
+      max_requests_per_search: 5
+    requests:
+      allow_wildcard_fieldmask: false
+      allow_unknown_fields: false
+      allow_direct_requests: false
+      auto_fetch_photos: false
+      auto_fetch_reviews: false
+      allow_legacy_api: false
+    routing:
+      prefer_free_skus: true
+      optimize_quota_usage: true
+      automatic_fallback: true
+      fallback_providers:
+        - searxng
+        - openstreetmap
+        - official_website
+        - cnpj_local

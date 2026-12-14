@@ -48,6 +48,7 @@ from backend.spector.conversations import ConversationManager
 from backend.spector.handoff import HandoffService
 from backend.spector.policies import OutreachPolicyGuard
 from backend.spector.discovery import DiscoveryEngine, WebSearchConnector
+from backend.spector.enrichment import GoogleMapsWebConnector, MapsBusinessConnector
 from backend.spector.dossier import OpportunityDossierService
 from backend.spector.research import ResearchEngine, WebExtractResearchConnector
 from backend.spector.problem_detection import ProblemDetectionEngine
@@ -395,7 +396,14 @@ def _build_antigravity_task_handler(
             "requires_approval": report.requires_approval,
         }
         if not report.ok:
-            raise RuntimeError(report.error or f"Antigravity CLI failed with status={report.status}")
+            exec_ctx.app_context.execution_logs.record(
+                component="antigravity_task", action="execution_result", status=report.status,
+                task_id=exec_ctx.task.id, correlation_id=exec_ctx.task.correlation_id,
+                details={"error": report.error, "stderr": report.stderr[-4000:],
+                         "exit_code": report.exit_code, "log_path": report.log_path,
+                         "approval_id": report.approval_id},
+            )
+            raise RuntimeError(report.error or report.stderr[-1000:] or f"Antigravity CLI failed with status={report.status}")
 
         exec_ctx.add_evidence(
             Evidence(
@@ -479,9 +487,25 @@ def create_application(
     model_router._health_monitor = _orchestrator_health
     model_router._circuit_breaker = _orchestrator_breaker
     model_router._quota_manager = _orchestrator_quotas
+    try:
+        from backend.infrastructure.persistence.migrations.v019_credentials import MIGRATION_V019
+        from backend.infrastructure.persistence.migrations.v021_added_providers import MIGRATION_V021
+        from backend.infrastructure.persistence.migrations.v022_provider_instances import MIGRATION_V022
+        with db.transaction() as conn:
+            MIGRATION_V019.apply(conn)
+            MIGRATION_V021.apply(conn)
+            MIGRATION_V022.apply(conn)
+        credential_manager = CredentialManager(db)
+    except MasterKeyError:
+        credential_manager = None
+    litellm_provider = LiteLLMAdapter(
+        timeout_seconds=config_manager.get().voice.llm.timeout_seconds,
+        credentials=credential_manager,
+        api_key_env=config_manager.get().voice.llm.api_key_env,
+    )
     local_model_provider = create_model_provider(config_manager)
     provider_pool = {
-        "openai": OpenAIModelProvider(config_manager),
+        "openai": litellm_provider,
         "local": local_model_provider
         if isinstance(local_model_provider, LocalModelProvider)
         else LocalModelProvider(config_manager),
@@ -497,12 +521,8 @@ def create_application(
         inference_manager=inference_manager,
         consumption_manager=ConsumptionManager(config_manager, db),
     )
-    try:
-        credential_manager = CredentialManager(db)
-    except MasterKeyError:
-        credential_manager = None
     execution_adapter = ExecutionAdapter()
-    execution_adapter.register_for_model(LiteLLMAdapter(), "default")
+    execution_adapter.register_for_model(litellm_provider, "default")
     inference_runtime.execution_adapter = execution_adapter
     prompt_registry = PromptRegistry(repos.prompts)
     evidence_tracker = EvidenceTracker(repos.evidences, repos.execution_logs)
@@ -695,8 +715,15 @@ def create_application(
     spector_agents.register_capabilities("research", ["web_search", "web_extract"])
     spector_agents.attach_background(background_runtime)
     spector_repository = SpectorRepository(db)
-    spector_discovery = DiscoveryEngine(spector_repository, config=config_manager,
-                                        connectors=[WebSearchConnector(tool_registry)])
+    spector_discovery = DiscoveryEngine(
+        spector_repository,
+        config=config_manager,
+        connectors=[
+            MapsBusinessConnector(config=config_manager),
+            GoogleMapsWebConnector(tool_registry),
+            WebSearchConnector(tool_registry),
+        ],
+    )
     spector_research = ResearchEngine(spector_repository, config=config_manager,
                                       connectors=[WebExtractResearchConnector(tool_registry)])
     spector_problem_detection = ProblemDetectionEngine(spector_repository, config=config_manager)
@@ -737,6 +764,7 @@ def create_application(
         config=config_manager,
         campaigns=spector_campaigns,
         policy_guard=spector_policies,
+        inference=spector_inference,
     )
     spector_channels.conversation_manager = spector_conversations
     spector_handoff = HandoffService(

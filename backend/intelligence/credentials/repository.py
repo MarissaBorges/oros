@@ -20,6 +20,7 @@ class ProviderRecord:
     priority: int
     created_at: str
     updated_at: str
+    litellm_provider: str
 
 
 @dataclass(frozen=True)
@@ -70,26 +71,28 @@ class SQLiteCredentialsRepository:
         endpoint: Optional[str],
         status: str,
         priority: int,
+        litellm_provider: str,
     ) -> ProviderRecord:
         now = _utc()
         with self._db.transaction() as conn:
             conn.execute(
                 """
                 INSERT INTO intelligence_providers
-                    (provider_id, name, type, endpoint, status, priority, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (provider_id, name, type, endpoint, status, priority, created_at, updated_at, litellm_provider)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(provider_id) DO UPDATE SET
                     name=excluded.name, type=excluded.type, endpoint=excluded.endpoint,
-                    status=excluded.status, priority=excluded.priority, updated_at=excluded.updated_at
+                    status=excluded.status, priority=excluded.priority, updated_at=excluded.updated_at,
+                    litellm_provider=excluded.litellm_provider
                 """,
-                (provider_id, name, type, endpoint, status, priority, now, now),
+                (provider_id, name, type, endpoint, status, priority, now, now, litellm_provider),
             )
         return self.get_provider(provider_id)
 
     def get_provider(self, provider_id: str) -> Optional[ProviderRecord]:
         with self._db.connect() as conn:
             row = conn.execute(
-                "SELECT provider_id, name, type, endpoint, status, priority, created_at, updated_at "
+                "SELECT provider_id, name, type, endpoint, status, priority, created_at, updated_at, litellm_provider "
                 "FROM intelligence_providers WHERE provider_id=?",
                 (provider_id,),
             ).fetchone()
@@ -100,10 +103,24 @@ class SQLiteCredentialsRepository:
     def list_providers(self) -> list[ProviderRecord]:
         with self._db.connect() as conn:
             rows = conn.execute(
-                "SELECT provider_id, name, type, endpoint, status, priority, created_at, updated_at "
-                "FROM intelligence_providers ORDER BY priority, name"
+                "SELECT provider_id, name, type, endpoint, status, priority, created_at, updated_at, litellm_provider "
+                "FROM intelligence_providers WHERE provider_id IN "
+                "(SELECT provider_id FROM intelligence_added_providers) ORDER BY priority, name"
             ).fetchall()
         return [ProviderRecord(**dict(r)) for r in rows]
+
+    def is_provider_added(self, provider_id: str) -> bool:
+        with self._db.connect() as conn:
+            return conn.execute(
+                "SELECT 1 FROM intelligence_added_providers WHERE provider_id=?", (provider_id,)
+            ).fetchone() is not None
+
+    def mark_provider_added(self, provider_id: str) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO intelligence_added_providers(provider_id, added_at) VALUES (?, ?)",
+                (provider_id, _utc()),
+            )
 
     def set_provider_status(self, provider_id: str, status: str) -> None:
         with self._db.transaction() as conn:

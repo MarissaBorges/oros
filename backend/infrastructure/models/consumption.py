@@ -9,6 +9,7 @@ from backend.config.config_manager import ConfigManager
 from backend.contracts.models import ModelRequest, ModelResponse
 from backend.infrastructure.persistence.database import SQLiteDatabase
 from backend.infrastructure.models.provider import CloudBudgetExceededError, ModelProviderError
+from backend.intelligence.providers.catalog import is_free_cloud_model
 
 
 class ConsumptionManager:
@@ -17,9 +18,16 @@ class ConsumptionManager:
         self.db = db
 
     def reserve(self, request: ModelRequest, provider: str, model: str) -> None:
-        if provider != "openai":
+        if provider in ("local", "llama_cpp"):
             return
         prices = self.config.get().models.cloud_prices_per_million.get(model)
+        if prices is None:
+            if is_free_cloud_model(provider, model):
+                prices = (0.0, 0.0, 0.0)
+            else:
+                # Conservative admission cap for models without an operator price.
+                # Recorded spend remains an estimate, never an asserted provider bill.
+                prices = (100.0, 100.0, 100.0)
         if prices is None or any(rate < 0 for rate in prices):
             raise ModelProviderError(f"No verified price configured for {model}")
         if request.max_tokens is None:
@@ -36,7 +44,7 @@ class ConsumptionManager:
         with self.db.transaction() as conn:
             spent = conn.execute("""
                 SELECT COALESCE(SUM(COALESCE(calculated_usd, reserved_usd)), 0)
-                FROM model_usage WHERE period=? AND provider='openai'
+                FROM model_usage WHERE period=?
             """, (period,)).fetchone()[0]
             limit = self.config.get().models.cloud_monthly_budget_usd
             if spent + reserve_usd > limit:
@@ -52,30 +60,31 @@ class ConsumptionManager:
                   reserve_usd, datetime.now(timezone.utc).isoformat()))
 
     def settle(self, response: ModelResponse) -> tuple[float, float] | None:
-        if response.provider != "openai":
+        if response.provider in ("local", "llama_cpp"):
             return None
         with self.db.transaction() as conn:
-            row = conn.execute("SELECT model, reserved_usd FROM model_usage WHERE request_id=?", (response.request_id,)).fetchone()
+            row = conn.execute("SELECT provider, model, reserved_usd FROM model_usage WHERE request_id=?", (response.request_id,)).fetchone()
             if row is None:
                 raise ModelProviderError("Missing cloud budget reservation")
             if response.model_name != row["model"]:
                 raise ModelProviderError("Cloud response model differs from reserved price")
             prices = self.config.get().models.cloud_prices_per_million.get(row["model"])
             if prices is None:
-                raise ModelProviderError("Cloud price removed before settlement")
+                prices = (0.0, 0.0, 0.0) if is_free_cloud_model(row["provider"], row["model"]) else (100.0, 100.0, 100.0)
             usage = response.usage
             cached = int(response.usage.cached_input_tokens)
-            calculated = ((usage.prompt_tokens - cached) * prices[0] + cached * prices[2]
+            calculated = (((usage.prompt_tokens - cached) * prices[0] + cached * prices[2]
                           + usage.completion_tokens * prices[1]) / 1_000_000
+                          if usage.prompt_tokens or usage.completion_tokens else None)
             conn.execute("""
                 UPDATE model_usage SET input_tokens=?, output_tokens=?, cached_input_tokens=?,
                     calculated_usd=?, status='settled' WHERE request_id=?
             """, (usage.prompt_tokens, usage.completion_tokens, cached, calculated, response.request_id))
-            return float(row["reserved_usd"]), calculated
+            return float(row["reserved_usd"]), calculated if calculated is not None else float(row["reserved_usd"])
 
     def balance(self) -> dict[str, float]:
         period = datetime.now(timezone.utc).strftime("%Y-%m")
         with self.db.connect() as conn:
-            spent = float(conn.execute("SELECT COALESCE(SUM(COALESCE(calculated_usd, reserved_usd)), 0) FROM model_usage WHERE period=? AND provider='openai'", (period,)).fetchone()[0])
+            spent = float(conn.execute("SELECT COALESCE(SUM(COALESCE(calculated_usd, reserved_usd)), 0) FROM model_usage WHERE period=?", (period,)).fetchone()[0])
         limit = self.config.get().models.cloud_monthly_budget_usd
         return {"limit_usd": limit, "spent_usd": spent, "remaining_usd": max(0.0, limit - spent)}

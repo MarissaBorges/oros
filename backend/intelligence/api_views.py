@@ -15,9 +15,10 @@ from django.views.decorators.http import require_http_methods
 
 from backend.config.config_manager import ConfigManager
 from backend.infrastructure.persistence.database import SQLiteDatabase
+from backend.infrastructure.persistence.repositories.configs import SQLiteConfigRepository
 from backend.infrastructure.models.consumption import ConsumptionManager
 
-_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+_ROOT = Path(__file__).resolve().parent.parent.parent
 _DB_PATH = _ROOT / "data" / "database" / "oros.sqlite3"
 
 
@@ -27,6 +28,13 @@ def _db() -> SQLiteDatabase:
 
 def _config() -> ConfigManager:
     cfg = ConfigManager()
+    if _DB_PATH.exists():
+        try:
+            repo = SQLiteConfigRepository(_db())
+            repo.list_overrides()
+            cfg.attach_repository(repo)
+        except Exception:
+            pass
     cfg.load()
     return cfg
 

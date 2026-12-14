@@ -22,6 +22,12 @@ from .v017_spector_observability import MIGRATION_V017
 from .v018_spector_security_privacy import MIGRATION_V018
 from .v019_credentials import MIGRATION_V019
 from .v020_intelligence_providers import MIGRATION_V020
+from .v021_added_providers import MIGRATION_V021
+from .v022_provider_instances import MIGRATION_V022
+from .v023_spector_company_enrichment import MIGRATION_V023
+from .v024_spector_website_reviews import MIGRATION_V024
+from .v025_spector_business_evidence import MIGRATION_V025
+from .v026_spector_google_places_quota import MIGRATION_V026
 
 ALL_MIGRATIONS = [
     MIGRATION_V001,
@@ -44,6 +50,12 @@ ALL_MIGRATIONS = [
     MIGRATION_V018,
     MIGRATION_V019,
     MIGRATION_V020,
+    MIGRATION_V021,
+    MIGRATION_V022,
+    MIGRATION_V023,
+    MIGRATION_V024,
+    MIGRATION_V025,
+    MIGRATION_V026,
 ]
 
 __all__ = [
@@ -68,4 +80,10 @@ __all__ = [
     "MIGRATION_V018",
     "MIGRATION_V019",
     "MIGRATION_V020",
+    "MIGRATION_V021",
+    "MIGRATION_V022",
+    "MIGRATION_V023",
+    "MIGRATION_V024",
+    "MIGRATION_V025",
+    "MIGRATION_V026",
 ]

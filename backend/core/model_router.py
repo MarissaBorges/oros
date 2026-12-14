@@ -225,15 +225,18 @@ class DefaultModelRouter:
     def route(self, request: ModelRequest) -> RoutingDecision:
         cfg = self._config_manager.get()
         profile = self.select_profile(request)
-        if request.metadata.get("preferred_runtime") == "openai" or (
-            cfg.models.default_provider == "openai" and not request.metadata.get("preferred_runtime")
+        preferred = str(request.metadata.get("preferred_runtime") or "").strip().lower()
+        cloud_runtimes = ("openai", "groq", "gemini", "openrouter")
+        if preferred in cloud_runtimes or (
+            cfg.models.default_provider == "openai" and not preferred
         ):
+            api_provider = str(request.metadata.get("api_provider") or preferred or "openai").strip().lower()
             return RoutingDecision(
                 selected_profile=profile,
-                provider_name="openai",
+                provider_name=api_provider,
                 runtime_name="openai",
                 model_name=request.model_name or cfg.spector.openai_model,
-                reason="explicit OpenAI provider selection",
+                reason="explicit OpenAI provider selection" if api_provider == "openai" else f"explicit cloud provider selection ({api_provider})",
                 preserved_context=True,
             )
         probe_data = self._vram_probe() if self._vram_probe is not None else {}

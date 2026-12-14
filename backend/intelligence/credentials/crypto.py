@@ -1,18 +1,12 @@
-"""Criptografia simétrica de credenciais com chave mestra protegida.
-
-A chave mestra NUNCA é persistida no banco de dados, NUNCA é fixa no código e
-NUNCA é gerada aleatoriamente a cada inicialização (isso tornaria as credenciais
-existentes irrecuperáveis). Deve ser fornecida via variável de ambiente
-protegida ``OROS_MASTER_KEY`` (base64url, 32+ bytes). Em desktop, a chave pode
-ser carregada de DPAPI (Windows), Keychain (macOS) ou Secret Service (Linux)
-e injetada na variável antes de iniciar o backend.
-"""
+"""Criptografia de credenciais com chave mestra persistente por instalação."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
 import os
+from pathlib import Path
+import tempfile
 from typing import Optional
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -25,18 +19,33 @@ class MasterKeyError(RuntimeError):
     """A chave mestra está ausente, inválida ou indisponível."""
 
 
-def load_master_key() -> bytes:
-    """Carrega a chave mestra do ambiente. Nunca gera, nunca fixa no código."""
+def load_master_key(key_path: Path | None = None) -> bytes:
+    """Usa a chave do ambiente ou cria uma chave local privada uma única vez."""
     raw = os.environ.get(MASTER_KEY_ENV)
     if not raw:
-        raise MasterKeyError(
-            f"Variável de ambiente {MASTER_KEY_ENV} não definida. "
-            "Defina uma chave mestra de 32+ bytes (base64url) antes de usar o Credential Manager."
-        )
+        if key_path is None:
+            raise MasterKeyError(f"{MASTER_KEY_ENV} não definida e caminho da chave local indisponível.")
+        path = Path(key_path)
+        try:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if not path.exists():
+                fd, temporary = tempfile.mkstemp(prefix=".master-key-", dir=path.parent)
+                try:
+                    with os.fdopen(fd, "wb") as handle:
+                        handle.write(base64.urlsafe_b64encode(os.urandom(32)))
+                    try:
+                        os.link(temporary, path)
+                    except FileExistsError:
+                        pass
+                finally:
+                    os.unlink(temporary)
+            raw = path.read_text(encoding="ascii").strip()
+        except (OSError, UnicodeError) as exc:
+            raise MasterKeyError("Não foi possível acessar a chave mestra local.") from exc
     padded = raw + "=" * (-len(raw) % 4)
     try:
         key = base64.urlsafe_b64decode(padded)
-    except ValueError as exc:
+    except (ValueError, base64.binascii.Error) as exc:
         raise MasterKeyError(f"{MASTER_KEY_ENV} deve conter base64url válido.") from exc
     if len(key) < _MIN_MASTER_KEY_BYTES:
         raise MasterKeyError(

@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 from typing import Optional
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from backend.infrastructure.persistence.database import SQLiteDatabase
+from backend.intelligence.providers.definitions import PROVIDER_CATALOG, PROVIDER_DEFAULTS
 
 from .crypto import (
     MasterKeyError,
@@ -43,7 +46,7 @@ class CredentialManager:
 
     def _master_key(self) -> bytes:
         if self._master_key_bytes is None:
-            self._master_key_bytes = load_master_key()
+            self._master_key_bytes = load_master_key(self._db.db_path.with_suffix(".master-key"))
         return self._master_key_bytes
 
     # --- provedores ---
@@ -57,21 +60,96 @@ class CredentialManager:
         endpoint: Optional[str] = None,
         status: str = "available",
         priority: int = 0,
+        litellm_provider: str | None = None,
     ) -> ProviderRecord:
-        return self._repo.upsert_provider(
+        provider = self._repo.upsert_provider(
             provider_id=provider_id,
             name=name,
             type=type,
             endpoint=endpoint,
             status=status,
             priority=priority,
+            litellm_provider=litellm_provider or provider_id,
         )
+        self._repo.mark_provider_added(provider_id)
+        return provider
 
     def get_provider(self, provider_id: str) -> Optional[ProviderRecord]:
         return self._repo.get_provider(provider_id)
 
     def list_providers(self) -> list[ProviderRecord]:
         return self._repo.list_providers()
+
+    def catalog(self) -> list[dict]:
+        counts = {}
+        for provider in self.list_providers():
+            counts[provider.litellm_provider] = counts.get(provider.litellm_provider, 0) + 1
+        return [{**item, "added": bool(counts.get(item["provider_id"])),
+                 "added_count": counts.get(item["provider_id"], 0)} for item in PROVIDER_CATALOG]
+
+    def _new_instance_id(self, prefix: str) -> tuple[str, int]:
+        if self._repo.get_provider(prefix) is None:
+            return prefix, 1
+        number = 2
+        while self._repo.get_provider(f"{prefix}-{number}") is not None:
+            number += 1
+        return f"{prefix}-{number}", number
+
+    def add_catalog_provider(self, provider_id: str) -> ProviderRecord:
+        defaults = PROVIDER_DEFAULTS.get(provider_id)
+        if defaults is None:
+            raise ValueError("Provedor fora do catálogo.")
+        existing = self._repo.get_provider(provider_id)
+        if existing is not None and not self._repo.is_provider_added(provider_id):
+            self._repo.mark_provider_added(provider_id)
+            return existing
+        instance_id, number = self._new_instance_id(provider_id)
+        return self.register_provider(provider_id=instance_id,
+                                      name=defaults["name"] if number == 1 else f"{defaults['name']} {number}",
+                                      type=defaults["type"], endpoint=defaults["endpoint"],
+                                      priority=defaults["priority"], litellm_provider=provider_id)
+
+    def add_custom_provider(self, provider_id: str, name: str, endpoint: str | None = None) -> ProviderRecord:
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{1,63}", provider_id):
+            raise ValueError("Use um prefixo LiteLLM válido como ID do provedor.")
+        if provider_id in PROVIDER_DEFAULTS:
+            return self.add_catalog_provider(provider_id)
+        name = name.strip()
+        if not name or len(name) > 100:
+            raise ValueError("Nome do provedor inválido.")
+        if endpoint:
+            parsed = urlsplit(endpoint)
+            if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+                raise ValueError("Endpoint deve ser uma URL HTTP(S) sem credenciais.")
+        instance_id, number = self._new_instance_id(provider_id)
+        return self.register_provider(provider_id=instance_id,
+                                      name=name if number == 1 else f"{name} {number}", type="cloud",
+                                      endpoint=endpoint, status="available", priority=100,
+                                      litellm_provider=provider_id)
+
+    def is_provider_added(self, provider_id: str) -> bool:
+        return self._repo.is_provider_added(provider_id)
+
+    def update_provider(self, provider_id: str, *, name: str, type: str,
+                        endpoint: str | None, status: str, priority: int) -> ProviderRecord:
+        if not self._repo.is_provider_added(provider_id):
+            raise KeyError(provider_id)
+        name = name.strip()
+        if not name or len(name) > 100:
+            raise ValueError("Nome do provedor inválido.")
+        if type not in ("cloud", "local") or status not in ("available", "unavailable", "disabled"):
+            raise ValueError("Tipo ou status inválido.")
+        if not -100 <= priority <= 1000:
+            raise ValueError("Prioridade fora do intervalo permitido.")
+        endpoint = endpoint.strip() if endpoint else None
+        if endpoint:
+            parsed = urlsplit(endpoint)
+            if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+                raise ValueError("Endpoint deve ser uma URL HTTP(S) sem credenciais.")
+        existing = self._repo.get_provider(provider_id)
+        return self._repo.upsert_provider(provider_id=provider_id, name=name, type=type,
+                                          endpoint=endpoint, status=status, priority=priority,
+                                          litellm_provider=existing.litellm_provider)
 
     def set_provider_status(self, provider_id: str, status: str) -> None:
         self._repo.set_provider_status(provider_id, status)
@@ -85,7 +163,7 @@ class CredentialManager:
         self, *, provider_id: str, key: str, label: Optional[str] = None
     ) -> str:
         """Cadastra uma chave cifrada para um provedor. Retorna o credential_id."""
-        if self._repo.get_provider(provider_id) is None:
+        if not self._repo.is_provider_added(provider_id):
             raise ValueError(f"Provedor não registrado: {provider_id}")
         encrypted = encrypt_secret(key, master_key=self._master_key())
         masked = mask_secret(key)
@@ -116,6 +194,23 @@ class CredentialManager:
         if not record.is_active:
             raise PermissionError(f"Credencial desativada: {credential_id}")
         return decrypt_secret(record.encrypted_key, master_key=self._master_key())
+
+    def active_keys_for_provider(self, provider_id: str) -> list[str]:
+        """Resolve all active, non-invalid decrypted keys for a provider in order."""
+        keys: list[str] = []
+        seen: set[str] = set()
+        for record in self._repo.get_credential_by_provider(provider_id):
+            if record.is_active and record.auth_state != "invalid":
+                decrypted = self.get_decrypted_key(record.credential_id).strip()
+                if decrypted and decrypted not in seen:
+                    seen.add(decrypted)
+                    keys.append(decrypted)
+        return keys
+
+    def active_key_for_provider(self, provider_id: str) -> str | None:
+        """Resolve an active key only inside the server execution boundary."""
+        keys = self.active_keys_for_provider(provider_id)
+        return keys[0] if keys else None
 
     def set_credential_active(self, credential_id: str, active: bool) -> None:
         self._repo.set_credential_active(credential_id, active)

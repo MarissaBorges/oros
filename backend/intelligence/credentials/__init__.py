@@ -1,7 +1,7 @@
 """Credential Manager: cadastro e proteção de credenciais de provedores de inteligência.
 
-A chave mestra nunca é persistida no banco nem fixa neste código. Deve ser
-fornecida via variável de ambiente protegida ``OROS_MASTER_KEY``.
+A chave mestra nunca é persistida no banco nem fixa neste código. Uma chave
+local é criada na primeira gravação; ``OROS_MASTER_KEY`` pode substituí-la.
 """
 
 from .crypto import (

@@ -10,6 +10,7 @@ from pydantic import Field, field_validator, model_validator
 from backend.contracts.common import BaseContract
 from backend.contracts.models import ModelCatalogEntry, ModelProfile
 from backend.contracts.policies import AutonomyLevel, PermissionLevel
+from backend.intelligence.providers.catalog import SPECTOR_FREE_FALLBACK_CHAIN
 
 
 class SystemConfig(BaseContract):
@@ -156,13 +157,89 @@ class EvolutionConfig(BaseContract):
     security_changes_require_approval: Literal[True] = True
 
 
+class GooglePlacesBillingConfig(BaseContract):
+    mode: Literal["zero_cost"] = "zero_cost"
+    monthly_budget_brl: Literal[0.0] = 0.0
+    allow_paid_overage: Literal[False] = False
+    safety_margin_percent: int = Field(default=5, ge=1, le=50)
+    fail_closed: Literal[True] = True
+    require_verified_sku: Literal[True] = True
+    require_verified_billing_account: bool = True
+    block_on_catalog_expiration: bool = True
+    block_on_billing_discrepancy: bool = True
+    block_on_detected_cost: Literal[True] = True
+    reset_timezone: str = "America/Los_Angeles"
+    max_catalog_age_days: int = Field(default=90, ge=1, le=365)
+    persist_usage: Literal[True] = True
+    atomic_reservations: Literal[True] = True
+    count_uncertain_requests: Literal[True] = True
+    count_retries: Literal[True] = True
+    count_pagination: Literal[True] = True
+
+
+class GooglePlacesQuotasConfig(BaseContract):
+    distribution_mode: Literal["adaptive", "intensive"] = "adaptive"
+    monthly_hard_limit: Literal[True] = True
+    daily_limit: bool = True
+    minute_limit: bool = True
+    per_search_limit: bool = True
+    max_requests_per_search: int = Field(default=5, ge=1, le=50)
+
+
+class GooglePlacesRequestsConfig(BaseContract):
+    allow_wildcard_fieldmask: Literal[False] = False
+    allow_unknown_fields: Literal[False] = False
+    allow_direct_requests: Literal[False] = False
+    auto_fetch_photos: bool = False
+    auto_fetch_reviews: bool = False
+    allow_legacy_api: Literal[False] = False
+
+
+class GooglePlacesRoutingConfig(BaseContract):
+    prefer_free_skus: bool = True
+    optimize_quota_usage: bool = True
+    automatic_fallback: bool = True
+    fallback_providers: list[str] = Field(
+        default_factory=lambda: ["searxng", "openstreetmap", "official_website", "cnpj_local"]
+    )
+
+
+class GooglePlacesConfig(BaseContract):
+    enabled: bool = False
+    licensing_authorized: bool = False
+    billing_account_ref: str = Field(default="default-zero-cost", min_length=1)
+    billing: GooglePlacesBillingConfig = Field(default_factory=GooglePlacesBillingConfig)
+    quotas: GooglePlacesQuotasConfig = Field(default_factory=GooglePlacesQuotasConfig)
+    requests: GooglePlacesRequestsConfig = Field(default_factory=GooglePlacesRequestsConfig)
+    routing: GooglePlacesRoutingConfig = Field(default_factory=GooglePlacesRoutingConfig)
+
+
 class SpectorConfig(BaseContract):
     enabled: bool = True
-    default_provider: Literal["local", "llama_cpp", "openai"] = "local"
-    task_providers: dict[str, Literal["local", "llama_cpp", "openai"]] = Field(default_factory=dict)
+    default_provider: Literal["local", "llama_cpp", "openai", "groq", "gemini", "openrouter"] = "local"
+    task_providers: dict[str, Literal["local", "llama_cpp", "openai", "groq", "gemini", "openrouter"]] = Field(
+        default_factory=dict
+    )
     task_models: dict[str, str] = Field(default_factory=dict)
     openai_model: str = "gpt-4o-mini"
+    free_models_only: bool = True
+    free_fallback_chain: list[str] = Field(default_factory=lambda: list(SPECTOR_FREE_FALLBACK_CHAIN))
     max_output_tokens: int = Field(default=512, ge=1, le=16384)
+    default_city: str = ""
+    default_state: str = ""
+    default_region: str = ""
+    default_radius_km: int = Field(default=30, ge=5, le=250)
+    default_country: str = "BR"
+    default_max_candidates: int = Field(default=10, ge=1, le=50)
+    default_min_rating: float = Field(default=4.0, ge=0.0, le=5.0)
+    auto_enrich_corporate: bool = True
+    auto_deep_scan: bool = False
+    free_sources_only: bool = True
+    auto_outreach: bool = False
+    enabled_sources: list[str] = Field(
+        default_factory=lambda: ["google_maps_places", "google_maps_web"]
+    )
+    google_places: GooglePlacesConfig = Field(default_factory=GooglePlacesConfig)
 
 
 class ResearchRuntimeConfig(BaseContract):
@@ -215,6 +292,7 @@ class VoiceLlmConfig(BaseContract):
     model: str = Field(default="auto", min_length=1)
     fallback: Literal["local", "llama_cpp", "none"] = "local"
     api_model: str = Field(default="gpt-4o-mini", min_length=1)
+    api_provider: str = Field(default="openai", min_length=1)
     api_key_env: str = Field(default="OPENAI_API_KEY", min_length=1)
     timeout_seconds: float = Field(default=25.0, ge=1.0, le=180.0)
 
@@ -243,8 +321,8 @@ class VoiceRealtimeConfig(BaseContract):
     barge_in: bool = True
     continuous_capture: bool = True
     barge_in_min_speech_ms: int = Field(default=140, ge=40, le=1500)
-    end_of_turn_silence_ms: int = Field(default=650, ge=150, le=4000)
-    short_pause_tolerance_ms: int = Field(default=320, ge=50, le=2000)
+    end_of_turn_silence_ms: int = Field(default=400, ge=150, le=4000)
+    short_pause_tolerance_ms: int = Field(default=200, ge=50, le=2000)
     max_turn_seconds: float = Field(default=20.0, ge=3.0, le=120.0)
     allow_silent_profile_switch: Literal[False] = False
     require_confirmation: bool = False
