@@ -138,6 +138,7 @@ class TtsSegmentRequest(BaseContract):
     voice: str = Field(default="")
     language: str = Field(default="pt")
     rate: str = Field(default="+2%")
+    voice_config_json: str = Field(default="", repr=False)
     is_final_segment: bool = False
 
 

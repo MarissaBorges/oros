@@ -17,6 +17,7 @@ from backend.contracts.voice import (
     VoiceSessionState,
     VoiceSessionStatus,
 )
+from backend.voice_manager import get_voice_configuration_manager
 
 from .aec import ResidualTextEchoGuard, SoftwareEchoCanceller, probe_system_aec
 from .barge_in import BargeInController
@@ -457,15 +458,10 @@ class RealtimeVoiceSession:
             self._assistant_reply = ""
             self._metrics = self._metrics.model_copy(update={"llm_turns": self._metrics.llm_turns + 1})
         self._set_state(VoiceSessionState.THINKING, reason="asr_final_confirmed")
+        voice_snapshot = get_voice_configuration_manager().snapshot(f"{self.session_id}:{final_ev.turn_id}:{gen_id}")
 
         def _worker() -> None:
-            vcfg = self._config.get().voice
-            try:
-                from backend.voice import load_voice_config
-
-                _ui_voice = load_voice_config()
-            except Exception:
-                _ui_voice = {}
+            active_voice = voice_snapshot.config
             try:
                 def _llm_gen():
                     first_tok = True
@@ -494,9 +490,10 @@ class RealtimeVoiceSession:
                     session_id=self.session_id,
                     turn_id=final_ev.turn_id,
                     generation_id=gen_id,
-                    voice=_ui_voice.get("voice") or vcfg.tts.voice,
-                    language=final_ev.language,
-                    rate=_ui_voice.get("rate") or vcfg.tts.rate,
+                    voice=active_voice.voice_id,
+                    language=active_voice.language,
+                    rate=active_voice.rate_percent,
+                    voice_config_json=voice_snapshot._config_json,
                     cancel_token=tok,
                 )
                 with self._lock:

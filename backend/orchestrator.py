@@ -17,6 +17,7 @@ from typing import Any, Callable
 from .coder import agy_status, run_antigravity_task, submit_agy_job
 from .context import snapshot as context_snapshot
 from .desktop import active_windows, capture_screen, find_window, focus_window, open_url
+from .desktop_services import dunst_status, restart_dunst
 from .guardian import Guardian
 from .live_terminal import can_launch_floating_terminal, run_in_floating_terminal
 from .memory import save_learning, search_memory
@@ -1148,6 +1149,40 @@ def _normalize_user_question(question: str) -> str:
     return normalize_spoken_tech_text(text)
 
 
+def _dunst_request(question: str) -> str | None:
+    folded = question.casefold()
+    if not re.search(r"\b(?:dunst|dust|danço)\b", folded):
+        return None
+    if re.search(r"\b(?:reinici\w*|ren[ée]cie|inici\w*|reativ\w*)\b", folded):
+        return "restart"
+    if re.search(r"\b(?:status|est[aá]|funcion\w*|rodando|verifi\w*|chec\w*|por\s*que|porque)\b", folded):
+        return "status"
+    return None
+
+
+def _requests_service_action(question: str) -> bool:
+    return bool(re.search(
+        r"^\s*(?:(?:eu\s+)?quero\s+que\s+(?:voc[eê]|vc)\s+|"
+        r"(?:voc[eê]\s+)?(?:pode|consegue)\s+|por\s+favor[, ]*)?"
+        r"(?:reinici\w*|ren[ée]cie|inici\w*|reativ\w*|pare|parar|desligu\w*)\b",
+        question.casefold(),
+    ))
+
+
+def _enforce_service_action_evidence(
+    question: str, answer: str, tools_used: list[dict[str, Any]],
+) -> str:
+    if not _requests_service_action(question):
+        return answer
+    if any(tool.get("ok") and tool.get("name") in {"run_shell", "proactive_maintenance"}
+           for tool in tools_used):
+        return answer
+    failures = [tool for tool in tools_used if tool.get("name") == "run_shell" and not tool.get("ok")]
+    reason = (failures[0].get("error") or "a execução falhou") if failures else "nenhuma ferramenta de execução foi acionada"
+    reason = " ".join(str(reason).split())[:240]
+    return f"Não executei a ação solicitada: {reason}."
+
+
 def select_tools_for_query(question: str, all_tools: list[_OrosTool]) -> list[_OrosTool]:
     """Select only relevant tools for the query to cut local 3B/4B prompt eval latency by 3-5x."""
     folded = _normalize_user_question(question).casefold()
@@ -1446,6 +1481,35 @@ def run_orchestrator(
 
     normalized_question = _normalize_user_question(question)
     ack_text = None
+    dunst_request = _dunst_request(normalized_question)
+    if dunst_request:
+        result = restart_dunst() if dunst_request == "restart" else dunst_status()
+        if dunst_request == "restart":
+            if result.get("ok") and result.get("running"):
+                answer = "Reiniciei o Dunst e confirmei que o processo está rodando."
+            else:
+                answer = f"Não consegui reiniciar o Dunst: {result.get('error') or 'o processo não foi confirmado'}"
+        elif result.get("ok"):
+            if result.get("running"):
+                answer = "Dunst está rodando e responde aos comandos." if result.get("responsive") else "Dunst está rodando."
+                if result.get("service_state") == "failed":
+                    answer += " A unidade dunst.service está marcada como falha."
+            else:
+                answer = "Dunst não está rodando. Não executei nenhum reinício nesta verificação."
+        else:
+            answer = f"Não consegui verificar o Dunst: {result.get('error') or 'estado indisponível'}"
+        payload = {
+            "ack": "", "answer": answer,
+            "steps": [{"label": "Dunst", "detail": f"{dunst_request}: {result}"}],
+            "sources": [],
+            "tools_used": [{"name": "restart_dunst" if dunst_request == "restart" else "dunst_status",
+                            "ok": bool(result.get("ok")), "result": result}],
+            "pending_approvals": [], "model": "", "runtime": "OROS", "turns": 1,
+            "usage": {}, "latency_ms": int((time.perf_counter() - started) * 1000),
+            "error": None if result.get("ok") else result.get("error"),
+        }
+        _emit("done", payload)
+        return payload
     sources = search_sources(question, limit=4)
     research_sources = research_sources if research_sources is not None else []
     citations = [
@@ -1473,6 +1537,18 @@ def run_orchestrator(
     chosen_model = model.strip() if model and model.strip() in installed_models else select_best_chat_model(installed_models)
 
     if not ollama_ok:
+        if _requests_service_action(normalized_question):
+            answer = "Não executei a ação: o orquestrador local está indisponível."
+            payload = {
+                "ack": "", "answer": answer,
+                "steps": [{"label": "Execução não realizada", "detail": "Ollama indisponível."}],
+                "sources": citations, "tools_used": [], "pending_approvals": [],
+                "model": chosen_model, "runtime": "OROS", "turns": 1, "usage": {},
+                "latency_ms": int((time.perf_counter() - started) * 1000),
+                "error": "Ollama indisponível",
+            }
+            _emit("done", payload)
+            return payload
         prompt = _fallback_prompt()
         answer, error = ask_huggingface(prompt)
         if error or not answer:
@@ -1589,6 +1665,8 @@ def run_orchestrator(
             tools_used.append({
                 "name": obs.name,
                 "ok": bool(obs.allowed and obs.status == "completed"),
+                "status": obs.status,
+                "error": obs.error,
             })
         failed = [obs for obs in cog_result.observations if obs.status == "failed"]
         if failed and not any(obs.name in answer for obs in failed):
@@ -1616,6 +1694,7 @@ def run_orchestrator(
 
     if not answer and not error:
         answer = "A resposta veio vazia. Pode repetir ou reformular?"
+    answer = _enforce_service_action_evidence(normalized_question, answer, tools_used)
     answer = polish_oros_answer(answer)
 
     latency_ms = int((time.perf_counter() - started) * 1000)

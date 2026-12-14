@@ -61,7 +61,11 @@ class VoiceRuntimeManager:
             config_manager,
             dispatcher=self.dispatcher,
             logger=logger,
-            has_api_client=("openai" in inference_runtime.providers and getattr(inference_runtime.providers["openai"], "_client", None) is not None),
+            api_key_check=lambda: bool(
+                inference_runtime.providers["openai"].has_api_key(config_manager.get().voice.llm.api_provider)
+                if hasattr(inference_runtime.providers.get("openai"), "has_api_key")
+                else getattr(inference_runtime.providers.get("openai"), "_client", None) is not None
+            ),
         )
         self._lock = threading.RLock()
         self._session: RealtimeVoiceSession | None = None

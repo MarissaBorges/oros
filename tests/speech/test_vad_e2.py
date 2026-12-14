@@ -85,11 +85,11 @@ def test_vad_detects_continuous_speech_and_pauses_accurately():
 
 
 def test_vad_detects_real_piper_ptbr_speech_and_skips_whisper_on_silence():
-    wav_bytes, _, err = voice_mod.synthesize_speech_with_mime(
-        "OROS, verifique os módulos NOMOS e SPECTOR.",
-        voice="piper:pt_BR-cadu-medium",
+    wav_bytes = voice_mod._synthesize_piper_local(
+        voice_mod.clean_for_speech("OROS, verifique os módulos NOMOS e SPECTOR.", for_piper=True),
+        "pt_BR-cadu-medium",
     )
-    assert err is None and wav_bytes
+    assert wav_bytes
 
     cfg = ConfigManager(legacy_json_path=None)
     cfg.load()

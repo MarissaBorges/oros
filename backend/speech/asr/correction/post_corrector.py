@@ -226,7 +226,7 @@ def normalize_spoken_tech_text(text: str) -> str:
     out = reassemble_spelled_sequences(text)
 
     out = re.sub(
-        r"\b(?:ponto|quando|dot)\s+(?:cache|queix|queche|qu[ée]chi|caxe|caixe|kash|cash)\b",
+        r"\b(?:\.|(?:ponto|quando|dot)\s+)(?:cache|queix|queche|qu[ée]chi|caxe|caixe|kash|cash|caixa)\b",
         ".cache",
         out,
         flags=re.IGNORECASE,

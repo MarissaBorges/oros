@@ -322,7 +322,7 @@ def test_strict_offline_failure_concurrency_metrics_and_bootstrap(tmp_path: Path
     )
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(lambda _: conc_pipe.transcribe(_tone_wav()), range(8)))
-    assert all(r.ok and "SPECTOR" in r.text and r.model == "small" for r in results)
+    assert all(r.ok and "SPECTOR" in r.text and r.model == cfg.get().speech.default_model for r in results)
 
     # Metrics helpers accuracy
     assert compute_wer("OROS rode pytest no NOMOS", "OROS rode pytest no NOMOS") == 0.0
@@ -351,7 +351,7 @@ def test_strict_offline_failure_concurrency_metrics_and_bootstrap(tmp_path: Path
     try:
         assert app.speech_pipeline is not None
         st = app.speech_pipeline.status()
-        assert st["default_model"] == "small"
+        assert st["default_model"] == "base"
         assert st["loaded"] is False
     finally:
         app.stop()
@@ -438,7 +438,7 @@ def test_wake_daemon_accepts_low_confidence_bare_wake_word(monkeypatch):
     assert daemon._active_until > 0.0
 
 
-def test_wake_daemon_does_not_open_followup_window_by_default(monkeypatch):
+def test_wake_daemon_does_not_open_followup_window_when_disabled(monkeypatch):
     daemon = wake_mod.WakeDaemon.__new__(wake_mod.WakeDaemon)
     daemon._active_until = 0.0
     daemon._followup_seconds = 0.0

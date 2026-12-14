@@ -64,9 +64,10 @@ class Guardian:
         *,
         approved: bool = False,
         reason: str = "",
+        require_approval: bool = False,
     ) -> dict:
         level = self.classify(action, resource)
-        status = "approved" if level < 2 or approved else "pending"
+        status = "approved" if (level < 2 and not require_approval) or approved else "pending"
         record_id = uuid.uuid4().hex
         connection = self._connection()
         connection.execute(
@@ -96,14 +97,26 @@ class Guardian:
     def approve(self, record_id: str) -> dict:
         connection = self._connection()
         cursor = connection.execute(
-            "UPDATE guardian_audit SET status='approved',resolved_at=? WHERE id=?",
+            "UPDATE guardian_audit SET status='approved',resolved_at=? WHERE id=? AND status='pending'",
             (time.time(), record_id),
         )
         connection.commit()
         connection.close()
         if cursor.rowcount == 0:
-            return {"ok": False, "error": "Approval request not found"}
+            return {"ok": False, "error": "Aprovação pendente não encontrada"}
         return {"ok": True, "id": record_id, "status": "approved"}
+
+    def reject(self, record_id: str) -> dict:
+        connection = self._connection()
+        cursor = connection.execute(
+            "UPDATE guardian_audit SET status='rejected',resolved_at=? WHERE id=? AND status='pending'",
+            (time.time(), record_id),
+        )
+        connection.commit()
+        connection.close()
+        if cursor.rowcount == 0:
+            return {"ok": False, "error": "Aprovação pendente não encontrada"}
+        return {"ok": True, "id": record_id, "status": "rejected"}
 
     def pending(self) -> list[dict]:
         connection = self._connection()

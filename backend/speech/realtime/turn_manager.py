@@ -232,6 +232,7 @@ class VoiceTurnManager:
                 "latency": "low",
                 "session_id": sid,
                 "turn_id": final_event.turn_id,
+                "api_provider": cfg.voice.llm.api_provider if is_hybrid else None,
             },
         )
 

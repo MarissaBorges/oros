@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import os
 import threading
-from typing import Any
+from typing import Any, Callable
 
 from backend.config.config_manager import ConfigManager
 from backend.contracts.events import StandardEventType
 from backend.contracts.voice import VoiceProfile, VoiceProfileStatus
+from backend.voice_manager import get_voice_configuration_manager
 
 from .bus import VoiceEventDispatcher
 
@@ -27,11 +28,13 @@ class VoiceProfileManager:
         dispatcher: VoiceEventDispatcher | None = None,
         logger: Any | None = None,
         has_api_client: bool = False,
+        api_key_check: Callable[[], bool] | None = None,
     ) -> None:
         self._config = config_manager
         self._dispatcher = dispatcher
         self._logger = logger
         self._has_api_client = has_api_client
+        self._api_key_check = api_key_check
         self._lock = threading.RLock()
         cfg = self._config.get().voice
         self._configured_profile = VoiceProfile(cfg.profile)
@@ -41,6 +44,8 @@ class VoiceProfileManager:
         self._profile_switches = 0
 
     def _api_key_available(self) -> bool:
+        if self._api_key_check is not None:
+            return self._api_key_check()
         if self._has_api_client:
             return True
         env_name = self._config.get().voice.llm.api_key_env
@@ -210,6 +215,7 @@ class VoiceProfileManager:
     def _snapshot_locked(self) -> VoiceProfileStatus:
         cfg = self._config.get()
         vcfg = cfg.voice
+        active_tts = get_voice_configuration_manager().get()
         active_llm = (
             "api"
             if self._active_profile == VoiceProfile.HYBRID
@@ -221,8 +227,8 @@ class VoiceProfileManager:
             active_profile=self._active_profile,
             asr_provider=vcfg.asr.provider,
             asr_model=asr_model,
-            tts_provider=vcfg.tts.provider,
-            tts_model=vcfg.tts.voice if vcfg.tts.model == "auto" else vcfg.tts.model,
+            tts_provider=active_tts.provider_id,
+            tts_model=active_tts.voice_id,
             llm_provider=active_llm,
             llm_fallback=vcfg.llm.fallback,
             api_key_configured=self._api_key_available(),

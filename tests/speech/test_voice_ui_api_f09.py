@@ -289,26 +289,20 @@ def test_voice_realtime_sse_snapshot_and_live_event(tmp_path: Path) -> None:
 
 
 def test_frontend_contains_realtime_voice_hud_and_sse_wiring() -> None:
-    html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
     js = (ROOT / "frontend" / "js" / "realtime-voice.js").read_text(encoding="utf-8")
-    css = (ROOT / "frontend" / "css" / "shell.css").read_text(encoding="utf-8")
+    config_js = (ROOT / "frontend" / "js" / "views" / "config.js").read_text(encoding="utf-8")
+    immersion_js = (ROOT / "frontend" / "js" / "views" / "immersion.js").read_text(encoding="utf-8")
 
     for dom_id in (
-        'id="rt-voice-hud"',
-        'id="rt-voice-state-pill"',
-        'id="rt-voice-mic-badge"',
-        'id="rt-voice-profile-btn"',
-        'id="rt-voice-fallback-badge"',
-        'id="rt-voice-start-btn"',
-        'id="rt-voice-pause-btn"',
-        'id="rt-voice-interrupt-btn"',
-        'id="rt-voice-caption-bar"',
         'id="voice-profile-select"',
         'id="voice-language-select"',
         'id="voice-input-device"',
         'id="voice-output-device"',
     ):
-        assert dom_id in html, f"Missing {dom_id} in frontend/index.html"
+        assert dom_id in config_js, f"Missing {dom_id} in frontend/js/views/config.js"
+
+    for dom_id in ('id="imm-mic-btn"', 'id="imm-voice-pause-btn"', 'id="imm-voice-interrupt-btn"'):
+        assert dom_id in immersion_js, f"Missing {dom_id} in frontend/js/views/immersion.js"
 
     for js_token in (
         "/api/voice/realtime/status",
@@ -325,6 +319,3 @@ def test_frontend_contains_realtime_voice_hud_and_sse_wiring() -> None:
         'd.direction === "output"',
     ):
         assert js_token in js, f"Missing {js_token} in frontend/js/realtime-voice.js"
-
-    assert ".rt-voice-hud" in css
-    assert ".rt-voice-state-pill" in css

@@ -224,11 +224,11 @@ def test_windowed_streaming_asr_partial_final_language_and_cancellation() -> Non
 
 def test_real_piper_to_faster_whisper_windowed_streaming(monkeypatch) -> None:
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
-    wav_bytes, _, err = voice_mod.synthesize_speech_with_mime(
-        "Olá OROS, liste os projetos agora.",
-        voice="piper:pt_BR-cadu-medium",
+    wav_bytes = voice_mod._synthesize_piper_local(
+        voice_mod.clean_for_speech("Olá OROS, liste os projetos agora.", for_piper=True),
+        "pt_BR-cadu-medium",
     )
-    assert err is None and wav_bytes
+    assert wav_bytes
 
     cfg = ConfigManager(legacy_json_path=None)
     cfg.load()

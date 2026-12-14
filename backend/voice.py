@@ -29,7 +29,6 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from .openjarvis_bridge import ensure_openjarvis_path
 from .speech.asr.correction import (
     ConservativePostCorrector,
     load_vocabulary,
@@ -529,50 +528,26 @@ def _get_stt_backend() -> Any:
             return _STT_BACKEND
         _STT_LOADING = True
         try:
-            ensure_openjarvis_path()
-            from faster_whisper import WhisperModel
-            from openjarvis.speech.faster_whisper import FasterWhisperBackend
+            from backend.speech.asr.whisper.engine import FasterWhisperEngine
 
             device, compute_type = _resolve_whisper_runtime()
             cpu_threads = _optimal_cpu_threads()
             os.environ.setdefault("OMP_NUM_THREADS", str(cpu_threads))
             os.environ.setdefault("OPENBLAS_NUM_THREADS", str(cpu_threads))
 
-            def _build_model(dev: str, comp: str) -> WhisperModel:
-                kwargs: dict[str, Any] = {
-                    "device": dev,
-                    "compute_type": comp,
-                    "num_workers": 1,
-                }
-                if dev == "cpu":
-                    kwargs["cpu_threads"] = cpu_threads
-                try:
-                    return WhisperModel(active_model, local_files_only=True, **kwargs)
-                except Exception:
-                    return WhisperModel(active_model, local_files_only=False, **kwargs)
-
-            try:
-                model = _build_model(device, compute_type)
-            except Exception:
-                if device == "cuda":
-                    device, compute_type = "cpu", "int8"
-                    model = _build_model(device, compute_type)
-                else:
-                    raise
-
-            backend = FasterWhisperBackend(
+            pipeline = _get_speech_pipeline()
+            model, plan, active_model_name = pipeline.engine.ensure_loaded(
                 model_size=active_model,
-                device=device,
-                compute_type=compute_type,
+                requested_device=device,
             )
-            backend._model = model
-            _STT_BACKEND = backend
+
+            _STT_BACKEND = pipeline.engine
             DEFAULT_WHISPER_MODEL = active_model
             _STT_ACTIVE_MODEL = active_model
             _STT_ACTIVE_DEVICE = device
             _STT_ACTIVE_COMPUTE = compute_type
             _STT_ERROR = ""
-            return backend
+            return _STT_BACKEND
         except Exception as exc:
             _STT_ERROR = str(exc)
             raise
@@ -1078,16 +1053,33 @@ def _synthesize_elevenlabs(text: str, voice_id: str) -> bytes:
     api_key = get_elevenlabs_api_key()
     if not api_key:
         raise RuntimeError("Configure sua ELEVENLABS_API_KEY nas Configurações do OROS.")
-    ensure_openjarvis_path()
-    from openjarvis.speech.elevenlabs_tts import _elevenlabs_synthesize
 
-    return _elevenlabs_synthesize(
-        api_key=api_key,
-        text=text,
-        voice_id=voice_id,
-        model="eleven_multilingual_v2",
-        output_format="mp3",
-    )
+    output_format_map = {
+        "mp3": "mp3_44100_128",
+    }
+    output_format = output_format_map.get("mp3", "mp3_44100_128")
+
+    try:
+        response = httpx.post(
+            f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",
+            headers={"xi-api-key": api_key},
+            params={"output_format": output_format},
+            json={
+                "text": text,
+                "model_id": "eleven_multilingual_v2",
+            },
+            timeout=120.0,
+        )
+        response.raise_for_status()
+        return response.content
+    except httpx.HTTPStatusError as exc:
+        raise RuntimeError(
+            f"ElevenLabs request failed (HTTP {exc.response.status_code})"
+        ) from None
+    except Exception as exc:
+        raise RuntimeError(
+            f"ElevenLabs request failed ({type(exc).__name__})"
+        ) from None
 
 
 def synthesize_speech_detailed(

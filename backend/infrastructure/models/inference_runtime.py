@@ -89,7 +89,7 @@ class InferenceRuntime:
         if decision.runtime_name == "openai" and self.consumption_manager is None:
             raise ModelProviderError("Cloud budget manager is required")
         if self.consumption_manager is not None:
-            self.consumption_manager.reserve(routed, decision.runtime_name or decision.provider_name, decision.model_name)
+            self.consumption_manager.reserve(routed, decision.provider_name, decision.model_name)
         manage_lifecycle = bool(self.providers) or bool(decision.preserve_vram_for)
         if manage_lifecycle and decision.unload_before_load and prev_model and prev_provider is not None:
             prev_provider.unload(prev_model)
@@ -138,7 +138,7 @@ class InferenceRuntime:
                 response = call(retry_provider, retry_routed)
                 target_provider = retry_provider
                 decision = retry_decision.model_copy(update={"fallback_used": True, "reason": "local provider failure fallback"})
-            if self.consumption_manager is not None:
+            if self.consumption_manager is not None and decision.runtime_name == "openai":
                 costs = self.consumption_manager.settle(response)
                 if costs is not None:
                     response = response.model_copy(update={"usage": response.usage.model_copy(update={
@@ -199,7 +199,7 @@ class InferenceRuntime:
         reserved = False
         if self.consumption_manager is not None and is_remote:
             self.consumption_manager.reserve(
-                routed, decision.runtime_name or decision.provider_name, decision.model_name
+                routed, decision.provider_name, decision.model_name
             )
             reserved = True
 
@@ -272,7 +272,7 @@ class InferenceRuntime:
                     self.consumption_manager.settle(
                         ModelResponse(
                             request_id=routed.request_id,
-                            provider=decision.runtime_name or decision.provider_name,
+                            provider=decision.provider_name,
                             model_name=decision.model_name,
                             profile=decision.selected_profile,
                             content="".join(acc_text),

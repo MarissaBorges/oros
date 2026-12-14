@@ -1,5 +1,13 @@
 <!-- BADGES -->
 
+## Voz em outro dispositivo pela Tailscale
+
+Com o servidor OROS acessível pela rede Tailscale, abra `http://<IP-TAILSCALE-DO-NOTEBOOK>:8000` no outro dispositivo. Na tela de acesso remoto, digite o código obtido **no notebook** com `bash scripts/show-remote-token.sh`. O código é gerado uma vez e fica em `data/remote-access-token`; também pode ser definido por `OROS_REMOTE_TOKEN`. Guarde-o como uma senha, pois o acesso remoto permite usar as funções do OROS.
+
+Abra **Imersão** e toque no microfone ou no orbe para começar a gravar no dispositivo. Toque novamente para enviar a fala. O OROS transcreve, responde e reproduz a voz no próprio dispositivo. **Encerrar conversa** fecha essa sessão; o próximo acionamento abre uma conversa nova no Chat. O histórico da sessão permanece no Chat.
+
+O navegador precisa permitir o microfone para a origem usada. Se o IP Tailscale mudar, inclua o novo IP em `DJANGO_ALLOWED_HOSTS`. O servidor deve escutar em um endereço acessível pela Tailscale, como `OROS_HOST=0.0.0.0`.
+
 [PYTHON_BADGE]: https://img.shields.io/badge/Python-3670A0?style=for-the-badge&logo=python&logoColor=ffdd54
 [DJANGO_BADGE]: https://img.shields.io/badge/Django-092E20?style=for-the-badge&logo=django&logoColor=white
 [OLLAMA_BADGE]: https://img.shields.io/badge/Ollama-000000?style=for-the-badge&logo=ollama&logoColor=white

@@ -10,6 +10,7 @@ ROOT_URLCONF = "backend.urls"
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
+    "backend.remote_access.RemoteAccessMiddleware",
 ]
 INSTALLED_APPS = ["backend.spector.apps.SpectorConfig"]
 TEMPLATES = []

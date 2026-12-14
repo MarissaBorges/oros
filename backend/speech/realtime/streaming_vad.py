@@ -68,7 +68,7 @@ class StreamingVad:
             self._rms_override if self._rms_override is not None else 0.008,
             self._pre_roll_override if self._pre_roll_override is not None else 320,
             self._min_speech_override if self._min_speech_override is not None else 180,
-            self._eot_silence_override if self._eot_silence_override is not None else 650,
+            self._eot_silence_override if self._eot_silence_override is not None else 400,
             int((self._max_turn_override if self._max_turn_override is not None else 20.0) * 1000),
         )
 

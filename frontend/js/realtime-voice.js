@@ -2,7 +2,7 @@
 
 import { apiPost } from "./api-client.js";
 
-export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
+export function initRealtimeVoiceController({ store, lifeState, shell, hostSessionEnabled = true } = {}) {
   const getElement = (id) => document.getElementById(id);
 
   let currentStatus = null;
@@ -83,20 +83,10 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
     while (voiceQueue.length > 0) {
       const item = voiceQueue.shift();
       try {
-        const selectedVoice = item.voice || store?.state?.prefs?.ttsVoice || "";
-        const selectedRate = item.rate ?? store?.state?.prefs?.speechRate ?? 1.0;
-        const ratePercent = Math.round((Number(selectedRate) - 1) * 100);
-        const edgeRate = typeof selectedRate === "string" && /^[+-]?\d+%$/.test(selectedRate)
-          ? selectedRate
-          : `${ratePercent >= 0 ? "+" : ""}${ratePercent}%`;
         const res = await fetch("/api/voice/speak", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            text: item.text,
-            ...(selectedVoice ? { voice: selectedVoice } : {}),
-            rate: edgeRate,
-          }),
+          body: JSON.stringify({ text: item.text }),
         });
         if (!res.ok) continue;
         const blob = await res.blob();
@@ -391,21 +381,23 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
   });
 
   // Warmup STT/TTS em segundo plano ao carregar
-  fetch("/api/voice/warmup", { method: "POST" }).catch(() => {});
-  loadRealtimeInitial();
-  connectRealtimeEvents();
+  if (hostSessionEnabled) {
+    fetch("/api/voice/warmup", { method: "POST" }).catch(() => {});
+    loadRealtimeInitial();
+    connectRealtimeEvents();
+  }
 
   return {
     getStatus: () => currentStatus,
     get sessionPending() { return Boolean(sessionTogglePromise); },
-    toggleSession: toggleRealtimeSession,
-    pause: togglePause,
-    interrupt: interruptSession,
+    toggleSession: hostSessionEnabled ? toggleRealtimeSession : () => {},
+    pause: hostSessionEnabled ? togglePause : () => {},
+    interrupt: hostSessionEnabled ? interruptSession : () => {},
     enqueueSpeech,
     stopSpeech,
     onPrompt,
     voiceQueue,
-    refreshDevices: loadRealtimeInitial,
+    refreshDevices: hostSessionEnabled ? loadRealtimeInitial : () => {},
     subscribe(fn) {
       captionListeners.add(fn);
       return () => captionListeners.delete(fn);
@@ -414,7 +406,11 @@ export function initRealtimeVoiceController({ store, lifeState, shell } = {}) {
       const payload = {};
       if (sttModel) payload.stt_model = sttModel;
       if (ttsVoice) payload.voice = ttsVoice;
-      if (rate !== undefined) payload.rate = String(rate);
+      if (rate !== undefined) {
+        payload.rate = typeof rate === "number"
+          ? `${Math.round((rate - 1) * 100) >= 0 ? "+" : ""}${Math.round((rate - 1) * 100)}%`
+          : String(rate);
+      }
       return apiPost("/api/voice/config", payload);
     },
     destroy() {

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from backend.contracts.voice import TtsAudioChunk, TtsEventType, TtsSegmentRequest
 from backend.speech.realtime.tts_engine import RoutingIncrementalTtsEngine
 
@@ -35,10 +37,11 @@ def test_edge_voice_routes_to_edge():
     assert edge.calls == ["en-AU-WilliamMultilingualNeural"] and not piper.calls
 
 
-def test_piper_prefix_routes_to_piper_and_edge_failure_falls_back():
+def test_piper_prefix_routes_to_piper_and_edge_failure_keeps_identity():
     piper, edge = _Fake(), _Fake(fail=True)
     eng = RoutingIncrementalTtsEngine(None, piper=piper, edge=edge)
     list(eng.synthesize_segment(_req("piper:pt_BR-cadu-medium")))
     assert piper.calls == ["piper:pt_BR-cadu-medium"] and not edge.calls
-    list(eng.synthesize_segment(_req("en-AU-WilliamMultilingualNeural")))
-    assert piper.calls[-1] == ""
+    with pytest.raises(RuntimeError, match="boom"):
+        list(eng.synthesize_segment(_req("en-AU-WilliamMultilingualNeural")))
+    assert piper.calls == ["piper:pt_BR-cadu-medium"]

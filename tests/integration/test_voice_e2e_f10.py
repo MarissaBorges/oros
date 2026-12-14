@@ -81,8 +81,7 @@ def _piper_16k_pcm(text: str, *, rate: int = 16000) -> bytes:
     import io
     import wave
 
-    wav_bytes, _, err = voice_mod.synthesize_speech_with_mime(text, voice="piper:pt_BR-cadu-medium")
-    assert wav_bytes is not None and not err, f"Piper synthesis failed: {err}"
+    wav_bytes = voice_mod._synthesize_piper_local(text, "pt_BR-cadu-medium")
     with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
         src_rate = wf.getframerate()
         raw = wf.readframes(wf.getnframes())
@@ -257,7 +256,16 @@ def _maybe_flush_report() -> None:
     )
 
 
-def test_e2e_scenario_a_local_offline_real_asr_tts_barge_in_and_stability(tmp_path: Path) -> None:
+def test_e2e_scenario_a_local_offline_real_asr_tts_barge_in_and_stability(tmp_path: Path, monkeypatch) -> None:
+    from backend.voice_manager import VoiceConfigurationManager
+    from backend import voice_manager as voice_manager_module
+    from backend.speech.realtime import session as session_module, profile_manager as profile_module
+
+    selected_voice = VoiceConfigurationManager(tmp_path / "active_voice.json", legacy_path=None)
+    selected_voice.update_selection(voice_id="piper:pt_BR-cadu-medium", rate="+2%")
+    monkeypatch.setattr(voice_manager_module, "get_voice_configuration_manager", lambda: selected_voice)
+    monkeypatch.setattr(session_module, "get_voice_configuration_manager", lambda: selected_voice)
+    monkeypatch.setattr(profile_module, "get_voice_configuration_manager", lambda: selected_voice)
     app = create_application(
         db_path=tmp_path / "f10_scenario_a.sqlite3",
         log_dir=tmp_path / "logs",

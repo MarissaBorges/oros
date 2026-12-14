@@ -38,11 +38,10 @@ from backend.orchestrator import run_orchestrator, warmup_llm_async  # noqa: E40
 from backend.speech.audio_features import measure_pcm_s16le  # noqa: E402
 from backend.voice import (  # noqa: E402
     is_ui_voice_active,
-    load_voice_config,
-    synthesize_speech_with_mime,
     transcribe_audio,
     warmup_stt_async,
 )
+from backend.voice_manager import get_voice_manager  # noqa: E402
 
 STATUS_FILE = ROOT / "data" / "wake-status.json"
 PID_FILE = ROOT / "data" / "wake-daemon.pid"
@@ -162,6 +161,41 @@ def play_audio_bytes(audio_bytes: bytes, fmt: str = "mp3") -> bool:
         tmp_path.unlink(missing_ok=True)
 
 
+def play_mp3_stream(chunks: Any, on_start: Any = None) -> bool:
+    """Feed Edge audio to a player as it arrives instead of waiting for the whole reply."""
+    mpv = shutil.which("mpv")
+    ffplay = shutil.which("ffplay") if not mpv else None
+    player = ([mpv, "--ao=pipewire,pulse", "--no-video", "--really-quiet", "-"] if mpv else
+              [ffplay, "-nodisp", "-autoexit", "-loglevel", "quiet", "-"] if ffplay else None)
+    if player is None:
+        return False
+    proc = None
+    started = False
+    try:
+        for chunk in chunks:
+            if not chunk:
+                continue
+            if proc is None:
+                proc = subprocess.Popen(player, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL)
+                if on_start:
+                    on_start()
+            assert proc.stdin is not None
+            proc.stdin.write(chunk)
+            proc.stdin.flush()
+            started = True
+        if proc is None:
+            return False
+        proc.stdin.close()
+        return proc.wait(timeout=90) == 0 and started
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    finally:
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
 def speech_playback_features(audio_bytes: bytes) -> list[tuple[float, float]]:
     """Decode 80 ms audio windows for the global voice visualization."""
     if not audio_bytes or not shutil.which("ffmpeg"):
@@ -219,8 +253,8 @@ def open_or_focus_oros_ui() -> bool:
     return bool(open_url(url).get("ok"))
 
 
-def _get_or_create_voice_conversation() -> int | None:
-    """Keep a dedicated SQLite conversation for background voice commands."""
+def _create_voice_conversation() -> int | None:
+    """Open a new Chat thread for each explicit wake-word activation."""
     try:
         CHAT_DB.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(CHAT_DB, timeout=15)
@@ -244,20 +278,14 @@ def _get_or_create_voice_conversation() -> int | None:
                 FOREIGN KEY(conversation_id) REFERENCES conversations(id)
             )
         """)
-        row = conn.execute(
-            "SELECT id FROM conversations WHERE title=? ORDER BY updated_at DESC LIMIT 1",
-            ("OROS · Voz Global",),
-        ).fetchone()
-        if row:
-            cid = int(row[0])
-        else:
-            now = time.time()
-            cur = conn.execute(
-                "INSERT INTO conversations(title, created_at, updated_at) VALUES(?,?,?)",
-                ("OROS · Voz Global", now, now),
-            )
-            cid = int(cur.lastrowid)
-            conn.commit()
+        now = time.time()
+        title = f"OROS · Voz Global · {time.strftime('%d/%m %H:%M', time.localtime(now))}"
+        cur = conn.execute(
+            "INSERT INTO conversations(title, created_at, updated_at) VALUES(?,?,?)",
+            (title, now, now),
+        )
+        cid = int(cur.lastrowid)
+        conn.commit()
         conn.close()
         return cid
     except sqlite3.Error:
@@ -372,12 +400,11 @@ class WakeDaemon:
     def __init__(self) -> None:
         self._stop = False
         self._recorder: subprocess.Popen[bytes] | None = None
-        self._voice_name = os.getenv("OROS_TTS_VOICE", "en-AU-WilliamMultilingualNeural")
         self._min_rms = float(os.getenv("OROS_WAKE_MIN_RMS", "0.014"))
         self._silence_frames = int(float(os.getenv("OROS_WAKE_SILENCE_S", "0.7")) * 1000 / FRAME_MS)
         self._max_utterance_frames = int(14.0 * 1000 / FRAME_MS)
         self._active_until = 0.0
-        self._followup_seconds = max(0.0, float(os.getenv("OROS_WAKE_FOLLOWUP_S", "0")))
+        self._followup_seconds = max(0.0, float(os.getenv("OROS_WAKE_FOLLOWUP_S", "30")))
         self._cooldown_until = 0.0
         self._last_heard = ""
         self._last_reply = ""
@@ -385,7 +412,7 @@ class WakeDaemon:
         self._speak_lock = threading.Lock()
         self._wake_chime = generate_chime_wav("wake")
         self._ack_chime = generate_chime_wav("ack")
-        self._conversation_id = _get_or_create_voice_conversation()
+        self._conversation_id = None
 
     def _apply_followup_window(self) -> None:
         """Optionally keep a brief follow-up window after a reply when explicitly configured."""
@@ -451,15 +478,36 @@ class WakeDaemon:
         with self._speak_lock:
             if is_ui_voice_active():
                 return
-            write_wake_status("speaking", last_heard=self._last_heard, last_reply=text)
+            write_wake_status("synthesizing", last_heard=self._last_heard, last_reply=text)
             self._stop_recorder()
-            cfg = load_voice_config()
-            active_voice = cfg.get("voice") or self._voice_name
-            audio, mime, err = synthesize_speech_with_mime(text, voice=active_voice)
-            if audio and not err and not is_ui_voice_active():
+            try:
+                manager = get_voice_manager()
+                stream_edge = (manager.config.get().provider_id == "edge" and
+                               (shutil.which("mpv") or shutil.which("ffplay")))
+                if stream_edge:
+                    played = play_mp3_stream(
+                        manager.stream(text),
+                        on_start=lambda: write_wake_status("speaking", last_heard=self._last_heard,
+                                                           last_reply=text),
+                    )
+                    if not played:
+                        write_wake_status("error", last_heard=self._last_heard,
+                                          last_reply="Falha ao reproduzir a voz.")
+                    if played:
+                        self._last_reply_at = time.monotonic()
+                    if drain:
+                        self._drain_recorder_buffer()
+                    return
+                result = manager.synthesize(text)
+            except Exception as exc:
+                write_wake_status("error", last_heard=self._last_heard, last_reply=str(exc))
+                result = None
+            if result is not None and result.audio and not is_ui_voice_active():
+                audio, mime = result.audio, result.mime_type
                 fmt = "wav" if "wav" in mime else "mp3"
                 features = speech_playback_features(audio)
                 monitor_done = threading.Event()
+                write_wake_status("speaking", last_heard=self._last_heard, last_reply=text)
 
                 def _monitor_voice() -> None:
                     started = time.monotonic()
@@ -568,6 +616,7 @@ class WakeDaemon:
                 return
 
         if woke:
+            self._conversation_id = _create_voice_conversation()
             self._last_heard = text
             print(f"[OROS Wake] Triggered! command={command!r}", flush=True)
             if command and len(command) >= 2:

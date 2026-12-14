@@ -146,6 +146,7 @@ class IncrementalTtsPipeline:
         voice: str = "",
         language: str = "pt",
         rate: str = "+2%",
+        voice_config_json: str = "",
         cancel_token: VoiceCancellationToken | None = None,
     ) -> list[TtsSegmentRequest]:
         """Consume streaming LLM deltas, segment linguistically, and enqueue TTS incrementally."""
@@ -156,7 +157,7 @@ class IncrementalTtsPipeline:
         chunker = IncrementalTextChunker(
             min_chunk_chars=self._min_chunk_chars,
             max_chunk_chars=self._max_chunk_chars,
-            for_piper=True,
+            for_piper=voice.startswith("piper:"),
         )
         submitted: list[TtsSegmentRequest] = []
         seq = 0
@@ -176,6 +177,7 @@ class IncrementalTtsPipeline:
                     voice=voice,
                     language=language,
                     rate=rate,
+                    voice_config_json=voice_config_json,
                     is_final_segment=False,
                 )
                 if self.submit_segment(req, cancel_token=cancel_token):
@@ -193,6 +195,7 @@ class IncrementalTtsPipeline:
                     voice=voice,
                     language=language,
                     rate=rate,
+                    voice_config_json=voice_config_json,
                     is_final_segment=True,
                 )
                 if self.submit_segment(req, cancel_token=cancel_token):

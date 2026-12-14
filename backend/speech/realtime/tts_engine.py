@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import array
+import io
 import math
 import threading
 import time
+import wave
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -68,16 +70,15 @@ class PiperIncrementalTtsEngine:
         )
 
     def _resolve_onnx_path(self, voice_name: str) -> tuple[str, Path]:
-        stem = (voice_name or self._config.get().voice.tts.voice or "pt_BR-cadu-medium").strip()
+        from backend.voice_manager import get_voice_configuration_manager
+
+        stem = (voice_name or get_voice_configuration_manager().get().voice_id).strip()
         if stem.startswith("piper:"):
             stem = stem.split(":", 1)[1].strip()
         candidate = self._voices_dir / f"{stem}.onnx"
         if candidate.is_file():
             return stem, candidate
-        installed = sorted(self._voices_dir.glob("*.onnx")) if self._voices_dir.is_dir() else []
-        if not installed:
-            raise FileNotFoundError(f"No local Piper ONNX model found in {self._voices_dir}")
-        return installed[0].stem, installed[0]
+        raise FileNotFoundError(f"Selected Piper model not found: {stem}")
 
     def _get_voice(self, voice_name: str) -> tuple[str, Any]:
         from piper import PiperVoice
@@ -101,44 +102,37 @@ class PiperIncrementalTtsEngine:
             return
         from piper import SynthesisConfig
 
-        _, voice = self._get_voice(request.voice or self._config.get().voice.tts.voice)
+        from backend.voice_manager import get_voice_configuration_manager
+
+        active = get_voice_configuration_manager().get()
+        _, voice = self._get_voice(request.voice or active.voice_id)
         syn_cfg = SynthesisConfig(
-            length_scale=_rate_to_length_scale(request.rate or self._config.get().voice.tts.rate),
+            length_scale=_rate_to_length_scale(request.rate or active.rate_percent),
             noise_scale=0.667,
             noise_w_scale=0.8,
         )
 
         started = time.perf_counter()
-        raw_chunks: list[tuple[bytes, int, int]] = []
-        for piper_chunk in voice.synthesize(request.text, syn_config=syn_cfg):
-            if cancel_token is not None and cancel_token.is_cancelled:
-                return
-            pcm = bytes(piper_chunk.audio_int16_bytes)
-            if pcm:
-                raw_chunks.append((pcm, int(piper_chunk.sample_rate), int(piper_chunk.sample_channels)))
-
-        with self._lock:
-            self._last_used = self._clock()
-
-        if not raw_chunks or (cancel_token is not None and cancel_token.is_cancelled):
-            return
-
-        synth_ms = round((time.perf_counter() - started) * 1000.0, 2)
-        chunk_idx = 0
-        total_parts = sum(
-            max(1, (len(pcm) + max(2, (sr * self._chunk_ms // 1000) * ch * 2) - 1) // max(2, (sr * self._chunk_ms // 1000) * ch * 2))
-            for pcm, sr, ch in raw_chunks
-        )
-
-        for pcm, sr, ch in raw_chunks:
-            step_bytes = max(2, (sr * self._chunk_ms // 1000) * ch * 2)
-            for offset in range(0, len(pcm), step_bytes):
+        def pcm_parts():
+            for piper_chunk in voice.synthesize(request.text, syn_config=syn_cfg):
                 if cancel_token is not None and cancel_token.is_cancelled:
                     return
-                sub = pcm[offset : offset + step_bytes]
-                dur_ms = round((len(sub) / (sr * ch * 2)) * 1000.0, 2)
-                is_last = (chunk_idx == total_parts - 1)
-                yield TtsAudioChunk(
+                pcm = bytes(piper_chunk.audio_int16_bytes)
+                sr, ch = int(piper_chunk.sample_rate), int(piper_chunk.sample_channels)
+                step_bytes = max(2, (sr * self._chunk_ms // 1000) * ch * 2)
+                for offset in range(0, len(pcm), step_bytes):
+                    yield pcm[offset : offset + step_bytes], sr, ch
+
+        parts = iter(pcm_parts())
+        pending = next(parts, None)
+        chunk_idx = 0
+        while pending is not None:
+            if cancel_token is not None and cancel_token.is_cancelled:
+                return
+            following = next(parts, None)
+            sub, sr, ch = pending
+            synth_ms = round((time.perf_counter() - started) * 1000.0, 2) if chunk_idx == 0 else 0.0
+            yield TtsAudioChunk(
                     event_type=TtsEventType.AUDIO_CHUNK,
                     segment_id=request.segment_id,
                     turn_id=request.turn_id,
@@ -148,12 +142,15 @@ class PiperIncrementalTtsEngine:
                     pcm_s16le=sub,
                     sample_rate=sr,
                     channels=ch,
-                    duration_ms=dur_ms,
-                    synthesis_ms=synth_ms if chunk_idx == 0 else 0.0,
-                    is_last_chunk=is_last,
+                    duration_ms=round((len(sub) / (sr * ch * 2)) * 1000.0, 2),
+                    synthesis_ms=synth_ms,
+                    is_last_chunk=following is None,
                     is_final_segment=request.is_final_segment,
                 )
-                chunk_idx += 1
+            chunk_idx += 1
+            pending = following
+        with self._lock:
+            self._last_used = self._clock()
 
     def unload(self) -> bool:
         with self._lock:
@@ -209,6 +206,12 @@ class EdgeIncrementalTtsEngine:
             raise RuntimeError(f"ffmpeg decode failed: {proc.stderr[-200:]!r}")
         return proc.stdout
 
+    def _synthesize_mp3(self, text: str, request: TtsSegmentRequest) -> bytes:
+        from backend.voice import _run_edge_tts_sync
+
+        return _run_edge_tts_sync(text, request.voice or self._default_voice,
+                                  request.rate or self._default_rate)
+
     def synthesize_segment(
         self,
         request: TtsSegmentRequest,
@@ -217,13 +220,13 @@ class EdgeIncrementalTtsEngine:
     ) -> Iterator[TtsAudioChunk]:
         if cancel_token is not None and cancel_token.is_cancelled:
             return
-        from backend.voice import _run_edge_tts_sync, clean_for_speech
+        from backend.voice import clean_for_speech
 
         text = clean_for_speech(request.text)
         if not text:
             return
         started = time.perf_counter()
-        mp3 = _run_edge_tts_sync(text, request.voice or self._default_voice, request.rate or self._default_rate)
+        mp3 = self._synthesize_mp3(text, request)
         if cancel_token is not None and cancel_token.is_cancelled:
             return
         pcm = self._decode_mp3(mp3, self.SAMPLE_RATE)
@@ -257,12 +260,25 @@ class EdgeIncrementalTtsEngine:
         return False
 
 
-class RoutingIncrementalTtsEngine:
-    """Routes `piper:` voices to Piper and every other voice to Edge, falling back to Piper on failure."""
+class ElevenLabsIncrementalTtsEngine(EdgeIncrementalTtsEngine):
+    """Decode complete ElevenLabs MP3 to cancellable PCM chunks."""
 
-    def __init__(self, config_manager: ConfigManager, *, piper: Any = None, edge: Any = None) -> None:
+    def _synthesize_mp3(self, text: str, request: TtsSegmentRequest) -> bytes:
+        from backend.voice import _synthesize_elevenlabs
+
+        if request.rate not in ("", "+0%", "0%"):
+            raise ValueError("Speech rate is unsupported by ElevenLabs realtime synthesis")
+        return _synthesize_elevenlabs(text, request.voice.removeprefix("elevenlabs:"))
+
+
+class RoutingIncrementalTtsEngine:
+    """Routes explicit voices without substituting another vocal identity."""
+
+    def __init__(self, config_manager: ConfigManager, *, piper: Any = None, edge: Any = None, eleven: Any = None) -> None:
+        self._injected = any(engine is not None for engine in (piper, edge, eleven))
         self._piper = piper or PiperIncrementalTtsEngine(config_manager)
         self._edge = edge or EdgeIncrementalTtsEngine()
+        self._eleven = eleven or ElevenLabsIncrementalTtsEngine()
 
     def capabilities(self) -> VoiceProviderCapabilities:
         return self._edge.capabilities()
@@ -273,20 +289,84 @@ class RoutingIncrementalTtsEngine:
         *,
         cancel_token: VoiceCancellationToken | None = None,
     ) -> Iterator[TtsAudioChunk]:
-        voice = (request.voice or "").strip()
-        if not voice or voice.startswith("piper:") or voice.startswith("elevenlabs:"):
+        if not self._injected:
+            from backend.voice_manager.config import VoiceConfigSnapshot
+            from backend.voice_manager import get_voice_configuration_manager
+
+            snapshot = (VoiceConfigSnapshot("realtime", 0, request.voice_config_json)
+                        if request.voice_config_json else get_voice_configuration_manager().snapshot("realtime"))
+            selected = snapshot.config
+            if request.voice and request.voice != selected.voice_id:
+                raise ValueError("TTS segment voice differs from its configuration snapshot")
+            if request.rate and request.rate != selected.rate_percent:
+                raise ValueError("TTS segment rate differs from its configuration snapshot")
+            if selected.provider_id == "piper":
+                yield from self._piper.synthesize_segment(request, cancel_token=cancel_token)
+            else:
+                yield from self._synthesize_via_manager(request, cancel_token=cancel_token)
+            return
+        from backend.voice_manager import get_voice_configuration_manager
+
+        selected = get_voice_configuration_manager().get()
+        voice = (request.voice or selected.voice_id).strip()
+        if not request.voice:
+            request = request.model_copy(update={"voice": voice, "rate": selected.rate_percent,
+                                                 "language": selected.language})
+        if voice.startswith("piper:"):
             yield from self._piper.synthesize_segment(request, cancel_token=cancel_token)
             return
-        emitted = False
-        try:
-            for chunk in self._edge.synthesize_segment(request, cancel_token=cancel_token):
-                emitted = True
-                yield chunk
-        except Exception:
-            if emitted:
-                raise
-            yield from self._piper.synthesize_segment(
-                request.model_copy(update={"voice": "", "rate": ""}), cancel_token=cancel_token
+        if voice.startswith("elevenlabs:"):
+            yield from self._eleven.synthesize_segment(request, cancel_token=cancel_token)
+            return
+        yield from self._edge.synthesize_segment(request, cancel_token=cancel_token)
+
+    def _synthesize_via_manager(
+        self, request: TtsSegmentRequest, *, cancel_token: VoiceCancellationToken | None = None,
+    ) -> Iterator[TtsAudioChunk]:
+        from backend.voice_manager import get_voice_configuration_manager, get_voice_manager
+        from backend.voice_manager.config import VoiceConfigSnapshot
+
+        if cancel_token is not None and cancel_token.is_cancelled:
+            return
+        execution_id = f"rt:{request.turn_id}:{request.generation_id}:{request.segment_id}"
+        snapshot = (
+            VoiceConfigSnapshot(execution_id, 0, request.voice_config_json)
+            if request.voice_config_json else get_voice_configuration_manager().snapshot(execution_id)
+        )
+        selected = snapshot.config
+        if request.voice and request.voice != selected.voice_id:
+            raise ValueError("TTS segment voice differs from its configuration snapshot")
+        if request.rate and request.rate != selected.rate_percent:
+            raise ValueError("TTS segment rate differs from its configuration snapshot")
+        started = time.perf_counter()
+        result = get_voice_manager().synthesize(request.text, snapshot=snapshot)
+        if result.mime_type == "audio/wav":
+            with wave.open(io.BytesIO(result.audio), "rb") as reader:
+                if reader.getsampwidth() != 2:
+                    raise ValueError("Realtime playback requires 16-bit PCM")
+                sample_rate, channels = reader.getframerate(), reader.getnchannels()
+                pcm = reader.readframes(reader.getnframes())
+        elif result.mime_type == "audio/mpeg":
+            sample_rate, channels = EdgeIncrementalTtsEngine.SAMPLE_RATE, 1
+            pcm = EdgeIncrementalTtsEngine._decode_mp3(result.audio, sample_rate)
+        else:
+            raise ValueError(f"Unsupported realtime audio format: {result.mime_type}")
+        step = max(2, (sample_rate * 40 // 1000) * channels * 2)
+        total = (len(pcm) + step - 1) // step
+        synth_ms = round((time.perf_counter() - started) * 1000, 2)
+        for index, offset in enumerate(range(0, len(pcm), step)):
+            if cancel_token is not None and cancel_token.is_cancelled:
+                return
+            chunk = pcm[offset:offset + step]
+            yield TtsAudioChunk(
+                event_type=TtsEventType.AUDIO_CHUNK,
+                segment_id=request.segment_id, turn_id=request.turn_id,
+                generation_id=request.generation_id, sequence=request.sequence,
+                chunk_index=index, pcm_s16le=chunk, sample_rate=sample_rate,
+                channels=channels, duration_ms=len(chunk) / (sample_rate * channels * 2) * 1000,
+                synthesis_ms=synth_ms if index == 0 else 0.0,
+                is_last_chunk=index == total - 1,
+                is_final_segment=request.is_final_segment,
             )
 
     def unload(self) -> bool:

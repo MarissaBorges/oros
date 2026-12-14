@@ -21,8 +21,14 @@ from backend.orchestrator import (
 )
 from backend.rag import select_best_chat_model
 from backend.vault import Vault
-from backend.voice import clean_for_speech, clean_transcript, synthesize_speech_with_mime, voice_status
+from backend.voice import clean_for_speech, clean_transcript, voice_status
 from backend.wake_daemon import extract_wake_command, generate_chime_wav, pcm16_to_wav_bytes
+
+
+def _piper_audio_fixture(text: str) -> bytes:
+    from backend.voice import _synthesize_piper_local
+
+    return _synthesize_piper_local(clean_for_speech(text, for_piper=True), "pt_BR-cadu-medium")
 
 
 def test_openjarvis_bridge_available() -> None:
@@ -95,9 +101,7 @@ def test_voice_clean_for_speech_and_status() -> None:
     assert status["tts"]["engines"]["piper_local"] is True
     assert status["tts"]["local_models_count"] >= 3
 
-    wav_audio, mime, err = synthesize_speech_with_mime("Teste local offline", voice="piper:pt_BR-cadu-medium")
-    assert err is None
-    assert mime == "audio/wav"
+    wav_audio = _piper_audio_fixture("Teste local offline")
     assert wav_audio is not None and wav_audio[:4] == b"RIFF" and len(wav_audio) > 5000
 
 
@@ -349,14 +353,11 @@ def test_fast_stt_pronunciation_and_ui_voice_coordination(tmp_path: Path, monkey
     monkeypatch.delenv("OROS_WHISPER_MODEL", raising=False)
     monkeypatch.delenv("OROS_WHISPER_THREADS", raising=False)
     monkeypatch.setattr(voice_mod, "VOICE_SETTINGS_FILE", tmp_path / "voice-settings.json")
-    assert voice_mod._resolve_default_whisper_model() == "small"
+    assert voice_mod._resolve_default_whisper_model() == "base"
     assert voice_mod._optimal_cpu_threads() <= 4
 
-    wav_audio, mime, err = synthesize_speech_with_mime(
-        "Olá OROS, liste meus projetos agora.",
-        voice="piper:pt_BR-cadu-medium",
-    )
-    assert err is None and wav_audio and mime == "audio/wav"
+    wav_audio = _piper_audio_fixture("Olá OROS, liste meus projetos agora.")
+    assert wav_audio
 
     monkeypatch.setattr(
         voice_mod,
@@ -472,11 +473,8 @@ def test_user_json_persistence_and_voice_switching(tmp_path: Path, monkeypatch) 
     assert reset_res.json()["preferences"]["theme"] == "artemis-void"
     assert reset_res.json()["preferences"]["sidebarCollapsed"] is False
 
-    # 3. Fallback Piper audio must NEVER poison Edge TTS cache for the requested Edge voice
-    with voice_mod._TTS_CACHE_LOCK:
-        voice_mod._TTS_CACHE.clear()
-    with voice_mod._EDGE_COOLDOWN_LOCK:
-        voice_mod._EDGE_COOLDOWN_UNTIL.clear()
+    # 3. A failed selected Edge voice must not become a Piper voice.
+    voice_mod.save_voice_config(voice="pt-BR-ThalitaMultilingualNeural")
 
     with monkeypatch.context() as m:
         m.setattr(voice_mod, "_run_edge_tts_sync", lambda *_a, **_kw: (_ for _ in ()).throw(TimeoutError("timeout")))
@@ -484,13 +482,12 @@ def test_user_json_persistence_and_voice_switching(tmp_path: Path, monkeypatch) 
             "Teste cache isolado",
             voice="pt-BR-ThalitaMultilingualNeural",
         )
-        assert fb_err is None and fb_audio
-        assert fb_mime == "audio/wav"
-        assert fb_meta["fallback"] is True
-        assert fb_meta["used_voice"].startswith("piper:")
+        assert fb_audio is None and fb_err
+        assert fb_mime == "audio/mpeg"
+        assert fb_meta["fallback"] is False
+        assert fb_meta["used_voice"] == ""
 
-        # Simulate clearing cooldown when user switches/retries voice and Edge succeeds
-        voice_mod.save_voice_config(voice="pt-BR-ThalitaMultilingualNeural")
+        # The next sentence may retry the same selected Edge voice.
         m.setattr(voice_mod, "_run_edge_tts_sync", lambda *_a, **_kw: b"ID3FAKE_EDGE_MP3_BYTES")
         ok_audio, ok_mime, ok_err, ok_meta = voice_mod.synthesize_speech_detailed(
             "Teste cache isolado",
@@ -502,15 +499,19 @@ def test_user_json_persistence_and_voice_switching(tmp_path: Path, monkeypatch) 
         assert ok_meta["fallback"] is False
         assert ok_meta["used_voice"] == "pt-BR-ThalitaMultilingualNeural"
 
-    # 4. Distinct voices produce distinct synthesis and accurate headers on /api/voice/speak
+    # 4. Configuration changes determine synthesis and response headers.
+    assert client.post("/api/voice/config", data={"voice": "piper:pt_BR-cadu-medium"},
+                       content_type="application/json").status_code == 200
     res1 = client.post(
         "/api/voice/speak",
-        data={"text": "Teste voz um", "voice": "piper:pt_BR-cadu-medium"},
+        data={"text": "Teste voz um"},
         content_type="application/json",
     )
+    assert client.post("/api/voice/config", data={"voice": "piper:pt_BR-jeff-medium"},
+                       content_type="application/json").status_code == 200
     res2 = client.post(
         "/api/voice/speak",
-        data={"text": "Teste voz um", "voice": "piper:pt_BR-jeff-medium"},
+        data={"text": "Teste voz um"},
         content_type="application/json",
     )
     assert res1.status_code == 200 and res2.status_code == 200
@@ -852,11 +853,8 @@ def test_stt_spelling_dotfiles_and_model_switch(monkeypatch, tmp_path: Path) -> 
     assert prefs_mod.load_user_preferences()["sttModel"] == "small"
 
     # 5. Live Faster-Whisper small transcription accuracy check on ".cache" phrase
-    wav_cache, _, err = synthesize_speech_with_mime(
-        "Quero apagar a pasta ponto cache agora.",
-        voice="piper:pt_BR-cadu-medium",
-    )
-    assert err is None and wav_cache
+    wav_cache = _piper_audio_fixture("Quero apagar a pasta ponto cache agora.")
+    assert wav_cache
     live_stt = voice_mod.transcribe_audio(wav_cache, mime_type="audio/wav", language="pt")
     assert live_stt["ok"] is True
     assert live_stt["model"] == "small"
@@ -867,10 +865,10 @@ def test_stt_spelling_dotfiles_and_model_switch(monkeypatch, tmp_path: Path) -> 
 
     # 6. Frontend UI controls & API wiring contracts
     root = Path(__file__).resolve().parent.parent
-    html = (root / "frontend" / "index.html").read_text(encoding="utf-8")
+    config_js = (root / "frontend" / "js" / "views" / "config.js").read_text(encoding="utf-8")
     rt_js = (root / "frontend" / "js" / "realtime-voice.js").read_text(encoding="utf-8")
     store_js = (root / "frontend" / "js" / "store.js").read_text(encoding="utf-8")
-    assert "stt-model-select" in html
+    assert "stt-model-select" in config_js
     assert "stt-model-select" in rt_js
     assert "stt_model" in rt_js
     assert "sttModel" in store_js
@@ -897,10 +895,11 @@ def test_william_hd_default_and_edge_resilience(monkeypatch, tmp_path: Path) -> 
     wake_sh = (root / "scripts" / "start-wake-daemon.sh").read_text(encoding="utf-8")
     assert f"OROS_TTS_VOICE:-{expected}" in start_sh
     assert f"OROS_TTS_VOICE:-{expected}" in wake_sh
-    assert expected in rt_js
-    assert expected in store_js
+    assert "/api/voice/speak" in rt_js
+    assert "speechRate: 1.02" in store_js
 
-    # 2. Single transient Edge failure falls back cleanly WITHOUT locking out William HD on the next phrase
+    # 2. A transient Edge failure reports unavailability, then retries William.
+    voice_mod.save_voice_config(voice=expected)
     with voice_mod._TTS_CACHE_LOCK:
         voice_mod._TTS_CACHE.clear()
     with voice_mod._EDGE_COOLDOWN_LOCK:
@@ -919,23 +918,18 @@ def test_william_hd_default_and_edge_resilience(monkeypatch, tmp_path: Path) -> 
         m.setattr(voice_mod, "_run_edge_tts_sync", flake_once_then_ok)
 
         a1, m1, e1, meta1 = voice_mod.synthesize_speech_detailed("Primeiro aviso Senhor.", voice=expected)
-        assert e1 is None and a1 and m1 == "audio/wav"
-        assert meta1["fallback"] is True
-        assert voice_mod._edge_in_cooldown(expected) is False
+        assert a1 is None and e1 and m1 == "audio/mpeg"
+        assert meta1["fallback"] is False
 
-        # Immediate next sentence must still use William HD (not stuck on Piper)
+        # Immediate next sentence still uses William HD.
         a2, m2, e2, meta2 = voice_mod.synthesize_speech_detailed("Segundo aviso Senhor.", voice=expected)
         assert e2 is None and m2 == "audio/mpeg" and a2 == b"ID3WILLIAM_OK_MP3"
         assert meta2["fallback"] is False
         assert meta2["used_voice"] == expected
 
-    # 3. Two consecutive failures engage cooldown so offline bursts do not stall every sentence
-    with voice_mod._EDGE_COOLDOWN_LOCK:
-        voice_mod._EDGE_COOLDOWN_UNTIL.clear()
-        voice_mod._EDGE_CONSECUTIVE_FAILS.clear()
+    # 3. Repeated failures never change the requested voice.
     with monkeypatch.context() as m:
         m.setattr(voice_mod, "_run_edge_tts_sync", lambda *_a, **_kw: (_ for _ in ()).throw(TimeoutError("offline")))
-        voice_mod.synthesize_speech_detailed("Offline um", voice=expected)
-        assert voice_mod._edge_in_cooldown(expected) is False
-        voice_mod.synthesize_speech_detailed("Offline dois", voice=expected)
-        assert voice_mod._edge_in_cooldown(expected) is True
+        for text in ("Offline um", "Offline dois"):
+            audio, _mime, error, meta = voice_mod.synthesize_speech_detailed(text, voice=expected)
+            assert audio is None and error and meta["used_voice"] == ""

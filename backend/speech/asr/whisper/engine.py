@@ -13,7 +13,6 @@ from typing import Any, Callable
 
 from backend.config.config_manager import ConfigManager
 from backend.infrastructure.models.inference_runtime import InferenceRuntime
-from backend.openjarvis_bridge import ensure_openjarvis_path
 from backend.speech.contracts import SpeechSegment, SpeechVramPlan
 
 ModelFactory = Callable[[str, str, str, int, bool], Any]
@@ -230,7 +229,6 @@ class FasterWhisperEngine:
         cpu_threads: int,
         strict_offline: bool,
     ) -> Any:
-        ensure_openjarvis_path()
         from faster_whisper import WhisperModel
 
         kwargs: dict[str, Any] = {
