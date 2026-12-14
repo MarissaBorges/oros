@@ -39,6 +39,7 @@ _BLOCKED_HOSTNAMES = frozenset({
 })
 
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}\b"), "[REDACTED]"),
     (re.compile(r"\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_\-]{16,}\b"), "[REDACTED]"),
     (re.compile(r"\bspector_tok_[A-Za-z0-9_\-]{12,}\b"), "[REDACTED]"),
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._\-=/+]{12,}\b"), "Bearer [REDACTED]"),

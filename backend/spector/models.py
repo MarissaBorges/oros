@@ -48,6 +48,32 @@ class Company(MutableEntity):
     email: str | None = None
     social_profiles: dict[str, str] = Field(default_factory=dict)
     source_status: Literal["unknown", "observed", "verified"] = "unknown"
+    company_type: str | None = None
+    legal_nature: str | None = None
+    company_size: str | None = None
+    tax_regime: str | None = None
+    share_capital: float | None = None
+    revenue_info: str | None = None
+    revenue_source: Literal["observado", "estimativa_porte", "nao_informado"] | None = None
+    employee_count_info: str | None = None
+    employee_count_source: Literal["observado", "nao_informado"] | None = None
+    owner_full_name: str | None = None
+    partners: list[dict[str, str]] = Field(default_factory=list)
+    cnae_main: str | None = None
+    cnae_description: str | None = None
+    registration_status: str | None = None
+    founded_at: str | None = None
+    maps_url: str | None = None
+    maps_category: str | None = None
+    enrichment_status: Literal["pending", "maps_only", "partial", "enriched"] = "pending"
+    enrichment_sources: list[str] = Field(default_factory=list)
+    maps_rating: float | None = Field(default=None, ge=0.0, le=5.0)
+    maps_reviews_count: int | None = Field(default=None, ge=0)
+    website_status: Literal["unknown", "no_website", "social_only", "broken_website", "has_website"] = "unknown"
+    website_checked_at: str | None = None
+    offer_eligible: bool = False
+    offer_reason: str | None = None
+    field_attributes: dict[str, Any] = Field(default_factory=dict)
 
 
 class Contact(MutableEntity):

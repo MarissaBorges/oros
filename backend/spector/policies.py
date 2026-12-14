@@ -8,6 +8,7 @@ import re
 import sqlite3
 from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from pydantic import Field, model_validator
 
@@ -28,6 +29,31 @@ def normalize_recipient(recipient: str) -> str:
     if len(digits) >= 8:
         return digits
     return cleaned.casefold()
+
+
+def _br_recipient_variants(key: str) -> list[str]:
+    """Return normalized Brazilian phone variants (with/without DDI 55 and 9th digit)."""
+    if not key:
+        return []
+    variants: list[str] = [key]
+    if key.isdigit() and len(key) >= 10:
+        if key.startswith("55") and len(key) == 12:
+            ddd, local8 = key[2:4], key[4:]
+            variants.extend([f"55{ddd}9{local8}", f"{ddd}{local8}", f"{ddd}9{local8}"])
+        elif key.startswith("55") and len(key) == 13 and key[4] == "9":
+            ddd, local8 = key[2:4], key[5:]
+            variants.extend([f"55{ddd}{local8}", f"{ddd}9{local8}", f"{ddd}{local8}"])
+        elif not key.startswith("55") and len(key) in (10, 11):
+            with_ddi = f"55{key}"
+            variants.append(with_ddi)
+            if len(with_ddi) == 12:
+                ddd, local8 = with_ddi[2:4], with_ddi[4:]
+                variants.extend([f"55{ddd}9{local8}", f"{ddd}9{local8}"])
+            elif len(with_ddi) == 13 and with_ddi[4] == "9":
+                ddd, local8 = with_ddi[2:4], with_ddi[5:]
+                variants.extend([f"55{ddd}{local8}", f"{ddd}{local8}"])
+    seen: set[str] = set()
+    return [v for v in variants if not (v in seen or seen.add(v))]
 
 
 class OutreachPolicyConfig(BaseContract):
@@ -143,9 +169,12 @@ class OutreachPolicyGuard:
         key = normalize_recipient(recipient)
         if not key:
             return False
+        variants = _br_recipient_variants(key)
+        placeholders = ", ".join("?" for _ in variants)
         with self.repository.db.connect() as conn:
             row = conn.execute(
-                "SELECT 1 FROM spector_suppression_list WHERE recipient_key = ?", (key,)
+                f"SELECT 1 FROM spector_suppression_list WHERE recipient_key IN ({placeholders})",
+                tuple(variants),
             ).fetchone()
             return row is not None
 
@@ -375,6 +404,8 @@ class OutreachPolicyGuard:
         if at.tzinfo is None:
             raise ValueError("Timezone-aware policy check time required")
         key = normalize_recipient(recipient)
+        variants = _br_recipient_variants(key)
+        is_direct_reply = message_kind == "conversation_reply"
 
         with self.repository.db.transaction() as conn:
             st_row = self._ensure_state_in_conn(conn, at)
@@ -388,8 +419,10 @@ class OutreachPolicyGuard:
                     next_allowed_at=st_row["paused_until"],
                 )
 
+            sup_placeholders = ", ".join("?" for _ in variants)
             sup = conn.execute(
-                "SELECT 1 FROM spector_suppression_list WHERE recipient_key = ?", (key,)
+                f"SELECT 1 FROM spector_suppression_list WHERE recipient_key IN ({sup_placeholders})",
+                tuple(variants),
             ).fetchone()
             if sup is not None:
                 return PolicyCheckResult(
@@ -398,29 +431,32 @@ class OutreachPolicyGuard:
                     protection_state=prot_state,
                 )
 
-            if not (self.policy.allowed_start_hour <= at.hour < self.policy.allowed_end_hour):
-                return PolicyCheckResult(
-                    allowed=False,
-                    reason="outside_contact_hours",
-                    protection_state=prot_state,
-                )
-
-            if self.policy.min_inter_recipient_minutes > 0:
-                cadence_cutoff = (
-                    at - timedelta(minutes=self.policy.min_inter_recipient_minutes)
-                ).isoformat()
-                recent_other = conn.execute(
-                    """SELECT created_at FROM spector_delivery_telemetry
-                       WHERE event_type = 'sent' AND recipient_key != ? AND created_at > ?
-                       ORDER BY created_at DESC LIMIT 1""",
-                    (key, cadence_cutoff),
-                ).fetchone()
-                if recent_other is not None:
+            if not is_direct_reply:
+                tz_name = self.config.get().system.timezone if self.config is not None else "America/Sao_Paulo"
+                local_at = at.astimezone(ZoneInfo(tz_name))
+                if not (self.policy.allowed_start_hour <= local_at.hour < self.policy.allowed_end_hour):
                     return PolicyCheckResult(
                         allowed=False,
-                        reason="inter_recipient_cadence_window",
+                        reason="outside_contact_hours",
                         protection_state=prot_state,
                     )
+
+                if self.policy.min_inter_recipient_minutes > 0:
+                    cadence_cutoff = (
+                        at - timedelta(minutes=self.policy.min_inter_recipient_minutes)
+                    ).isoformat()
+                    recent_other = conn.execute(
+                        """SELECT created_at FROM spector_delivery_telemetry
+                           WHERE event_type = 'sent' AND recipient_key != ? AND created_at > ?
+                           ORDER BY created_at DESC LIMIT 1""",
+                        (key, cadence_cutoff),
+                    ).fetchone()
+                    if recent_other is not None:
+                        return PolicyCheckResult(
+                            allowed=False,
+                            reason="inter_recipient_cadence_window",
+                            protection_state=prot_state,
+                        )
 
             cutoff_24h = (at - timedelta(hours=24)).isoformat()
             rec_count = int(
@@ -430,29 +466,35 @@ class OutreachPolicyGuard:
                     (key, cutoff_24h),
                 ).fetchone()[0]
             )
-            if rec_count >= self.policy.max_messages_per_recipient_24h:
+            rec_cap = (
+                max(20, self.policy.max_messages_per_recipient_24h * 5)
+                if is_direct_reply
+                else self.policy.max_messages_per_recipient_24h
+            )
+            if rec_count >= rec_cap:
                 return PolicyCheckResult(
                     allowed=False,
                     reason="recipient_24h_cap_reached",
                     protection_state=prot_state,
                 )
 
-            camp_cap = self.policy.max_campaign_sends_per_day
-            if prot_state == "CAUTION":
-                camp_cap = max(1, camp_cap // 2)
-            camp_count = int(
-                conn.execute(
-                    """SELECT COUNT(*) FROM spector_delivery_telemetry
-                       WHERE event_type = 'sent' AND campaign_id = ? AND created_at >= ?""",
-                    (campaign_id, cutoff_24h),
-                ).fetchone()[0]
-            )
-            if camp_count >= camp_cap:
-                return PolicyCheckResult(
-                    allowed=False,
-                    reason="campaign_daily_cap_reached",
-                    protection_state=prot_state,
+            if not is_direct_reply:
+                camp_cap = self.policy.max_campaign_sends_per_day
+                if prot_state == "CAUTION":
+                    camp_cap = max(1, camp_cap // 2)
+                camp_count = int(
+                    conn.execute(
+                        """SELECT COUNT(*) FROM spector_delivery_telemetry
+                           WHERE event_type = 'sent' AND campaign_id = ? AND created_at >= ?""",
+                        (campaign_id, cutoff_24h),
+                    ).fetchone()[0]
                 )
+                if camp_count >= camp_cap:
+                    return PolicyCheckResult(
+                        allowed=False,
+                        reason="campaign_daily_cap_reached",
+                        protection_state=prot_state,
+                    )
 
             if message_kind != "human_reply":
                 conv_rows = conn.execute(

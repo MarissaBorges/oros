@@ -20,7 +20,32 @@ from backend.contracts.common import BaseContract, make_id, utc_now
 from .approvals import OutreachApprovalService
 from .campaigns import CampaignManager
 from .models import Conversation, ConversationMessage, OutreachDraft
+from .policies import _br_recipient_variants
 from .repository import SpectorRepository
+
+
+def whatsapp_conversation_candidates(values: list[str | None]) -> list[str]:
+    """Expand WhatsApp phone identifiers into normalized Brazilian variants, preserving @lid."""
+    candidates: list[str] = []
+    for raw_val in values:
+        if not raw_val:
+            continue
+        cleaned = str(raw_val).strip()
+        if not cleaned:
+            continue
+        if cleaned.endswith("@lid"):
+            candidates.append(cleaned)
+            continue
+        user_part = cleaned.split("@")[0].split(":")[0]
+        digits = "".join(ch for ch in user_part if ch.isdigit())
+        if len(digits) >= 8:
+            for variant in _br_recipient_variants(digits):
+                candidates.append(variant)
+                candidates.append(f"+{variant}")
+                candidates.append(f"{variant}@s.whatsapp.net")
+        candidates.append(cleaned)
+    seen: set[str] = set()
+    return [c for c in candidates if not (c in seen or seen.add(c))]
 
 
 class ChannelDeliveryError(RuntimeError):
@@ -640,18 +665,30 @@ class OutreachDispatcher:
             row = conn.execute("SELECT * FROM spector_outbox_message WHERE id = ?", (outbox_id,)).fetchone()
         return self._row_to_outbox(row)
 
-    def dispatch_due(self, *, as_of: datetime | None = None, limit: int = 20) -> list[dict[str, Any]]:
+    def dispatch_due(
+        self,
+        *,
+        as_of: datetime | None = None,
+        limit: int = 20,
+        conversation_id: str | None = None,
+    ) -> list[dict[str, Any]]:
         """Dispatch due queued replies whose scheduled_for <= as_of."""
         self._require_enabled()
         at = as_of or utc_now()
         if at.tzinfo is None:
             raise ValueError("Timezone-aware dispatch time required")
+        clauses = ["status = 'queued'", "scheduled_for <= ?"]
+        params: list[Any] = [at.isoformat()]
+        if conversation_id is not None:
+            clauses.append("conversation_id = ?")
+            params.append(conversation_id)
+        params.append(limit)
         with self.repository.db.connect() as conn:
             rows = conn.execute(
-                """SELECT * FROM spector_outbox_message
-                   WHERE status = 'queued' AND scheduled_for <= ?
-                   ORDER BY scheduled_for ASC, id ASC LIMIT ?""",
-                (at.isoformat(), limit),
+                f"""SELECT * FROM spector_outbox_message
+                    WHERE {' AND '.join(clauses)}
+                    ORDER BY scheduled_for ASC, id ASC LIMIT ?""",
+                tuple(params),
             ).fetchall()
 
         results: list[dict[str, Any]] = []
@@ -772,9 +809,14 @@ class OutreachDispatcher:
         return self._row_to_outbox(row)
 
     def receive_inbound(
-        self, channel: str, payload: dict[str, Any], *, as_of: datetime | None = None
+        self,
+        channel: str,
+        payload: dict[str, Any],
+        *,
+        as_of: datetime | None = None,
+        auto_reply: bool = False,
     ) -> dict[str, Any]:
-        """Parse and deduplicate an inbound webhook message into an existing Conversation."""
+        """Parse and deduplicate an inbound webhook message into an existing or spontaneous Conversation."""
         self._require_enabled()
         at = as_of or utc_now()
         clean_channel = channel.strip().lower()
@@ -784,6 +826,8 @@ class OutreachDispatcher:
             json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode()
         ).hexdigest()
 
+        conv: Conversation | None = None
+        is_spontaneous = False
         with self.repository.db.transaction() as conn:
             dup = conn.execute(
                 "SELECT id FROM spector_webhook_event WHERE channel = ? AND external_message_id = ?",
@@ -801,56 +845,32 @@ class OutreachDispatcher:
                     "message_id": existing_msg["id"] if existing_msg else None,
                 }
 
-            conversation_id_candidates = [
-                c for c in (envelope.external_conversation_id, envelope.sender) if c
-            ]
-            if clean_channel == "whatsapp" and envelope.external_conversation_id:
-                # Normalize WhatsApp JID (e.g. "556499549769@s.whatsapp.net") to bare digits
-                # so it matches the bare number stored at send time.
-                digits = "".join(ch for ch in envelope.external_conversation_id if ch.isdigit())
-                if digits:
-                    conversation_id_candidates.insert(0, digits)
-                    conversation_id_candidates.append(f"{digits}@s.whatsapp.net")
-            # Dedupe preserving order.
-            seen_ids: set[str] = set()
-            conversation_id_candidates = [
-                c for c in conversation_id_candidates
-                if not (c in seen_ids or seen_ids.add(c))
-            ]
+            raw_candidates = [envelope.external_conversation_id, envelope.sender]
+            if clean_channel == "whatsapp":
+                conversation_id_candidates = whatsapp_conversation_candidates(raw_candidates)
+            else:
+                seen_ids: set[str] = set()
+                conversation_id_candidates = [
+                    c for c in raw_candidates if c and not (c in seen_ids or seen_ids.add(c))
+                ]
 
             placeholders = ", ".join("?" for _ in conversation_id_candidates)
             conv_row = conn.execute(
                 f"""SELECT id FROM spector_conversation
                    WHERE channel = ? AND external_conversation_id IN ({placeholders})
-                   ORDER BY created_at DESC LIMIT 1""",
+                   ORDER BY COALESCE(last_interaction_at, created_at) DESC, created_at DESC LIMIT 1""",
                 (clean_channel, *conversation_id_candidates),
             ).fetchone()
             if conv_row is None:
-                # Inbound espontâneo: ninguém iniciou esta conversa. Inicia o fluxo
-                # de boas-vindas da Synnet e, ao coletar o contexto, passa para o operador.
                 if self.conversation_manager is None:
                     raise ValueError("No matching conversation found for inbound message")
-                return self.conversation_manager.handle_spontaneous_inbound(
-                    channel=clean_channel,
-                    sender=envelope.sender,
-                    content=envelope.content,
-                    external_message_id=envelope.external_message_id,
-                    as_of=at,
-                )
-            conv = self.repository._get_in_conn(conn, Conversation, conv_row["id"])
-            assert conv is not None
-
-            # Se for uma conversa de atendimento espontâneo (fluxo de boas-vindas),
-            # desvia para o handler dedicado em vez do process_inbound padrão.
-            conv_state = conv.current_agent_state or {}
-            if conv_state.get("flow") == "spontaneous_attendance" and self.conversation_manager is not None:
-                return self.conversation_manager.handle_spontaneous_inbound(
-                    channel=clean_channel,
-                    sender=envelope.sender,
-                    content=envelope.content,
-                    external_message_id=envelope.external_message_id,
-                    as_of=at,
-                )
+                is_spontaneous = True
+            else:
+                conv = self.repository._get_in_conn(conn, Conversation, conv_row["id"])
+                assert conv is not None
+                conv_state = conv.current_agent_state or {}
+                if conv_state.get("flow") == "spontaneous_attendance" and self.conversation_manager is not None:
+                    is_spontaneous = True
 
             webhook_id = make_id("swh")
             conn.execute(
@@ -860,6 +880,23 @@ class OutreachDispatcher:
                 (webhook_id, clean_channel, envelope.external_message_id, payload_hash, at.isoformat(), at.isoformat()),
             )
 
+        if is_spontaneous and self.conversation_manager is not None:
+            spontaneous_res = self.conversation_manager.handle_spontaneous_inbound(
+                channel=clean_channel,
+                sender=envelope.sender,
+                content=envelope.content,
+                external_message_id=envelope.external_message_id,
+                as_of=at,
+                auto_reply=auto_reply,
+                conversation=conv,
+            )
+            return {
+                "duplicate": False,
+                "webhook_event_id": webhook_id,
+                **spontaneous_res,
+            }
+
+        assert conv is not None
         msg = ConversationMessage(
             conversation_id=conv.id,
             direction="inbound",
@@ -883,9 +920,16 @@ class OutreachDispatcher:
                 {"conversation_id": conv.id, "message_id": saved_msg.id, "channel": clean_channel},
                 company_id=conv.company_id,
             )
-        return {
+        result: dict[str, Any] = {
             "duplicate": False,
             "webhook_event_id": webhook_id,
             "conversation_id": conv.id,
             "message_id": saved_msg.id,
         }
+        if auto_reply and self.conversation_manager is not None:
+            result["auto_reply"] = self.conversation_manager.respond_to_inbound_webhook(
+                conv.id,
+                recipient=envelope.sender,
+                as_of=at,
+            )
+        return result

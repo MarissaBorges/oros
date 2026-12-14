@@ -15,6 +15,8 @@ import {
 import pino from "pino";
 import QRCode from "qrcode";
 
+import { createInboundBatcher, mergeBatchItems } from "./batcher.mjs";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
@@ -29,6 +31,10 @@ const WEBHOOK_URL = (
 ).trim();
 const WEBHOOK_SECRET = (process.env.SPECTOR_WHATSAPP_WEBHOOK_SECRET || "").trim();
 const LOG_LEVEL = process.env.SPECTOR_WHATSAPP_LOG_LEVEL || "warn";
+const DEBOUNCE_MS = Number(process.env.SPECTOR_WHATSAPP_DEBOUNCE_MS || "5000");
+const TYPING_EXTEND_MS = Number(process.env.SPECTOR_WHATSAPP_TYPING_EXTEND_MS || "7000");
+const PAUSED_FLUSH_MS = Number(process.env.SPECTOR_WHATSAPP_PAUSED_FLUSH_MS || "1500");
+const MAX_WAIT_MS = Number(process.env.SPECTOR_WHATSAPP_MAX_WAIT_MS || "20000");
 
 const logger = pino({ level: LOG_LEVEL });
 
@@ -75,8 +81,60 @@ function waitForQrOrOpen(timeoutMs = 15000) {
 
 function normalizePhoneFromJid(jid) {
   if (!jid) return null;
-  const userPart = String(jid).split("@")[0].split(":")[0].replace(/\D/g, "");
-  return userPart ? `+${userPart}` : null;
+  const text = String(jid).trim();
+  if (!text) return null;
+  if (text.includes("@")) {
+    if (!text.endsWith("@s.whatsapp.net") && !text.endsWith("@c.us")) {
+      return null;
+    }
+  }
+  const userPart = text.split("@")[0].split(":")[0].replace(/\D/g, "");
+  return userPart.length >= 8 ? `+${userPart}` : null;
+}
+
+async function resolveInboundSender(sock, msg) {
+  const remoteJid = String(msg?.key?.remoteJid || "").trim();
+  const remoteJidAlt = String(msg?.key?.remoteJidAlt || "").trim();
+  let pnJid = null;
+
+  if (remoteJid.endsWith("@s.whatsapp.net") || remoteJid.endsWith("@c.us")) {
+    pnJid = remoteJid;
+  } else if (remoteJidAlt.endsWith("@s.whatsapp.net") || remoteJidAlt.endsWith("@c.us")) {
+    pnJid = remoteJidAlt;
+  } else if (remoteJid.endsWith("@lid")) {
+    try {
+      const mapped = await sock?.signalRepository?.lidMapping?.getPNForLID?.(remoteJid);
+      if (typeof mapped === "string" && mapped.trim()) {
+        const clean = mapped.trim();
+        pnJid = clean.includes("@") ? clean : `${clean}@s.whatsapp.net`;
+      }
+    } catch {
+      // ignore lidMapping lookup failure and try file fallback
+    }
+    if (!pnJid) {
+      const lidUser = remoteJid.split("@")[0].split(":")[0].replace(/[^\w.-]/g, "");
+      if (lidUser) {
+        try {
+          const reversePath = path.join(AUTH_DIR, `lid-mapping-${lidUser}_reverse.json`);
+          const raw = await fsp.readFile(reversePath, "utf8");
+          const parsed = JSON.parse(raw);
+          const digits = typeof parsed === "string" ? parsed.replace(/\D/g, "") : "";
+          if (digits.length >= 8) {
+            pnJid = `${digits}@s.whatsapp.net`;
+          }
+        } catch {
+          // reverse mapping not present yet
+        }
+      }
+    }
+  }
+
+  const chatId = pnJid || remoteJid;
+  return {
+    from: normalizePhoneFromJid(pnJid) || remoteJid,
+    chatId,
+    rawRemoteJid: remoteJid,
+  };
 }
 
 function recipientCandidates(recipient) {
@@ -134,7 +192,7 @@ function extractMessageText(msg) {
 }
 
 async function forwardInboundWebhook(envelope) {
-  if (!WEBHOOK_URL) return;
+  if (!WEBHOOK_URL) return false;
   const rawBody = JSON.stringify(envelope);
   const headers = { "Content-Type": "application/json" };
   if (WEBHOOK_SECRET) {
@@ -142,16 +200,62 @@ async function forwardInboundWebhook(envelope) {
     headers["X-Spector-Signature"] = `sha256=${sig}`;
   }
   try {
-    await fetch(WEBHOOK_URL, {
+    const resp = await fetch(WEBHOOK_URL, {
       method: "POST",
       headers,
       body: rawBody,
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(45000),
     });
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => "");
+      logger.warn(
+        { status: resp.status, body: errText.slice(0, 300) },
+        "Webhook Spector retornou erro HTTP"
+      );
+      return false;
+    }
+    return true;
   } catch (err) {
     logger.warn({ err: String(err) }, "Falha ao encaminhar webhook para o Spector");
+    return false;
   }
 }
+
+const subscribedPresence = new Set();
+
+async function safePresence(type, jid) {
+  try {
+    if (state.sock && state.connected) await state.sock.sendPresenceUpdate(type, jid);
+  } catch (err) {
+    logger.debug({ err: String(err) }, "sendPresenceUpdate falhou");
+  }
+}
+
+const inboundBatcher = createInboundBatcher({
+  debounceMs: DEBOUNCE_MS,
+  typingExtendMs: TYPING_EXTEND_MS,
+  pausedFlushMs: PAUSED_FLUSH_MS,
+  maxWaitMs: MAX_WAIT_MS,
+  onFlush: async (chatKey, items) => {
+    const sock = state.sock;
+    const merged = mergeBatchItems(items);
+    if (sock && state.connected) {
+      try {
+        await sock.readMessages(items.map((item) => item.key).filter(Boolean));
+      } catch (err) {
+        logger.debug({ err: String(err) }, "readMessages falhou");
+      }
+    }
+    await safePresence("composing", chatKey);
+    const keepTyping = setInterval(() => safePresence("composing", chatKey), 8000);
+    try {
+      await forwardInboundWebhook(merged);
+    } finally {
+      clearInterval(keepTyping);
+      await safePresence("paused", chatKey);
+    }
+  },
+});
 
 function mapDeliveryStatus(rawCode) {
   // Baileys WAMessageStatus: 0=ERROR, 1=PENDING, 2=SERVER_ACK(sent), 3=DELIVERY_ACK(delivered), 4=READ, 5=PLAYED
@@ -310,14 +414,29 @@ async function startSocket({ resetIfDead = false } = {}) {
         if (!remoteJid || remoteJid === "status@broadcast" || remoteJid.endsWith("@g.us")) continue;
         const body = extractMessageText(msg);
         if (!body) continue;
-        await forwardInboundWebhook({
+        const resolved = await resolveInboundSender(sock, msg);
+        if (!subscribedPresence.has(remoteJid)) {
+          subscribedPresence.add(remoteJid);
+          sock.presenceSubscribe(remoteJid).catch(() => subscribedPresence.delete(remoteJid));
+        }
+        inboundBatcher.add(remoteJid, {
+          key: msg.key,
           message_id: msg.key.id || crypto.randomUUID(),
-          from: normalizePhoneFromJid(remoteJid) || remoteJid,
-          chat_id: remoteJid,
+          from: resolved.from,
+          chat_id: resolved.chatId,
+          raw_remote_jid: resolved.rawRemoteJid,
           body,
           push_name: msg.pushName || "",
           timestamp: msg.messageTimestamp || null,
         });
+      }
+    });
+
+    sock.ev.on("presence.update", ({ id, presences }) => {
+      for (const [jid, data] of Object.entries(presences || {})) {
+        const presence = data?.lastKnownPresence;
+        if (presence) inboundBatcher.presence(jid, presence);
+        if (id && id !== jid && presence) inboundBatcher.presence(id, presence);
       }
     });
 

@@ -1,0 +1,309 @@
+catalog_version: "2026-12-14"
+verified_at: "2026-12-14"
+doc_url: "https://developers.google.com/maps/billing-and-pricing/sku-details/places"
+
+skus:
+  # --- Essentials (5 SKUs) ---
+  autocomplete_requests:
+    sku_id: "GP-ESS-AUTOCOMPLETE-REQ"
+    display_name: "Autocomplete Requests"
+    endpoint: "places:autocomplete"
+    category: "essentials"
+    monthly_free_limit: 10000
+    internal_monthly_limit: 9500
+    daily_default_limit: 306
+    minute_limit: 60
+    safety_margin: 0.05
+    allow_paid_overage: false
+    currency: "USD"
+    price_per_1000_after_free: 2.83
+    billing_unit: "request"
+    special_conditions: "Charged per autocomplete request when session billing conditions are not met."
+    verified_at: "2026-12-14"
+    doc_url: "https://developers.google.com/maps/billing-and-pricing/pricing"
+    enabled: true
+
+  autocomplete_session_usage:
+    sku_id: "GP-ESS-AUTOCOMPLETE-SESSION"
+    display_name: "Autocomplete Session Usage"
+    endpoint: "places:autocomplete"
+    category: "essentials"
+    monthly_free_limit: null
+    internal_monthly_limit: null
+    daily_default_limit: 500
+    minute_limit: 60
+    safety_margin: 0.0
+    allow_paid_overage: false
+    currency: "USD"
+    price_per_1000_after_free: 0.0
+    billing_unit: "session"
+    special_conditions: "Free only when paired with a valid sessionToken and concluded by Place Details in the same session."
+    verified_at: "2026-12-14"
+    doc_url: "https://developers.google.com/maps/documentation/places/web-service/usage-and-billing"
+    enabled: true
+
+  place_details_ids_only:
+    sku_id: "GP-ESS-DETAILS-IDS"
+    display_name: "Place Details — IDs Only"
+    endpoint: "places/{place_id}"
+    category: "ids_only"
+    monthly_free_limit: null
+    internal_monthly_limit: null
+    daily_default_limit: 1000
+    minute_limit: 60
+    safety_margin: 0.0
+    allow_paid_overage: false
+    currency: "USD"
+    price_per_1000_after_free: 0.0
+    billing_unit: "request"
+    special_conditions: "Unlimited free tier only when FieldMask contains strictly ID/name fields."
+    verified_at: "2026-12-14"
+    doc_url: "https://developers.google.com/maps/billing-and-pricing/pricing"
+    enabled: true
+
+  place_details_essentials:
+    sku_id: "GP-ESS-DETAILS-BASIC"
+    display_name: "Place Details — Essentials"
+    endpoint: "places/{place_id}"
+    category: "essentials"
+    monthly_free_limit: 10000
+    internal_monthly_limit: 9500
+    daily_default_limit: 306
+    minute_limit: 60
+    safety_margin: 0.05
+    allow_paid_overage: false
+    currency: "USD"
+    price_per_1000_after_free: 5.00
+    billing_unit: "request"
+    special_conditions: "Applies to Essentials fields (formattedAddress, location, viewport, plusCode, addressComponents)."
+    verified_at: "2026-12-14"
+    doc_url: "https://developers.google.com/maps/billing-and-pricing/pricing"
+    enabled: true
+
+  text_search_ids_only:
+    sku_id: "GP-ESS-TEXT-IDS"
+    display_name: "Text Search — IDs Only"
+    endpoint: "places:searchText"
+    category: "ids_only"
+    monthly_free_limit: null
+    internal_monthly_limit: null
+    daily_default_limit: 1000
+    minute_limit: 60
+    safety_margin: 0.0
+    allow_paid_overage: false
+    currency: "USD"
+    price_per_1000_after_free: 0.0
+    billing_unit: "request"
+    special_conditions: "Unlimited free tier only when FieldMask contains strictly places.id/places.name/nextPageToken."
+    verified_at: "2026-12-14"
+    doc_url: "https://developers.google.com/maps/billing-and-pricing/pricing"
+    enabled: true
+
+  # --- Pro (3 SKUs) ---
+  nearby_search_pro:
+    sku_id: "GP-PRO-NEARBY"
+    display_name: "Nearby Search Pro"
+    endpoint: "places:searchNearby"
+    category: "pro"
+    monthly_free_limit: 5000
+    internal_monthly_limit: 4750
+    daily_default_limit: 153
+    minute_limit: 30
+    safety_margin: 0.05
+    allow_paid_overage: false
+    currency: "USD"
+    price_per_1000_after_free: 32.00
+    billing_unit: "request"
+    special_conditions: "Billed at highest tier among requested FieldMask fields."
+    verified_at: "2026-12-14"
+    doc_url: "https://developers.google.com/maps/billing-and-pricing/pricing"
+    enabled: true
+
+  place_details_pro:
+    sku_id: "GP-PRO-DETAILS"
+    display_name: "Place Details Pro"
+    endpoint: "places/{place_id}"
+    category: "pro"
+    monthly_free_limit: 5000
+    internal_monthly_limit: 4750
+    daily_default_limit: 153
+    minute_limit: 30
+    safety_margin: 0.05
+    allow_paid_overage: false
+    currency: "USD"
+    price_per_1000_after_free: 17.00
+    billing_unit: "request"
+    special_conditions: "Billed at highest tier among requested FieldMask fields."
+    verified_at: "2026-12-14"
+    doc_url: "https://developers.google.com/maps/billing-and-pricing/pricing"
+    enabled: true
+
+  text_search_pro:
+    sku_id: "GP-PRO-TEXT"
+    display_name: "Text Search Pro"
+    endpoint: "places:searchText"
+    category: "pro"
+    monthly_free_limit: 5000
+    internal_monthly_limit: 4750
+    daily_default_limit: 153
+    minute_limit: 30
+    safety_margin: 0.05
+    allow_paid_overage: false
+    currency: "USD"
+    price_per_1000_after_free: 32.00
+    billing_unit: "request"
+    special_conditions: "Billed at highest tier among requested FieldMask fields."
+    verified_at: "2026-12-14"
+    doc_url: "https://developers.google.com/maps/billing-and-pricing/pricing"
+    enabled: true
+
+  # --- Enterprise (7 SKUs) ---
+  nearby_search_enterprise:
+    sku_id: "GP-ENT-NEARBY"
+    display_name: "Nearby Search Enterprise"
+    endpoint: "places:searchNearby"
+    category: "enterprise"
+    monthly_free_limit: 1000
+    internal_monthly_limit: 950
+    daily_default_limit: 30
+    minute_limit: 15
+    safety_margin: 0.05
+    allow_paid_overage: false
+    currency: "USD"
+    price_per_1000_after_free: 35.00
+    billing_unit: "request"
+    special_conditions: "Triggered when requesting websiteUri, phone, rating, userRatingCount, or openingHours."
+    verified_at: "2026-12-14"
+    doc_url: "https://developers.google.com/maps/billing-and-pricing/pricing"
+    enabled: true
+
+  place_details_enterprise:
+    sku_id: "GP-ENT-DETAILS"
+    display_name: "Place Details Enterprise"
+    endpoint: "places/{place_id}"
+    category: "enterprise"
+    monthly_free_limit: 1000
+    internal_monthly_limit: 950
+    daily_default_limit: 30
+    minute_limit: 15
+    safety_margin: 0.05
+    allow_paid_overage: false
+    currency: "USD"
+    price_per_1000_after_free: 20.00
+    billing_unit: "request"
+    special_conditions: "Triggered when requesting websiteUri, phone, rating, userRatingCount, or openingHours."
+    verified_at: "2026-12-14"
+    doc_url: "https://developers.google.com/maps/billing-and-pricing/pricing"
+    enabled: true
+
+  text_search_enterprise:
+    sku_id: "E967-44BC-B44D"
+    display_name: "Text Search Enterprise"
+    endpoint: "places:searchText"
+    category: "enterprise"
+    monthly_free_limit: 1000
+    internal_monthly_limit: 950
+    daily_default_limit: 30
+    minute_limit: 15
+    safety_margin: 0.05
+    allow_paid_overage: false
+    currency: "USD"
+    price_per_1000_after_free: 35.00
+    billing_unit: "request"
+    special_conditions: "Triggered when requesting websiteUri, phone, rating, userRatingCount, or openingHours."
+    verified_at: "2026-12-14"
+    doc_url: "https://developers.google.com/maps/billing-and-pricing/pricing"
+    enabled: true
+
+  nearby_search_enterprise_atmosphere:
+    sku_id: "GP-ENT-ATM-NEARBY"
+    display_name: "Nearby Search Enterprise + Atmosphere"
+    endpoint: "places:searchNearby"
+    category: "enterprise_atmosphere"
+    monthly_free_limit: 1000
+    internal_monthly_limit: 950
+    daily_default_limit: 30
+    minute_limit: 10
+    safety_margin: 0.05
+    allow_paid_overage: false
+    currency: "USD"
+    price_per_1000_after_free: 40.00
+    billing_unit: "request"
+    special_conditions: "Triggered by Atmosphere fields (reviews, editorialSummary, dineIn, etc.)."
+    verified_at: "2026-12-14"
+    doc_url: "https://developers.google.com/maps/billing-and-pricing/pricing"
+    enabled: true
+
+  place_details_enterprise_atmosphere:
+    sku_id: "GP-ENT-ATM-DETAILS"
+    display_name: "Place Details Enterprise + Atmosphere"
+    endpoint: "places/{place_id}"
+    category: "enterprise_atmosphere"
+    monthly_free_limit: 1000
+    internal_monthly_limit: 950
+    daily_default_limit: 30
+    minute_limit: 10
+    safety_margin: 0.05
+    allow_paid_overage: false
+    currency: "USD"
+    price_per_1000_after_free: 25.00
+    billing_unit: "request"
+    special_conditions: "Triggered by Atmosphere fields (reviews, editorialSummary, dineIn, etc.)."
+    verified_at: "2026-12-14"
+    doc_url: "https://developers.google.com/maps/billing-and-pricing/pricing"
+    enabled: true
+
+  text_search_enterprise_atmosphere:
+    sku_id: "GP-ENT-ATM-TEXT"
+    display_name: "Text Search Enterprise + Atmosphere"
+    endpoint: "places:searchText"
+    category: "enterprise_atmosphere"
+    monthly_free_limit: 1000
+    internal_monthly_limit: 950
+    daily_default_limit: 30
+    minute_limit: 10
+    safety_margin: 0.05
+    allow_paid_overage: false
+    currency: "USD"
+    price_per_1000_after_free: 40.00
+    billing_unit: "request"
+    special_conditions: "Triggered by Atmosphere fields (reviews, editorialSummary, dineIn, etc.)."
+    verified_at: "2026-12-14"
+    doc_url: "https://developers.google.com/maps/billing-and-pricing/pricing"
+    enabled: true
+
+  place_details_photos:
+    sku_id: "GP-ENT-PHOTOS"
+    display_name: "Place Details Photos"
+    endpoint: "places/{place_id}/photos/{photo}/media"
+    category: "photos"
+    monthly_free_limit: 1000
+    internal_monthly_limit: 950
+    daily_default_limit: 30
+    minute_limit: 10
+    safety_margin: 0.05
+    allow_paid_overage: false
+    currency: "USD"
+    price_per_1000_after_free: 7.00
+    billing_unit: "photo_media"
+    special_conditions: "Disallowed unless explicitly authorized; never auto-fetched."
+    verified_at: "2026-12-14"
+    doc_url: "https://developers.google.com/maps/billing-and-pricing/pricing"
+    enabled: true
+
+adjacent_disabled_services:
+  places_aggregate:
+    enabled: false
+    reason: "Disabled by zero-cost policy until explicit functional requirement."
+  places_ui_kit:
+    enabled: false
+    reason: "Disabled by zero-cost policy until explicit functional requirement."
+  geocoding:
+    enabled: false
+    reason: "Use Nominatim/OSM free geocoding instead."
+  geolocation:
+    enabled: false
+    reason: "Disabled by zero-cost policy."
+  address_validation:
+    enabled: false
+    reason: "Disabled by zero-cost policy."

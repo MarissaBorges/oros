@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import sqlite3
 from dataclasses import dataclass
@@ -30,6 +31,15 @@ class DiscoveryCandidate(BaseContract):
     state: str | None = None
     country: str | None = None
     public_contact_name: str | None = None
+    address: str | None = None
+    phone: str | None = None
+    maps_url: str | None = None
+    maps_category: str | None = None
+    maps_rating: float | None = None
+    maps_reviews_count: int | None = None
+    email: str | None = None
+    social_profiles: dict[str, str] = Field(default_factory=dict)
+    snippet: str | None = None
     quality: float = Field(default=0.5, ge=0, le=1)
 
 
@@ -64,7 +74,7 @@ class WebSearchConnector:
         call = {"type": "function", "function": {"name": "web_search", "arguments": json.dumps({
             "query": query, "max_results": min(limit, 20)})}}
         observation = self.tools.execute(call, allowed_names={"web_search"}, task_id=task_id, specialist="knowledge")
-        if observation.status != "completed" or not observation.allowed:
+        if observation.status not in ("completed", "partially_completed") or not observation.allowed:
             raise RuntimeError(observation.error or f"web_search gateway status: {observation.status}")
         payload = observation.result
         if isinstance(payload, str):
@@ -91,6 +101,7 @@ class DiscoveryEngine:
         self.repository = repository
         self.config = config
         self.connectors: dict[str, DiscoveryConnector] = {}
+        self._hit_extras: dict[tuple[str, str], dict[str, Any]] = {}
         for connector in connectors or []:
             self.register(connector)
 
@@ -104,7 +115,8 @@ class DiscoveryEngine:
             raise RuntimeError("Spector is disabled")
 
     def start(self, campaign_id: str, *, sources: list[str], max_queries: int = 5,
-              max_candidates: int = 20, excluded_domains: list[str] | None = None) -> str:
+              max_candidates: int = 20, excluded_domains: list[str] | None = None,
+              filters: dict[str, Any] | None = None) -> str:
         self._require_enabled()
         if not 1 <= max_queries <= 20 or not 1 <= max_candidates <= 100:
             raise ValueError("Discovery limits out of range")
@@ -113,21 +125,40 @@ class DiscoveryEngine:
         campaign = self.repository.get(Campaign, campaign_id)
         if campaign is None or campaign.status != "active":
             raise ValueError("Active campaign required")
-        terms = campaign.target_business_types or [campaign.target_market]
+        filters_map = filters or {}
+        is_offer_search = bool(
+            filters_map.get("only_offer_eligible")
+            or filters_map.get("offer_mode")
+            or filters_map.get("website_filter") in ("without_website", "social_only")
+        )
+        terms = campaign.target_business_types or ([campaign.target_market] if campaign.target_market else [])
         terms = [term.strip() for term in terms if term and term.strip()]
         if not terms:
-            raise ValueError("Campaign requires a target segment or market")
+            if is_offer_search:
+                terms = [""]
+            else:
+                raise ValueError("Campaign requires a target segment or market")
         region = campaign.target_region.strip()
-        plan = [(source, " ".join(part for part in (term, campaign.target_market, region) if part).strip())
-                for term in terms for source in sources]
+        generic_markets = {"empresas locais", "empresas b2b locais", "empresas"}
+        plan: list[tuple[str, str]] = []
+        for term in terms:
+            market_part = campaign.target_market.strip()
+            if not market_part or market_part.casefold() == term.casefold():
+                market_part = ""
+            elif is_offer_search and not term and market_part.casefold() in generic_markets:
+                market_part = ""
+            query_text = " ".join(part for part in (term, market_part, region) if part).strip() or "Brasil"
+            for source in sources:
+                plan.append((source, query_text))
         plan = list(dict.fromkeys(plan))[:max_queries]
         excluded = sorted({_domain(value) for value in (excluded_domains or []) if value})
+        filters_json = json.dumps(filters or {}, ensure_ascii=False)
         run_id, now = make_id("spd"), utc_now().isoformat()
         with self.repository.db.transaction() as conn:
             conn.execute("""INSERT INTO spector_discovery_run
-                (id,campaign_id,status,max_queries,max_candidates,excluded_domains_json,created_at,updated_at)
-                VALUES (?,?,'ready',?,?,?,?,?)""",
-                (run_id, campaign_id, max_queries, max_candidates, json.dumps(excluded), now, now))
+                (id,campaign_id,status,max_queries,max_candidates,excluded_domains_json,filters_json,created_at,updated_at)
+                VALUES (?,?,'ready',?,?,?,?,?,?)""",
+                (run_id, campaign_id, max_queries, max_candidates, json.dumps(excluded), filters_json, now, now))
             conn.executemany("""INSERT INTO spector_discovery_query
                 (id,run_id,position,source_name,query_text,status) VALUES (?,?,?,?,?,'pending')""",
                 [(make_id("spq"), run_id, index, source, query) for index, (source, query) in enumerate(plan)])
@@ -140,6 +171,8 @@ class DiscoveryEngine:
                 raise ValueError("Discovery run not found")
             result = dict(row)
             result["excluded_domains"] = json.loads(result.pop("excluded_domains_json"))
+            raw_filters = result.pop("filters_json", "{}")
+            result["filters"] = json.loads(raw_filters) if raw_filters else {}
             result["queries"] = [dict(item) for item in conn.execute(
                 "SELECT * FROM spector_discovery_query WHERE run_id=? ORDER BY position", (run_id,))]
             return result
@@ -147,8 +180,15 @@ class DiscoveryEngine:
     def hits(self, run_id: str) -> list[dict[str, Any]]:
         self.get_run(run_id)
         with self.repository.db.connect() as conn:
-            return [dict(row) for row in conn.execute(
+            rows = [dict(row) for row in conn.execute(
                 "SELECT * FROM spector_discovery_hit WHERE run_id=? ORDER BY discovered_at,id", (run_id,))]
+        for row in rows:
+            extra = self._hit_extras.get((run_id, row.get("fingerprint", "")))
+            if extra:
+                for key, val in extra.items():
+                    if val is not None and not row.get(key):
+                        row[key] = val
+        return rows
 
     def pause(self, run_id: str) -> None:
         self._set_status(run_id, {"ready", "running"}, "paused")
@@ -209,7 +249,12 @@ class DiscoveryEngine:
             return self.get_run(run_id)
         try:
             connector = self.connectors[source_name]
-            candidates = connector.search(query_text, min(remaining, 20), task_id=run_id)
+            raw_filters = run["filters_json"] if "filters_json" in run.keys() else "{}"
+            run_filters = json.loads(raw_filters) if raw_filters else {}
+            if "geo" in inspect.signature(connector.search).parameters:
+                candidates = connector.search(query_text, min(remaining, 20), task_id=run_id, geo=run_filters)
+            else:
+                candidates = connector.search(query_text, min(remaining, 20), task_id=run_id)
             if not isinstance(candidates, list):
                 raise ValueError("Discovery connector must return a list")
             for raw in candidates[:remaining]:
@@ -303,3 +348,15 @@ class DiscoveryEngine:
                  decision, utc_now().isoformat()))
             conn.execute("UPDATE spector_discovery_run SET candidate_count=candidate_count+1,updated_at=? WHERE id=?",
                          (utc_now().isoformat(), run_id))
+            self._hit_extras[(run_id, fingerprint)] = {
+                "address": item.address,
+                "phone": item.phone,
+                "maps_url": item.maps_url,
+                "maps_category": item.maps_category,
+                "maps_rating": item.maps_rating,
+                "maps_reviews_count": item.maps_reviews_count,
+                "document_number": item.document_number,
+                "email": item.email,
+                "social_profiles": dict(item.social_profiles),
+                "snippet": item.snippet,
+            }

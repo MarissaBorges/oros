@@ -69,6 +69,7 @@ Para operar com serviço local do bot WhatsApp Web em vez do adaptador simulado:
   - Token de autenticação do bot (padrão `SPECTOR_WHATSAPP_BOT_TOKEN`).
   - Segredo HMAC para validação do webhook de entrada (padrão `SPECTOR_WHATSAPP_WEBHOOK_SECRET`), verificado via cabeçalho `X-Spector-Signature: sha256=<hmac_hex>` em `POST /api/spector/channels/whatsapp/webhook`.
 - Nunca envie mensagens iniciais sem token de aprovação válido (`spector_send_approval`), `expected_content_sha256` idêntico ao rascunho revisado e liberação da `OutreachPolicyGuard`.
+- **Recepção e resposta automática via IA:** o webhook encaminha mensagens com resolução de `@lid` para número real (`resolveInboundSender`), aplica normalização BR (`55` + 9º dígito) e responde automaticamente via `SpectorInference` (`InferenceRuntime` do O.R.O.S.) isolado exclusivamente ao catálogo e contexto da conversa no Spector. Consulte detalhes completos em [WHATSAPP_INBOUND_AI.md](WHATSAPP_INBOUND_AI.md).
 
 ## 4. Proteção contra bloqueios, opt-out e LGPD
 

@@ -13,6 +13,7 @@ from backend.contracts.common import make_id, utc_now
 from backend.infrastructure.persistence.database import SQLiteDatabase
 
 from . import models
+from .business.evidence import filter_persistable_attributes
 
 
 TABLES: dict[type[models.Entity], str] = {
@@ -35,7 +36,7 @@ JSON_FIELDS = {
     "missing_information", "personalization_context", "current_agent_state", "metadata",
     "problems_solved", "benefits", "deliverables", "requirements", "limitations",
     "case_studies", "sales_arguments", "objections", "responses_to_objections",
-    "keywords", "snapshot",
+    "keywords", "snapshot", "partners", "enrichment_sources", "field_attributes",
 }
 LINKS = {models.Campaign: ("service_ids", "spector_campaign_service", "campaign_id", "service_id"),
          models.ProblemHypothesis: ("supporting_evidence", "spector_hypothesis_evidence", "hypothesis_id", "evidence_id")}
@@ -107,6 +108,7 @@ class SpectorRepository:
         if isinstance(record, models.Company):
             data["document_key"] = _document_key(record.document_number)
             data["website_domain"] = _domain(record.website)
+            data["field_attributes"] = filter_persistable_attributes(data.get("field_attributes") or {})
         for field in JSON_FIELDS & data.keys():
             data[field + "_json"] = json.dumps(data.pop(field), ensure_ascii=False, sort_keys=True)
         with self.db.transaction() as conn:
@@ -157,7 +159,9 @@ class SpectorRepository:
         payload = {}
         for field in record_type.model_fields:
             if field in JSON_FIELDS:
-                payload[field] = json.loads(row[field + "_json"])
+                raw_json = row[field + "_json"] if (field + "_json") in row.keys() else None
+                default_val = "{}" if field in ("target_profile", "configuration", "social_profiles", "personalization_context", "current_agent_state", "metadata", "snapshot", "field_attributes") else "[]"
+                payload[field] = json.loads(raw_json or default_val)
             elif field in LINKS.get(record_type, ())[:1]:
                 _, link_table, owner_col, target_col = LINKS[record_type]
                 payload[field] = [r[0] for r in conn.execute(f"SELECT {target_col} FROM {link_table} WHERE {owner_col}=? ORDER BY {target_col}", (record_id,))]

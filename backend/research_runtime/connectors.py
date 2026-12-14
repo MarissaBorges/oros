@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus, urlparse
 from urllib.request import Request, urlopen
@@ -25,6 +27,21 @@ def _validate_url(url: str) -> str:
     from backend.tools.web import validate_public_http_url
 
     return validate_public_http_url(url)
+
+
+def _read_env_secret(key: str) -> str:
+    val = (os.environ.get(key) or "").strip()
+    if val:
+        return val
+    try:
+        from dotenv import dotenv_values
+
+        env_path = Path(__file__).resolve().parents[2] / ".env"
+        if env_path.is_file():
+            return str(dotenv_values(env_path).get(key) or "").strip()
+    except Exception:
+        pass
+    return ""
 
 
 class SearchResult:
@@ -63,12 +80,16 @@ class SearchConnector:
         *,
         config_manager: ConfigManager | None = None,
         searxng_url: str | None = None,
+        tavily_api_key: str | None = None,
         timeout: float = 20.0,
         max_results: int = 8,
     ) -> None:
         self.config_manager = config_manager
         self.timeout = timeout
         self.max_results = max_results
+        self.tavily_api_key = (
+            tavily_api_key if tavily_api_key is not None else _read_env_secret("TAVILY_API_KEY")
+        ).strip()
         if searxng_url is not None:
             self.searxng_url = searxng_url.rstrip("/")
         elif config_manager is not None:
@@ -89,21 +110,69 @@ class SearchConnector:
             return False
 
     def search(self, query: str, limit: int | None = None) -> list[SearchResult]:
-        """Busca consultas no SearXNG; fallback para DuckDuckGo se indisponível.
+        """Busca consultas no SearXNG; fallback para Tavily e DuckDuckGo se indisponível.
 
         Nunca lança exceção: se todas as fontes falharem, retorna lista vazia
         para que a pesquisa continue sem quebrar o fluxo do Answer Engine.
         """
+        if self._is_offline_strict():
+            return []
         limit = limit or self.max_results
         # SearXNG primário (estruturado, sem scraping de DOM alheio)
         try:
-            return self._search_searxng(query, limit)
-        except Exception as exc:  # noqa: BLE001
-            # Fallback para o scraping direto do DDG (mesmo comportamento legado)
+            searx_results = self._search_searxng(query, limit)
+            if searx_results:
+                return searx_results
+        except Exception:  # noqa: BLE001
+            pass
+
+        if self.tavily_api_key:
             try:
-                return self._search_ddg(query, limit)
+                tavily_results = self._search_tavily(query, limit)
+                if tavily_results:
+                    return tavily_results
             except Exception:  # noqa: BLE001
-                return []
+                pass
+
+        # Fallback para o scraping direto do DDG (mesmo comportamento legado)
+        try:
+            return self._search_ddg(query, limit)
+        except Exception:  # noqa: BLE001
+            return []
+
+    def _search_tavily(self, query: str, limit: int) -> list[SearchResult]:
+        url = _validate_url("https://api.tavily.com/search")
+        payload = {
+            "api_key": self.tavily_api_key,
+            "query": query,
+            "max_results": min(limit, 10),
+            "search_depth": "basic",
+        }
+        with httpx.Client(timeout=min(self.timeout, 12.0)) as client:
+            resp = client.post(url, json=payload, headers={"User-Agent": "OROSResearch/1.0"})
+            resp.raise_for_status()
+            data = resp.json()
+
+        results: list[SearchResult] = []
+        for item in (data.get("results") or [])[:limit]:
+            if not isinstance(item, dict):
+                continue
+            raw_url = str(item.get("url") or "").strip()
+            try:
+                safe_url = _validate_url(raw_url)
+            except Exception:
+                continue
+            title = str(item.get("title") or safe_url).strip() or safe_url
+            snippet = str(item.get("content") or item.get("snippet") or "").strip()
+            results.append(
+                SearchResult(
+                    title=title,
+                    url=safe_url,
+                    snippet=snippet,
+                    source="tavily",
+                )
+            )
+        return results
 
     def _search_searxng(self, query: str, limit: int) -> list[SearchResult]:
         url = f"{self.searxng_url}/search"
