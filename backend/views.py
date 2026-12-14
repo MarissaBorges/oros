@@ -1,4 +1,5 @@
 import json
+import itertools
 import logging
 import mimetypes
 import os
@@ -46,6 +47,7 @@ from .voice import (
     warmup_stt_async,
     warmup_tts_async,
 )
+from .voice_manager import get_voice_configuration_manager, get_voice_manager
 from .wake_daemon import read_wake_status, start_wake_daemon_process, stop_wake_daemon_process
 from .warroom import start_war_room
 
@@ -567,14 +569,23 @@ def guardian_requests(request):
     approved = bool(payload.get("approved", False))
     if not action:
         return JsonResponse({"error": "Action is required."}, status=400)
-    return JsonResponse({"ok": True, **guardian.authorize(action, resource, approved=approved, reason=str(payload.get("reason", "")))})
+    return JsonResponse({"ok": True, **guardian.authorize(action, resource, approved=approved, reason=str(payload.get("reason", "")), require_approval=bool(payload.get("require_approval", False)))})
 
 
 @csrf_exempt
 def guardian_approve(request, record_id):
     if request.method != "POST":
         return JsonResponse({"error": "Use POST."}, status=405)
-    return JsonResponse(Guardian().approve(record_id))
+    result = Guardian().approve(record_id)
+    return JsonResponse(result, status=200 if result["ok"] else 409)
+
+
+@csrf_exempt
+def guardian_reject(request, record_id):
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST."}, status=405)
+    result = Guardian().reject(record_id)
+    return JsonResponse(result, status=200 if result["ok"] else 404)
 
 
 def context_active(request):
@@ -890,16 +901,30 @@ def code_job_detail(request, job_id):
 
 
 def voice_status_view(request):
-    return JsonResponse(voice_status())
+    status = voice_status()
+    active = get_voice_configuration_manager().get()
+    status.setdefault("tts", {})["active_voice"] = active.voice_id
+    status["active_voice_config"] = active.model_dump()
+    return JsonResponse(status)
 
 
 @csrf_exempt
 def voice_config_view(request):
     if request.method == "GET":
-        return JsonResponse({"ok": True, **load_voice_config()})
+        active = get_voice_configuration_manager().get()
+        return JsonResponse({"ok": True, **load_voice_config(),
+                             "voice": active.voice_id, "rate": active.rate_percent,
+                             "active_voice_config": active.model_dump()})
     if request.method != "POST":
         return JsonResponse({"error": "Use GET or POST."}, status=405)
     payload = _json(request)
+    active = get_voice_configuration_manager()
+    if payload.get("voice") is not None or payload.get("rate") is not None:
+        try:
+            active.update_selection(voice_id=payload.get("voice"), rate=payload.get("rate"),
+                                    validate_capabilities=True)
+        except (ValueError, TypeError) as exc:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
     cfg = save_voice_config(
         voice=payload.get("voice"),
         rate=payload.get("rate"),
@@ -918,7 +943,7 @@ def voice_config_view(request):
                 persist=config_manager._repository is not None,
                 updated_by="voice_settings",
             )
-    return JsonResponse({"ok": True, **cfg})
+    return JsonResponse({"ok": True, **cfg, "active_voice_config": active.get().model_dump()})
 
 
 @csrf_exempt
@@ -1040,16 +1065,20 @@ def voice_speak(request):
     rate = str(payload.get("rate", "")).strip()
     if not text:
         return JsonResponse({"error": "text is required."}, status=400)
+    selected = get_voice_configuration_manager().get()
+    if (voice and voice != selected.voice_id) or (rate and rate != selected.rate_percent):
+        return JsonResponse({"ok": False, "error": "Requested voice/rate differs from Config."}, status=409)
     set_ui_voice_active(True, ttl_seconds=16.0, source="speak")
-    audio, mime, error, meta = synthesize_speech_detailed(text, voice=voice, rate=rate)
-    if error or not audio:
-        return JsonResponse({"ok": False, "error": error or "TTS falhou."}, status=503)
-    response = HttpResponse(audio, content_type=mime)
+    try:
+        result = get_voice_manager().synthesize(text)
+    except Exception as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=503)
+    response = HttpResponse(result.audio, content_type=result.mime_type)
     response["Cache-Control"] = "no-store"
-    response["X-OROS-Voice-Requested"] = str(meta.get("requested_voice", ""))
-    response["X-OROS-Voice-Used"] = str(meta.get("used_voice", ""))
-    response["X-OROS-Voice-Engine"] = str(meta.get("engine", ""))
-    response["X-OROS-Voice-Fallback"] = "1" if meta.get("fallback") else "0"
+    response["X-OROS-Voice-Requested"] = selected.voice_id
+    response["X-OROS-Voice-Used"] = result.voice_id
+    response["X-OROS-Voice-Engine"] = result.provider_id
+    response["X-OROS-Voice-Fallback"] = "0"
     return response
 
 
@@ -1069,8 +1098,21 @@ def voice_speak_stream(request):
         return JsonResponse({"error": "Use GET or POST."}, status=405)
     if not text:
         return JsonResponse({"error": "text is required."}, status=400)
+    selected = get_voice_configuration_manager().get()
+    if (voice and voice != selected.voice_id) or (rate and rate != selected.rate_percent):
+        return JsonResponse({"ok": False, "error": "Requested voice/rate differs from Config."}, status=409)
     set_ui_voice_active(True, ttl_seconds=16.0, source="speak-stream")
-    chunks, mime = stream_speech_chunks(text, voice=voice, rate=rate)
+    # Fetch the first chunk before sending headers so an immediately failed
+    # selected voice is reported as 503.
+    try:
+        stream = get_voice_manager().stream(text)
+        first = next(stream)
+    except StopIteration:
+        return JsonResponse({"ok": False, "error": "TTS returned no audio."}, status=503)
+    except Exception as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=503)
+    chunks = itertools.chain((first,), stream)
+    mime = "audio/wav" if selected.provider_id in {"piper", "simulated"} else "audio/mpeg"
     response = StreamingHttpResponse(chunks, content_type=mime)
     response["Cache-Control"] = "no-store"
     response["X-Accel-Buffering"] = "no"
@@ -1295,15 +1337,33 @@ def research_attach(request):
     if request.method != "POST":
         return JsonResponse({"error": "Use POST."}, status=405)
     payload = _json(request)
+    raw_cid = payload.get("conversation_id")
     try:
-        cid = int(payload.get("conversation_id"))
+        cid = int(raw_cid) if raw_cid is not None else None
     except (TypeError, ValueError):
-        return JsonResponse({"error": "conversation_id is required."}, status=400)
+        return JsonResponse({"error": "conversation_id is invalid."}, status=400)
     sid = str(payload.get("session_id") or "").strip()
+    if not sid:
+        return JsonResponse({"error": "session_id is required."}, status=400)
     connection = _chat_db()
     try:
-        if not connection.execute("SELECT 1 FROM conversations WHERE id=?", (cid,)).fetchone():
+        chat_bridge.ensure_tables(connection)
+        session_row = connection.execute(
+            "SELECT query,semantics,sources FROM research_sessions WHERE id=?", (sid,)
+        ).fetchone()
+        if not session_row:
+            return JsonResponse({"error": "Research session not found."}, status=404)
+        if session_row[1] not in {"success", "partial"} or not json.loads(session_row[2]):
+            return JsonResponse({"error": "A pesquisa não tem fontes disponíveis para enviar ao OROS."}, status=409)
+        if cid is not None and not connection.execute("SELECT 1 FROM conversations WHERE id=?", (cid,)).fetchone():
             return JsonResponse({"error": "Conversation not found."}, status=404)
+        if cid is None:
+            now = time.time()
+            title = f"Pesquisa: {session_row[0]}"[:120]
+            cursor = connection.execute(
+                "INSERT INTO conversations(title,created_at,updated_at) VALUES(?,?,?)", (title, now, now)
+            )
+            cid = int(cursor.lastrowid)
         if not chat_bridge.attach_session(connection, cid, sid):
             return JsonResponse({"error": "Research session not found."}, status=404)
         return JsonResponse({"ok": True, "conversation_id": cid, "session_id": sid})
@@ -1474,6 +1534,32 @@ def runtime_tasks(request):
     return JsonResponse({"ok": True, "tasks": [t.model_dump(mode="json") for t in tasks]})
 
 
+def audit_logs(request):
+    """Read operational, execution and Guardian audit records in one timeline."""
+    if request.method != "GET":
+        return JsonResponse({"ok": False, "error": "Use GET."}, status=405)
+    from .app.bootstrap import get_application
+
+    try:
+        limit = max(1, min(int(request.GET.get("limit", 200)), 1000))
+    except ValueError:
+        return JsonResponse({"ok": False, "error": "Limite inválido."}, status=400)
+    app = get_application()
+    records = []
+    for row in app.context.execution_logs.list_recent(limit=limit):
+        records.append({"source": "execution", "timestamp": row["created_at"], **row})
+    for row in app.context.logger.read_recent(limit=limit):
+        records.append({"source": "system", **row})
+    for row in Guardian().audit(limit=min(limit, 500)):
+        records.append({
+            "source": "guardian", "timestamp": datetime.fromtimestamp(row["resolved_at"] or row["created_at"]).astimezone().isoformat(),
+            "id": row["id"], "component": "guardian", "action": row["action"],
+            "status": row["status"], "details": {"resource": row["resource"], "reason": row["reason"], "risk_level": row["risk_level"]},
+        })
+    records.sort(key=lambda row: row.get("timestamp") or "", reverse=True)
+    return JsonResponse({"ok": True, "logs": records[:limit]})
+
+
 @csrf_exempt
 def runtime_task_submit(request):
     """Submit an approved user task to the serialized Antigravity queue."""
@@ -1538,10 +1624,15 @@ def runtime_task_submit(request):
         return JsonResponse({"ok": False, "error": "O projeto precisa ser um diretório."}, status=400)
 
     app = get_application()
+    if approval_id:
+        existing = next((item for item in app.background_runtime.list_tasks()
+                         if item.metadata.get("guardian_id") == approval_id), None)
+        if existing is not None:
+            return JsonResponse({"ok": True, "enqueued": False, "task": existing.model_dump(mode="json")}, status=200)
     req = AntigravityTaskRequest(
         prompt=prompt,
         project_dir=str(project_path),
-        mode="accept-edits",
+        mode="accept-edits" if permission > PermissionLevel.P1 else "plan",
         sandbox=True,
         timeout_seconds=900,
     )
@@ -1557,10 +1648,20 @@ def runtime_task_submit(request):
             "guardian_id": approval_id or None,
         },
     )
+    # Guardian approves the human-facing request; the execution gateway requires a
+    # separate, single-use approval bound to the exact tool arguments and task ID.
+    gateway_approval_id = None
+    if permission > PermissionLevel.P1:
+        gateway_approval_id = app.approval_manager.request(
+            "antigravity_execute", "shell", PermissionLevel.P2,
+            req.model_dump(exclude_none=True), task.id,
+        )
+        if not app.approval_manager.approve(gateway_approval_id, approved_by="tasks_ui"):
+            return JsonResponse({"ok": False, "error": "Não foi possível vincular a aprovação ao gateway."}, status=409)
     queued, enqueued = app.background_runtime.submit_task(
         task,
         handler_name="antigravity_task",
-        handler_args={"request": req.model_dump(mode="json"), "approval_id": approval_id or None},
+        handler_args={"request": req.model_dump(mode="json", exclude_none=True), "approval_id": gateway_approval_id},
         dedup_key=None,
         recoverable=True,
         idempotent=False,

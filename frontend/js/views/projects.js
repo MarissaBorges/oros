@@ -1,6 +1,7 @@
 /* Module 03: Projects & Workspaces (Real /api/projects + /api/code/agy + /api/code/task + /api/war-room) */
 
 import { apiGet, apiPost } from "../api-client.js";
+import { animateInlineReveal, animateStagger } from "../motion.js";
 
 export function render(container, { store, lifeState, shell, esc }) {
   let filter = "all";
@@ -187,6 +188,7 @@ export function render(container, { store, lifeState, shell, esc }) {
       btn.addEventListener("click", () => {
         filter = btn.getAttribute("data-proj-filter");
         draw();
+        animateStagger(container, ".panel-selectable", store, { stepMs: 22, maxItems: 8, duration: 220, y: 8 });
       });
     });
 
@@ -198,7 +200,11 @@ export function render(container, { store, lifeState, shell, esc }) {
       inp?.setSelectionRange(query.length, query.length);
     });
 
-    container.querySelector("#proj-new-toggle")?.addEventListener("click", () => { showForm = !showForm; draw(); });
+    container.querySelector("#proj-new-toggle")?.addEventListener("click", () => {
+      showForm = !showForm;
+      draw();
+      if (showForm) animateInlineReveal(container.querySelector("#proj-new-form"), store, { y: -8, duration: 220 });
+    });
     container.querySelector("#proj-new-cancel")?.addEventListener("click", () => { showForm = false; draw(); });
     container.querySelector("#proj-new-form")?.addEventListener("submit", (e) => {
       e.preventDefault();

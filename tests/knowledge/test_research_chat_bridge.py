@@ -98,6 +98,30 @@ def test_research_attaches_and_chat_stream_retrieves_references(tmp_path, monkey
     assert history["messages"][-1]["payload"]["sources"][0]["title"] == "Solar paper"
 
 
+def test_research_attach_creates_chat_only_for_usable_session(tmp_path, monkeypatch):
+    from backend import views
+
+    monkeypatch.setattr(views, "CHAT_DB", tmp_path / "chat.sqlite3")
+    client = Client()
+    unavailable = ResearchSession(id="empty-1", query="sem fontes", status="completed", semantics="unavailable")
+    views._save_research_session(unavailable)
+    rejected = client.post("/api/research/attach", data=json.dumps({"session_id": unavailable.id}),
+                           content_type="application/json")
+    assert rejected.status_code == 409
+    assert client.get("/api/chat/history").json()["conversations"] == []
+
+    session = ResearchSession(id="usable-1", query="energia solar", status="completed", semantics="success")
+    session.sources = [ExtractedSource(url="https://example.org/solar", title="Solar", snippet="Energia solar",
+                                       text="Estudo sobre energia solar.", source="openalex")]
+    views._save_research_session(session)
+    attached = client.post("/api/research/attach", data=json.dumps({"session_id": session.id}),
+                           content_type="application/json")
+    assert attached.status_code == 200
+    cid = attached.json()["conversation_id"]
+    with sqlite3.connect(views.CHAT_DB) as conn:
+        assert chat_bridge.session_ids(conn, cid) == [session.id]
+
+
 def test_explicit_chat_research_creates_persistent_conversation(tmp_path, monkeypatch):
     from backend import views
 

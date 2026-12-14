@@ -13,11 +13,11 @@ export const MODULES = [
   { id: "research", label: "Research", icon: "science", subtitle: "KNOWLEDGE MODE · CHECKPOINTS SHA-256" },
   { id: "focus", label: "Focus", icon: "center_focus_strong", subtitle: "FOCO & COMPROMISSOS · ESCUDO COGNITIVO" },
   { id: "tasks", label: "Tasks", icon: "checklist", subtitle: "EXECUTION GATEWAY · GUARDIAN P0 A P4" },
-  { id: "pulse", label: "Pulse", icon: "timeline", subtitle: "EVENT BUS 14.8 Hz · TELEMETRIA EM TEMPO REAL" },
   { id: "memory", label: "Memory", icon: "neurology", subtitle: "SQLITE FTS5 · MEMÓRIA DE TRABALHO E APRENDIZAGEM" },
   { id: "command", label: "Command", icon: "terminal", subtitle: "TERMINAL SANDBOX · ALLOWLIST EXECUTION GATEWAY" },
   { id: "automations", label: "Automations", icon: "account_tree", subtitle: "SPECTOR, MÓDULOS O.R.O.S. & FLUXOS LOCAIS" },
   { id: "chat", label: "Chat", icon: "forum", subtitle: "CONVERSAS · PERSONA O.R.O.S. (SENHOR)" },
+  { id: "activity", label: "Activity", icon: "receipt_long", subtitle: "AUDITORIA · EXECUÇÕES · NOTIFICAÇÕES" },
   { id: "system", label: "System", icon: "monitoring", subtitle: "TELEMETRIA DO COMPUTADOR LOCAL" },
   { id: "config", label: "Config", icon: "tune", subtitle: "OROS STUDIO · TEMAS, VOZ, IA & GUARDIAN" },
 ];
@@ -100,7 +100,7 @@ function createSeedState() {
       colorblindMode: "none",
       cornerTicks: true,
       voiceProfile: "piper-faber",
-      speechRate: 1.0,
+      speechRate: 1.02,
       wakeWord: true,
       aiMode: "hybrid",
       aiProvider: "ollama-local",
@@ -412,6 +412,8 @@ Relacionado: [[Benchmark-GTX1650-Qwen.md]].`,
       pomodoroCount: 0,
       timerFloating: false,
       timerPosition: null,
+      background: "mountains",
+      timerStyle: "ring",
       ambient: "silent",
       shieldMuteNotifs: true,
       shieldPauseLowPriority: true,
@@ -422,13 +424,7 @@ Relacionado: [[Benchmark-GTX1650-Qwen.md]].`,
       ],
     },
     tasks: [],
-    pulseEvents: [
-      { id: "ev-1", time: "19:52:10", source: "CORE", name: "core.heartbeat", corr: "corr_9a4f1c", latencyMs: 1.4, payload: { freq_hz: 14.8, state: "idle", vram_gb: 2.6 } },
-      { id: "ev-2", time: "19:50:44", source: "VAULT", name: "vault.fts5.sync", corr: "corr_3c18b2", latencyMs: 6.2, payload: { notes: 128, path: "/home/borges/minha-mente" } },
-      { id: "ev-3", time: "19:48:19", source: "GUARDIAN", name: "approval.requested", corr: "corr_7d20e5", latencyMs: 2.1, payload: { task_id: "t2", level: "P2", target: "vault_write" } },
-      { id: "ev-4", time: "19:44:03", source: "VOICE", name: "wake.daemon.ready", corr: "corr_1f88a9", latencyMs: 18.0, payload: { service: "oros-wake.service", backend: "pipewire" } },
-      { id: "ev-5", time: "19:39:27", source: "PROJECTS", name: "agy.session.checked", corr: "corr_5b02d4", latencyMs: 11.3, payload: { cli: "agy 1.5.17", workspace: "/home/borges/dev/oros" } },
-    ],
+    pulseEvents: [],
     memories: [
       { id: "m1", tier: "Semântica", kind: "PREFERÊNCIA", confidence: 99, title: "Tratamento formal como 'Senhor'", body: "O.R.O.S. dirige-se sempre ao operador como 'Senhor', em tom direto, competente e conciso (1 a 2 frases curtas no modo voz).", source: "PRODUCT.md · Persona", pinned: true },
       { id: "m2", tier: "Semântica", kind: "FATO TÉCNICO", confidence: 98, title: "Limite físico GTX 1650 (4 GB VRAM)", body: "Orquestrador residente qwen2.5:3b (num_ctx=4096) via Ollama CUDA; InferenceManager coordena fila com Faster-Whisper.", source: "ADR-0003 · Hardware", pinned: true },
@@ -644,7 +640,6 @@ class OrosStore {
       scanlines: Boolean(p.scanlines),
       bootOnLoad: Boolean(p.bootOnLoad),
       sttModel: p.sttModel || "base",
-      voice: p.ttsVoice || "en-AU-WilliamMultilingualNeural",
     };
   }
 
@@ -693,6 +688,9 @@ class OrosStore {
     if (typeof remote.sttModel === "string") patch.sttModel = remote.sttModel;
     if (typeof remote.asrEngine === "string") patch.asrEngine = remote.asrEngine;
     if (typeof remote.voice === "string") patch.ttsVoice = remote.voice;
+    if (typeof remote.rate === "string" && /^[+-]?\d+%$/.test(remote.rate)) {
+      patch.speechRate = 1 + Number.parseInt(remote.rate, 10) / 100;
+    }
     if (Object.keys(patch).length > 0) {
       this.state.prefs = { ...this.state.prefs, ...patch };
       this.notify("prefs");
@@ -721,6 +719,7 @@ class OrosStore {
     const ev = {
       id: "ev-" + Date.now() + "-" + Math.random().toString(16).slice(2, 5),
       time,
+      created_at: now.toISOString(),
       source,
       name,
       corr,

@@ -5,7 +5,7 @@ import { createVaultClient } from "../vault-client.js";
 import { mountLuminousOrb as mountOrosCore } from "../luminous-orb.js";
 import { LIFE_STATES } from "../life-state.js";
 import { animateViewEntrance, updateFlipClock, VIEW_ENTRANCE_STYLES, CARD_HOVER_MODES } from "../motion.js";
-import { typewriteOnce, typeCycle, scrambleReveal, countUpNumber } from "../text-fx.js";
+import { scrambleReveal } from "../text-fx.js";
 
 function greetingForNow(dc) {
   if (dc?.greetingMode === "custom" && dc.customGreeting?.trim()) {
@@ -645,10 +645,10 @@ export function render(container, { store, lifeState, shell, esc }) {
           <article class="panel ${spanCls}">
             <header class="panel-head">
               <div>
-                <h2 class="panel-title">Pulse · Atividade</h2>
+                <h2 class="panel-title">Activity</h2>
                 <p class="panel-sub">Eventos recentes com correlação</p>
               </div>
-              <a href="#pulse" class="mono" style="font-size:var(--text-2xs);color:var(--accent);">TIMELINE</a>
+              <a href="#activity" class="mono" style="font-size:var(--text-2xs);color:var(--accent);">VER ATIVIDADE</a>
             </header>
             <div style="display:flex;flex-direction:column;gap:8px;">
               ${pulseEvents
@@ -1029,7 +1029,7 @@ export function render(container, { store, lifeState, shell, esc }) {
                 ["knowledge_vault", "Conhecimento · Vault"],
                 ["projects", "Observatório dev/"],
                 ["health", "Saúde do Sistema"],
-                ["pulse", "Pulse · Atividade"],
+                ["pulse", "Activity"],
                 ["suggestion", "Sugestão do O.R.O.S."],
                 ["quick_terminal", "Terminal Rápido"],
                 ["recent_chats", "Conversas Recentes"],
@@ -1124,44 +1124,9 @@ export function render(container, { store, lifeState, shell, esc }) {
       }, 1000);
     }
 
-    const triggerDashboardTextFx = () => {
-      clearTextFx();
-      const titleEl = stageEl.querySelector("#dash-welcome-title");
-      const subEl = stageEl.querySelector("#dash-welcome-sub");
-      const hudEl = stageEl.querySelector("#dash-hud-state");
-      if (hudEl) fxCleanups.push(scrambleReveal(hudEl, hudEl.textContent, { store, durationMs: 260 }));
-      if (titleEl) {
-        fxCleanups.push(
-          typewriteOnce(titleEl, `${greeting}, ${operatorName}.`, {
-            store,
-            speedMs: 32,
-            delayMs: 80,
-            keepCursor: welcomeStyle === "terminal-shell",
-          })
-        );
-      }
-      if (subEl) {
-        fxCleanups.push(
-          typeCycle(
-            subEl,
-            [
-              subtitle,
-              `${runningLabel} tarefas ativas e ${pendingLabel} aprovações Guardian aguardando decisão.`,
-              `${projectCountLabel} repositórios em /dev monitorados com ${vaultCountLabel} notas indexadas no Vault.`,
-              `${hw.gpuName || "GPU indisponível"} · ${shown(hw.vramUsedGb)}/${shown(hw.vramTotalGb)} GB VRAM · ${hw.activeModel || "nenhum modelo informado"}.`,
-            ],
-            { store, typeMs: 32, deleteMs: 18, pauseMs: 2500, startDelayMs: 380 }
-          )
-        );
-      }
-
-    };
-    triggerDashboardTextFx();
-
     stageEl.querySelector("#dash-open-welcome")?.addEventListener("click", () => shell.openWelcome());
     stageEl.querySelector("#dash-replay-anim")?.addEventListener("click", () => {
       animateViewEntrance(stageEl, 280, 1.1, store);
-      triggerDashboardTextFx();
     });
     stageEl.querySelector("#dash-visual-btn")?.addEventListener("click", () => {
       openVisualModal();

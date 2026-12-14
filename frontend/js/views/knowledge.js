@@ -1,6 +1,6 @@
 /* Module 04: Knowledge & Vault (Full-Viewport Obsidian Live Preview + Real Vault Plugins) */
 
-import { animateElementPop } from "../motion.js";
+import { animateElementPop, animateInlineReveal } from "../motion.js";
 import { createVaultClient } from "../vault-client.js";
 import { mountLiveMarkdownEditor } from "../markdown-live.js";
 
@@ -352,6 +352,7 @@ export function render(container, { store, lifeState, shell, esc }) {
       }
     }
     draw();
+    animateInlineReveal(container.querySelector("#kv-vault-stage"), store, { y: 8, duration: 220 });
     animateElementPop(container.querySelector("#kv-vault-stage"), store);
   }
 
@@ -1030,16 +1031,20 @@ export function render(container, { store, lifeState, shell, esc }) {
 
   function bindCommonEvents() {
     container.querySelector("#kv-toggle-explorer")?.addEventListener("click", () => {
+      const opening = store.state.prefs.knowledgeExplorerOpen === false;
       store.updatePrefs({ knowledgeExplorerOpen: !(store.state.prefs.knowledgeExplorerOpen !== false) });
       draw();
+      if (opening) animateInlineReveal(container.querySelector(".vault-explorer"), store, { y: 0, duration: 220 });
     });
     container.querySelector("#kv-toggle-wide")?.addEventListener("click", () => {
       store.updatePrefs({ knowledgeWidePage: !store.state.prefs.knowledgeWidePage });
       draw();
     });
     container.querySelector("#kv-toggle-inspector")?.addEventListener("click", () => {
+      const opening = !store.state.prefs.knowledgeInspectorOpen;
       store.updatePrefs({ knowledgeInspectorOpen: !store.state.prefs.knowledgeInspectorOpen });
       draw();
+      if (opening) animateInlineReveal(container.querySelector(".kv-inspector"), store, { y: 0, duration: 220 });
     });
     container.querySelector("#kv-git-top-pill")?.addEventListener("click", () => switchTab("git"));
 

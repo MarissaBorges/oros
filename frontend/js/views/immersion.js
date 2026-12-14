@@ -28,14 +28,12 @@ const LIFE_STATE_LABELS = {
 };
 
 export function render(container, { store, lifeState, shell, esc }) {
+  const remoteVoice = window.orosTestApp?.remoteVoice;
   let coreCtrl = null;
   let coreCanvas = null;
   let immFxCtrl = null;
   let unsubLife = null;
   let unsubStore = null;
-  let globalWakePoll = null;
-  let globalWakeRequest = null;
-  let lastGlobalWakeState = null;
   let lastGlobalHeard = "";
   let lastGlobalReply = "";
   let zenMode = false;
@@ -178,8 +176,9 @@ export function render(container, { store, lifeState, shell, esc }) {
     const curLife = lifeState.getState();
     const meta = LIFE_STATES[curLife] || LIFE_STATES.idle;
     const rtVoice = window.orosTestApp?.rtVoice;
-    const rtStatus = rtVoice?.getStatus?.();
-    const isListening = rtStatus ? Boolean(rtStatus.active && !rtStatus.paused) : curLife === "listening";
+    const rtStatus = remoteVoice ? null : rtVoice?.getStatus?.();
+    const remoteStatus = remoteVoice?.getStatus?.();
+    const isListening = remoteVoice ? remoteStatus?.phase === "recording" : rtStatus ? Boolean(rtStatus.active && !rtStatus.paused) : curLife === "listening";
     const activeImmFx = s.prefs.immersionFx || "holodeck-halo";
     document.documentElement.dataset.immersionZen = zenMode ? "true" : "false";
 
@@ -189,7 +188,7 @@ export function render(container, { store, lifeState, shell, esc }) {
 
         <div class="module-toolbar" style="position:relative;z-index:2;">
           <div class="chip-row">
-            <span class="badge badge-accent">VOZ FULL-DUPLEX · PIPEWIRE</span>
+            <span class="badge badge-accent">${remoteVoice ? "VOZ REMOTA · ESTE DISPOSITIVO" : "VOZ FULL-DUPLEX · PIPEWIRE"}</span>
             <span class="badge">FASTER-WHISPER + ${esc(s.prefs.ttsVoice || "VOZ CONFIGURADA")}</span>
           </div>
           <div class="chip-row">
@@ -316,7 +315,7 @@ export function render(container, { store, lifeState, shell, esc }) {
               <p style="margin:0;font-size:var(--text-xs);"><strong style="color:var(--accent);">O.R.O.S.:</strong> <span id="imm-oros-line">${esc(lastOrosLine)}</span></p>
             </div>
             <footer class="module-toolbar">
-              <span class="mono" style="font-size:10px;color:var(--text-muted);">Sessão Realtime #042</span>
+              <span class="mono" style="font-size:10px;color:var(--text-muted);">${remoteVoice ? `Conversa ${remoteStatus?.conversationId || "nova"}` : "Sessão Realtime #042"}</span>
               <span class="badge">VOZ + TEXTO</span>
             </footer>
           </article>
@@ -327,8 +326,9 @@ export function render(container, { store, lifeState, shell, esc }) {
           <button type="button" id="imm-mic-btn" class="icon-btn" title="${isListening ? "Parar de ouvir" : "Iniciar captura de voz"}" aria-label="${isListening ? "Parar de ouvir" : "Iniciar captura de voz"}" aria-pressed="${isListening ? "true" : "false"}" style="${isListening ? "border-color:var(--accent);color:var(--accent);" : ""}">
             <span class="material-symbols-outlined" aria-hidden="true">${isListening ? "graphic_eq" : "mic"}</span>
           </button>
+          ${remoteVoice ? `<button type="button" id="imm-remote-end-btn" class="btn btn-sm btn-ghost" ${remoteStatus?.sessionId ? "" : "disabled"}>Encerrar conversa</button>` : `
           <button type="button" id="imm-voice-pause-btn" class="btn btn-sm btn-ghost" ${rtStatus?.active ? "" : "disabled"}>${rtStatus?.paused ? "Retomar" : "Pausar"}</button>
-          <button type="button" id="imm-voice-interrupt-btn" class="btn btn-sm btn-ghost" ${rtStatus?.active ? "" : "disabled"}>Interromper</button>
+          <button type="button" id="imm-voice-interrupt-btn" class="btn btn-sm btn-ghost" ${rtStatus?.active ? "" : "disabled"}>Interromper</button>`}
           <input id="imm-prompt-input" class="cmd-input" placeholder="Fale ou digite para o O.R.O.S. atualizar os quadrantes ao redor do Núcleo...">
           <button type="submit" class="btn btn-primary btn-sm">Enviar</button>
         </form>
@@ -339,7 +339,8 @@ export function render(container, { store, lifeState, shell, esc }) {
       const slot = container.querySelector(`#imm-slot-${key}`);
       if (slot) slotResizeObserver?.observe(slot);
     });
-    syncVoiceButton(rtStatus, Boolean(rtVoice?.sessionPending));
+    if (remoteVoice) syncRemoteButton(remoteStatus);
+    else syncVoiceButton(rtStatus, Boolean(rtVoice?.sessionPending));
     const stageEl = container.querySelector("#imm-stage-root");
     const fxDropdown = container.querySelector("#imm-fx-dropdown");
     const fxButton = container.querySelector("#imm-fx-menu-btn");
@@ -360,7 +361,7 @@ export function render(container, { store, lifeState, shell, esc }) {
       coreCtrl = mountOrosCore(coreSvg, {
         initialState: curLife,
         preset: s.prefs.corePreset,
-        onClick: () => window.orosTestApp?.rtVoice?.toggleSession?.(),
+        onClick: () => remoteVoice ? remoteVoice.toggle() : window.orosTestApp?.rtVoice?.toggleSession?.(),
       });
       coreCanvas = coreSvg.nextElementSibling?.classList.contains("oros-core-canvas")
         ? coreSvg.nextElementSibling
@@ -430,12 +431,14 @@ export function render(container, { store, lifeState, shell, esc }) {
 
     container.querySelector("#imm-open-dock")?.addEventListener("click", () => shell.openVaultDock("etapa-1-arquitetura"));
     container.querySelector("#imm-mic-btn")?.addEventListener("click", () => {
+      if (remoteVoice) { remoteVoice.toggle(); return; }
       const rt = window.orosTestApp?.rtVoice;
       if (rt?.getStatus?.()?.paused) rt.pause?.();
       else rt?.toggleSession?.();
     });
     container.querySelector("#imm-voice-pause-btn")?.addEventListener("click", () => window.orosTestApp?.rtVoice?.pause?.());
     container.querySelector("#imm-voice-interrupt-btn")?.addEventListener("click", () => window.orosTestApp?.rtVoice?.interrupt?.());
+    container.querySelector("#imm-remote-end-btn")?.addEventListener("click", () => { void remoteVoice?.end(); });
 
     const promptInp = container.querySelector("#imm-prompt-input");
     promptInp?.addEventListener("focus", () => lifeState.pulseAttention("Foco no prompt da Câmara"));
@@ -473,6 +476,44 @@ export function render(container, { store, lifeState, shell, esc }) {
 
   draw();
 
+  function syncRemoteButton(status) {
+    const button = container.querySelector("#imm-mic-btn");
+    if (!button) return;
+    const recording = status?.phase === "recording";
+    const busy = !["idle", "recording"].includes(status?.phase);
+    button.disabled = busy;
+    button.setAttribute("aria-pressed", String(recording));
+    button.setAttribute("aria-label", recording ? "Enviar fala" : "Falar deste dispositivo");
+    button.title = recording ? "Enviar fala" : "Falar deste dispositivo";
+    button.querySelector(".material-symbols-outlined").textContent = recording ? "stop" : "mic";
+    button.style.borderColor = recording ? "var(--accent)" : "";
+    button.style.color = recording ? "var(--accent)" : "";
+    const endButton = container.querySelector("#imm-remote-end-btn");
+    if (endButton) endButton.disabled = !status?.sessionId;
+  }
+
+  const unsubRemoteVoice = remoteVoice?.subscribe((ev) => {
+    if (ev.type === "status") {
+      syncRemoteButton(ev.status);
+      if (ev.status?.phase === "recording") container.querySelector("#imm-voice-feedback")?.classList.add("hidden");
+      else coreCtrl?.setAudioLevel?.(0);
+      return;
+    }
+    if (ev.type === "audio_level") { coreCtrl?.setAudioLevel?.(ev.level); return; }
+    if (ev.type === "session") { draw(); return; }
+    if (ev.type === "reply") {
+      lastUserLine = ev.transcript || "";
+      lastOrosLine = ev.answer || "";
+      summonSlotsForReply(lastUserLine, lastOrosLine);
+      draw();
+      return;
+    }
+    if (ev.type === "error") {
+      const feedback = container.querySelector("#imm-voice-feedback");
+      if (feedback) { feedback.textContent = ev.message; feedback.classList.remove("hidden"); }
+    }
+  });
+
   let voiceReplyPending = false;
   function finishVoiceReply() {
     const answer = voiceReplyDraft.trim();
@@ -483,7 +524,7 @@ export function render(container, { store, lifeState, shell, esc }) {
     draw();
   }
 
-  const unsubRtVoice = window.orosTestApp?.rtVoice?.subscribe?.((ev) => {
+  const unsubRtVoice = remoteVoice ? null : window.orosTestApp?.rtVoice?.subscribe?.((ev) => {
     if (ev?.type === "status") {
       syncVoiceButton(ev.status, Boolean(window.orosTestApp?.rtVoice?.sessionPending));
       if (ev.status?.active) container.querySelector("#imm-voice-feedback")?.classList.add("hidden");
@@ -553,62 +594,36 @@ export function render(container, { store, lifeState, shell, esc }) {
     }
   });
 
-  async function syncGlobalWake() {
-    if (window.orosTestApp?.rtVoice?.getStatus?.()?.active) {
+  let lastGlobalWakeState = null;
+  const unsubGlobalWake = window.orosTestApp?.globalWake?.subscribe?.((status, wakeState, realtimeActive) => {
+    if (realtimeActive) {
       lastGlobalWakeState = null;
       return;
     }
-    if (globalWakeRequest) return;
-    const controller = new AbortController();
-    globalWakeRequest = controller;
-    try {
-      const response = await fetch("/api/voice/wake/status", { signal: controller.signal, cache: "no-store" });
-      if (!response.ok || controller.signal.aborted) return;
-      const status = await response.json();
-      if (controller.signal.aborted || window.orosTestApp?.rtVoice?.getStatus?.()?.active) return;
-      const wakeState = status.running ? status.state : "stopped";
-      const mapped = {
-        warming: "thinking",
-        listening: "listening",
-        hearing: "listening",
-        recognizing: "thinking",
-        activated: "attention",
-        processing: "thinking",
-        speaking: "communicating",
-        stopped: "idle",
-      }[wakeState] || "idle";
-      if (wakeState !== lastGlobalWakeState) {
-        lastGlobalWakeState = wakeState;
-        lifeState.set(mapped, { source: "WAKE", reason: `Escuta global: ${wakeState}`, silentEvent: true });
-        if (wakeState === "hearing" || wakeState === "activated") coreCtrl?.burst?.(0.65);
-      }
-      coreCtrl?.setAudioLevel?.(wakeState === "hearing" ? Number(status.audio_level) || 0 : 0);
-      coreCtrl?.setSpeechLevel?.(
-        wakeState === "speaking" ? Number(status.audio_level) || 0 : 0,
-        wakeState === "speaking" ? Number(status.pitch_hz) || 0 : 0,
-      );
-      const heard = String(status.last_heard || "").trim();
-      const reply = String(status.last_reply || "").trim();
-      if (heard && heard !== lastGlobalHeard) {
-        lastGlobalHeard = heard;
-        lastUserLine = heard;
-        const line = container.querySelector("#imm-user-line");
-        if (line) line.textContent = heard;
-      }
-      if (reply && reply !== lastGlobalReply) {
-        lastGlobalReply = reply;
-        lastOrosLine = reply;
-        const line = container.querySelector("#imm-oros-line");
-        if (line) line.textContent = reply;
-      }
-    } catch (error) {
-      if (error?.name !== "AbortError") console.warn("[OROS] Estado da escuta global indisponível", error);
-    } finally {
-      if (globalWakeRequest === controller) globalWakeRequest = null;
+    if (wakeState !== lastGlobalWakeState) {
+      lastGlobalWakeState = wakeState;
+      if (wakeState === "hearing" || wakeState === "activated") coreCtrl?.burst?.(0.65);
     }
-  }
-  syncGlobalWake();
-  globalWakePoll = setInterval(syncGlobalWake, 100);
+    coreCtrl?.setAudioLevel?.(wakeState === "hearing" ? Number(status.audio_level) || 0 : 0);
+    coreCtrl?.setSpeechLevel?.(
+      wakeState === "speaking" ? Number(status.audio_level) || 0 : 0,
+      wakeState === "speaking" ? Number(status.pitch_hz) || 0 : 0,
+    );
+    const heard = String(status.last_heard || "").trim();
+    const reply = String(status.last_reply || "").trim();
+    if (heard && heard !== lastGlobalHeard) {
+      lastGlobalHeard = heard;
+      lastUserLine = heard;
+      const line = container.querySelector("#imm-user-line");
+      if (line) line.textContent = heard;
+    }
+    if (reply && reply !== lastGlobalReply) {
+      lastGlobalReply = reply;
+      lastOrosLine = reply;
+      const line = container.querySelector("#imm-oros-line");
+      if (line) line.textContent = reply;
+    }
+  });
 
   unsubLife = lifeState.subscribe((nextState, meta) => {
     coreCtrl?.setState(nextState);
@@ -729,8 +744,7 @@ export function render(container, { store, lifeState, shell, esc }) {
   window.addEventListener("resize", scheduleSlotCollisionResolution);
 
   return () => {
-    clearInterval(globalWakePoll);
-    globalWakeRequest?.abort();
+    unsubGlobalWake?.();
     clearCycleTimers();
     if (collisionFrame !== null) cancelAnimationFrame(collisionFrame);
     container.removeEventListener("pointermove", scheduleSlotCollisionResolution);
@@ -745,5 +759,6 @@ export function render(container, { store, lifeState, shell, esc }) {
     unsubLife?.();
     unsubStore?.();
     unsubRtVoice?.();
+    unsubRemoteVoice?.();
   };
 }

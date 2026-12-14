@@ -1,23 +1,26 @@
 from django.urls import include, path
 
-from . import vault_bridge, views
+from . import remote_access, remote_voice, vault_bridge, views
 from backend.intelligence.credentials import api as credentials_api
 from backend.intelligence import api_views as intelligence_api
 
 
 urlpatterns = [
+    path("remote-login", remote_access.login_page, name="remote-login"),
+    path("api/remote-auth/login", remote_access.login, name="remote-auth-login"),
+    path("api/remote-auth/logout", remote_access.logout, name="remote-auth-logout"),
+    path("api/voice/remote/session", remote_voice.session, name="remote-voice-session"),
+    path("api/voice/remote/turn", remote_voice.turn, name="remote-voice-turn"),
+    path("api/voice/remote/speak", remote_voice.speak, name="remote-voice-speak"),
     path("api/spector/", include("backend.spector.urls")),
-    path("api/intelligence/providers", credentials_api.list_providers, name="intelligence-list-providers"),
-    path("api/intelligence/providers", credentials_api.register_provider, name="intelligence-register-provider"),
+    path("api/intelligence/providers", credentials_api.providers, name="intelligence-providers"),
+    path("api/intelligence/providers/catalog", credentials_api.provider_catalog, name="intelligence-provider-catalog"),
+    path("api/intelligence/providers/<str:provider_id>", credentials_api.edit_provider, name="intelligence-edit-provider"),
+    path("api/intelligence/voice-llm", credentials_api.voice_llm_selection, name="intelligence-voice-llm"),
     path(
         "api/intelligence/providers/<str:provider_id>/credentials",
-        credentials_api.list_credentials,
-        name="intelligence-list-credentials",
-    ),
-    path(
-        "api/intelligence/providers/<str:provider_id>/credentials",
-        credentials_api.add_credential,
-        name="intelligence-add-credential",
+        credentials_api.provider_credentials,
+        name="intelligence-provider-credentials",
     ),
     path(
         "api/intelligence/credentials/<str:credential_id>/toggle",
@@ -47,6 +50,7 @@ urlpatterns = [
     path("api/foundation/health", views.foundation_health, name="foundation-health"),
     path("api/runtime/message", views.runtime_message, name="runtime-message"),
     path("api/runtime/tasks", views.runtime_tasks, name="runtime-tasks"),
+    path("api/audit/logs", views.audit_logs, name="audit-logs"),
     path("api/runtime/tasks/submit", views.runtime_task_submit, name="runtime-task-submit"),
     path("api/runtime/tasks/<str:task_id>", views.runtime_task_detail, name="runtime-task-detail"),
     path("api/runtime/tasks/<str:task_id>/cancel", views.runtime_task_cancel, name="runtime-task-cancel"),
@@ -87,6 +91,7 @@ urlpatterns = [
     path("api/war-room", views.war_room, name="war-room"),
     path("api/guardian", views.guardian_requests, name="guardian"),
     path("api/guardian/<str:record_id>/approve", views.guardian_approve, name="guardian-approve"),
+    path("api/guardian/<str:record_id>/reject", views.guardian_reject, name="guardian-reject"),
     path("api/vault/graph", views.vault_graph, name="vault-graph"),
     path("api/vault/garden", views.vault_garden, name="vault-garden"),
     path("api/vault/frontmatter", views.vault_frontmatter, name="vault-frontmatter"),

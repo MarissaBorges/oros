@@ -1651,6 +1651,66 @@ body.is-resizing .vault-dock {
   flex-direction: column;
   gap: 6px;
   animation: toastIn 220ms var(--ease-out);
+  box-sizing: border-box;
+  transition: height 240ms var(--ease-out), padding 240ms var(--ease-out);
+}
+
+.oros-notif-compact {
+  display: none;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.oros-notif-compact > .material-symbols-outlined:first-child {
+  color: var(--notif-tone, var(--accent));
+  font-size: 18px;
+}
+
+.oros-notif-compact-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.oros-notif-compact-arrow {
+  color: var(--text-muted);
+  font-size: 16px;
+}
+
+.oros-notif-card[data-toast-state="compact"] {
+  padding: 7px 11px;
+  gap: 0;
+}
+
+.oros-notif-card[data-toast-state="compact"] > :not(.oros-notif-compact) {
+  display: none;
+}
+
+.oros-notif-card[data-toast-state="compact"] > .oros-notif-compact {
+  display: flex;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .oros-notif-card {
+    transition: none;
+  }
+}
+
+html[data-anim-level="off"] .oros-notif-card {
+  transition: none;
 }
 
 .oros-notif-progress {

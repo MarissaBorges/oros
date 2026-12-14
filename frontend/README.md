@@ -19,11 +19,11 @@ Abra no navegador: `http://127.0.0.1:8000`
 5. `Research` (`#research`) : Knowledge Mode (`/api/research`), citações e promoção ao Vault
 6. `Focus` (`#focus`) : Timer interativo, objetivos, Escudo Cognitivo e áudio ambiente WebAudio offline
 7. `Tasks` (`#tasks`) : Lista e Kanban 4 colunas, aprovações Guardian (`P0`–`P4`) e Runtime Background Tasks
-8. `Pulse` (`#pulse`) : Osciloscópio SVG ao vivo e telemetria Foundation/Runtime
-9. `Memory` (`#memory`) : Memória de Trabalho, Episódica e Learned Memory (SQLite FTS5)
-10. `Command` (`#command`) : Terminal integrado ao ExecutionGateway (`/api/terminal/run`) e Hyprland
-11. `Automations` (`#automations`) : Padrão de plugins integrado a temas, incluindo **Spector** (QR WhatsApp, fontes, busca manual e envio aprovado) e módulos nativos do O.R.O.S.
-12. `Chat` (`#chat`) : Threads persistidas (`/api/chat/history`) e streaming SSE (`/api/chat/stream`) com TTS
+8. `Memory` (`#memory`) : Memória de Trabalho, Episódica e Learned Memory (SQLite FTS5)
+9. `Command` (`#command`) : Terminal integrado ao ExecutionGateway (`/api/terminal/run`) e Hyprland
+10. `Automations` (`#automations`) : Padrão de plugins integrado a temas, incluindo **Spector** (QR WhatsApp, fontes, busca manual e envio aprovado) e módulos nativos do O.R.O.S.
+11. `Chat` (`#chat`) : Threads persistidas (`/api/chat/history`) e streaming SSE (`/api/chat/stream`) com TTS
+12. `Activity` (`#activity`) : Auditoria, execuções, decisões Guardian, notificações Runtime e eventos da sessão
 13. `System` (`#system`) : Telemetria real (`Arch Sentinel`, `Ollama`, `Foundation Health`, `Voice`, `Google`)
 14. `Config` (`#config`) : OROS Studio (`Custom` + `Configurations`) com 13 temas OKLCH, fundos Canvas 2D, notificações e boot preview
 

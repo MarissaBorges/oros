@@ -6,7 +6,8 @@ import { playBootSequence, openWelcomeScreen } from "./boot-welcome.js";
 import { BACKGROUND_MODES } from "./backgrounds.js";
 import { THEMES, FONT_GOOGLE_URLS, getThemePackPatch, getThemeDashboardPatch } from "./studio-catalog.js";
 import { playSoundCue } from "./sound.js";
-import { scrambleReveal } from "./text-fx.js";
+import { scrambleReveal, typewriteOnce } from "./text-fx.js";
+import { attachViewContentFx } from "./view-content-fx.js";
 import { IMMERSION_FX_MODES } from "./immersion-fx.js";
 import {
   isMotionDisabled,
@@ -97,6 +98,8 @@ export class OrosShell {
     });
     this._sidebarChoreo = attachSidebarChoreography(this.elNav, this.elSidebar, this.store);
     this._detachMicroFx = attachInteractiveMicroFx(document.body, this.store);
+    this._detachViewContentFx = null;
+    this._hasRenderedView = false;
     this._bindEvents();
     this.applyPreferences();
     this.syncShellIndicators();
@@ -238,8 +241,9 @@ export class OrosShell {
       } else if (e.altKey && e.key.toLowerCase() === "v") {
         e.preventDefault();
         this.navigate("immersion");
-        const next = this.lifeState.getState() === "listening" ? "idle" : "listening";
-        this.lifeState.set(next, { source: "VOICE", reason: "Atalho Alt+V" });
+        const app = window.orosTestApp;
+        if (app?.remoteVoice) app.remoteVoice.toggle();
+        else app?.rtVoice?.toggleSession?.();
       } else if (e.key === "Escape") {
         this.toggleAdmireBg(false);
         this.closeCommandPalette();
@@ -823,6 +827,34 @@ export class OrosShell {
   /**
    * Notificações com personalidade do O.R.O.S. (9 estilos + 5 posições + Web Audio):
    */
+  _setToastCompact(card, compact) {
+    const nextState = compact ? "compact" : "expanded";
+    if (card.dataset.toastState === nextState) return;
+    if (isMotionDisabled(this.store)) {
+      card.dataset.toastState = nextState;
+      card.style.height = "";
+      return;
+    }
+    const fromHeight = card.getBoundingClientRect().height;
+    card.style.height = `${fromHeight}px`;
+    card.dataset.toastState = nextState;
+    const targetHeight = compact ? 44 : card.scrollHeight;
+    clearTimeout(card._toastResizeTimer);
+    requestAnimationFrame(() => {
+      if (card.isConnected) card.style.height = `${targetHeight}px`;
+    });
+    card._toastResizeTimer = setTimeout(() => {
+      if (card.isConnected) card.style.height = "";
+    }, 260);
+  }
+
+  _syncToastStack() {
+    if (!this.elToastStack) return;
+    const cards = [...this.elToastStack.children].filter((card) => !card.dataset.toastExiting);
+    const newest = cards.at(-1);
+    cards.forEach((card) => this._setToastCompact(card, card !== newest));
+  }
+
   notifyUser(arg1, detailArg = "", levelArg = "info") {
     const opts =
       typeof arg1 === "object" && arg1 !== null
@@ -920,11 +952,6 @@ export class OrosShell {
     if (!this.elToastStack) return;
     this.elToastStack.setAttribute("data-pos", prefs.notifPosition || "bottom-right");
 
-    // Keep at most 3 simultaneous cards
-    while (this.elToastStack.children.length >= 3) {
-      this.elToastStack.firstElementChild?.remove();
-    }
-
     const card = document.createElement("div");
     card.className = "oros-notif-card";
     card.setAttribute("data-notif-style", mode);
@@ -993,23 +1020,64 @@ export class OrosShell {
       `;
     }
 
+    card.insertAdjacentHTML("afterbegin", `
+      <button type="button" class="oros-notif-compact" data-toast-compact-open aria-label="Ver notificação: ${esc(title)}">
+        <span class="material-symbols-outlined" aria-hidden="true">${iconName}</span>
+        <span class="oros-notif-compact-title">${esc(title)}</span>
+        <span class="material-symbols-outlined oros-notif-compact-arrow" aria-hidden="true">chevron_right</span>
+      </button>
+    `);
+
     let closed = false;
-    const dismiss = () => {
+    let timerId;
+    const dismiss = (overflow = false) => {
       if (closed) return;
       closed = true;
-      animateToastExit(card, this.store, () => card.remove());
+      clearTimeout(timerId);
+      clearTimeout(card._toastResizeTimer);
+      card.dataset.toastExiting = "true";
+      if (overflow && !isMotionDisabled(this.store)) {
+        const rect = card.getBoundingClientRect();
+        const ghost = card.cloneNode(true);
+        Object.assign(ghost.style, {
+          position: "fixed", left: `${rect.left}px`, top: `${rect.top}px`,
+          width: `${rect.width}px`, height: `${rect.height}px`,
+          margin: "0", pointerEvents: "none", zIndex: "71",
+        });
+        document.body.appendChild(ghost);
+        card.remove();
+        this._syncToastStack();
+        animateToastExit(ghost, this.store, () => ghost.remove());
+        return;
+      }
+      this._syncToastStack();
+      animateToastExit(card, this.store, () => {
+        card.remove();
+        this._syncToastStack();
+      });
     };
+    card._toastDismiss = dismiss;
     actions.forEach((a, i) => {
       card.querySelector(`[data-toast-act="${i}"]`)?.addEventListener("click", () => {
-        dismiss();
+        dismiss(false);
         a.onClick?.();
       });
     });
-    card.querySelector("[data-toast-dismiss]")?.addEventListener("click", dismiss);
+    card.querySelector("[data-toast-dismiss]")?.addEventListener("click", () => dismiss(false));
+    card.querySelector("[data-toast-compact-open]")?.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (!this.elNotifPopover) return;
+      this._renderNotifPopover();
+      this.elNotifPopover.classList.remove("hidden");
+    });
     this.elToastStack.appendChild(card);
+    this._syncToastStack();
+    while (this.elToastStack.children.length > 5) {
+      this.elToastStack.firstElementChild?._toastDismiss?.(true);
+    }
     const originEl = card.querySelector(".oros-notif-origin");
     if (originEl) scrambleReveal(originEl, prefixMeta, { store: this.store, durationMs: 180 });
-    setTimeout(dismiss, durationMs);
+    timerId = setTimeout(() => dismiss(false), durationMs);
   }
 
   openWelcome() {
@@ -1056,6 +1124,10 @@ export class OrosShell {
 
   navigateFromHash() {
     const raw = (window.location.hash || "#dashboard").replace(/^#/, "").trim();
+    if (raw === "logs" || raw === "pulse" || raw === "atividade") {
+      window.location.replace("#activity");
+      return;
+    }
     const match = MODULES.find((m) => m.id === raw);
     this.navigate(match ? match.id : "dashboard", false);
   }
@@ -1067,6 +1139,15 @@ export class OrosShell {
       window.location.hash = `#${mod.id}`;
       return;
     }
+    const initialPageLoad = !this._hasRenderedView;
+    if (!initialPageLoad) {
+      this._detachViewContentFx?.();
+      this._detachViewContentFx = null;
+    }
+
+    const prevIdx = MODULES.findIndex((m) => m.id === this.currentRoute);
+    const nextIdx = MODULES.findIndex((m) => m.id === mod.id);
+    const navDirection = prevIdx < 0 || nextIdx >= prevIdx ? 1 : -1;
 
     if (mod.id === "knowledge" && this.currentRoute !== "knowledge") {
       this.sidebarKnowledgeExpanded = false;
@@ -1080,8 +1161,12 @@ export class OrosShell {
 
     document.title = `O.R.O.S. v2 : ${mod.label}`;
     this._stopHeaderFx.forEach((fn) => fn?.());
+    const terminalTitle = ["cyber-terminal", "crt-phosphor"].includes(this.store.state.prefs.uiStyle)
+      || this.store.state.prefs.theme === "terminal-zsh";
     this._stopHeaderFx = [
-      scrambleReveal(this.elHeaderTitle, mod.label, { store: this.store, durationMs: 220 }),
+      initialPageLoad && terminalTitle
+        ? typewriteOnce(this.elHeaderTitle, mod.label, { store: this.store, speedMs: 26, keepCursor: false })
+        : scrambleReveal(this.elHeaderTitle, mod.label, { store: this.store, durationMs: 220 }),
       scrambleReveal(this.elHeaderSub, mod.subtitle, { store: this.store, durationMs: 260 }),
     ];
 
@@ -1118,10 +1203,13 @@ export class OrosShell {
             this.elViewRoot.innerHTML = `<section class="panel" role="alert"><h2 class="panel-title">Não foi possível abrir ${esc(mod.label)}</h2><p style="color:var(--text-soft);">O módulo encontrou um erro ao iniciar. Tente reabrir ou escolha outro módulo.</p></section>`;
           }
         }
+        if (initialPageLoad) this._detachViewContentFx = attachViewContentFx(this.elViewRoot, this.store);
+        this._hasRenderedView = true;
         this.elViewRoot?.setAttribute("aria-busy", "false");
         this.elViewRoot?.blur?.();
       },
-      this.store
+      this.store,
+      { direction: navDirection }
     );
   }
 }

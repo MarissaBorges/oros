@@ -46,25 +46,25 @@ export function mountLuminousOrb(svgEl, options = {}) {
                 glowIntensity: 1.2
             },
             listening: {
-                speed: 0.78,
-                waveAmp: 0.96,
-                voiceMod: 0.35,
+                speed: 0.62,
+                waveAmp: 0.86,
+                voiceMod: 0.24,
                 speakIntensity: 0.0,
                 radiusScale: 0.98,
                 glowIntensity: 1.3
             },
             processing: {
-                speed: 2.45,
-                waveAmp: 1.15,
+                speed: 1.45,
+                waveAmp: 0.96,
                 voiceMod: 0.25,
                 speakIntensity: 0.0,
                 radiusScale: 1.02,
                 glowIntensity: 1.4
             },
             speaking: {
-                speed: 0.65,
-                waveAmp: 1.05,
-                voiceMod: 0.95,
+                speed: 0.58,
+                waveAmp: 0.94,
+                voiceMod: 0.65,
                 speakIntensity: 1.0,
                 radiusScale: 1.0,
                 glowIntensity: 1.35
@@ -188,7 +188,7 @@ export function mountLuminousOrb(svgEl, options = {}) {
 
         // Calcula um ponto (x, y) ao longo de um filamento externo
         function sampleStrand(w, theta, cx, cy, t, wt, voicePulse, radialScale) {
-            const ampScale = sim.cur.waveAmp * (1 + voicePulse * 0.85 + sim.clickPulse * 0.38);
+            const ampScale = sim.cur.waveAmp * (1 + voicePulse * 0.45 + sim.clickPulse * 0.28);
 
             const wA = Math.sin(theta * w.freqA + wt * w.speedA + w.phaseA) * w.ampA;
             const wB = Math.cos(theta * w.freqB + wt * w.speedB + w.phaseB) * w.ampB;
@@ -209,7 +209,7 @@ export function mountLuminousOrb(svgEl, options = {}) {
                 const h3 = Math.cos(theta * highHarm + t * 38.0 * pitchFactor + w.phaseA) * (1.9 * sim.vocal.formant);
 
                 const bandWeight = 0.65 + 0.45 * Math.min(1.2, w.alpha);
-                timbreWave = (h1 + h2 + h3) * antinode * bandWeight * Math.max(sim.vocal.env, sim.inputLevel) * 2.1;
+                timbreWave = (h1 + h2 + h3) * antinode * bandWeight * Math.max(sim.vocal.env, sim.inputLevel) * 1.25;
             }
 
             const r = sim.baseRadius * radialScale + w.radiusOffset + (wA + wB + wC) * ampScale + timbreWave;
@@ -429,7 +429,7 @@ export function mountLuminousOrb(svgEl, options = {}) {
             const voicePulse = Math.max(inputPulse, sim.vocal.env);
 
             const breath = 1 + Math.sin(sim.time * 1.4) * 0.012;
-            const radialScale = sim.cur.radiusScale * breath + voicePulse * 0.085 + sim.clickPulse * 0.032;
+            const radialScale = sim.cur.radiusScale * breath + voicePulse * 0.045 + sim.clickPulse * 0.025;
 
             const cx = sim.width * 0.5;
             const cy = sim.height * 0.5;

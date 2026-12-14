@@ -45,7 +45,7 @@ export function render(container, { store, lifeState, shell, esc }) {
                     <h2 class="panel-title" style="font-size:var(--text-xl);">${esc(active.title)}</h2>
                   </div>
                   <div class="chip-row">
-                  ${active.sessionId ? `<button type="button" id="res-ask-oros" class="btn btn-sm btn-primary">Perguntar ao OROS</button>` : ""}
+                  ${active.sessionId && active.sources.length && ["success", "partial"].includes(active.semantics) ? `<button type="button" id="res-ask-oros" class="btn btn-sm btn-primary">Perguntar ao OROS</button>` : ""}
                   <button type="button" id="res-save-vault" class="btn btn-sm btn-primary">
                     <span class="material-symbols-outlined" aria-hidden="true">bookmark_add</span>
                     <span>Enviar para Vault</span>
@@ -283,10 +283,9 @@ export function render(container, { store, lifeState, shell, esc }) {
     container.querySelector("#res-ask-oros")?.addEventListener("click", async () => {
       if (!active?.sessionId) return;
       try {
-        const created = await apiPost("/api/chat/history", { title: `Pesquisa: ${active.title}` });
-        const backendId = created?.conversation_id;
+        const attached = await apiPost("/api/research/attach", { session_id: active.sessionId });
+        const backendId = attached?.conversation_id;
         if (!backendId) throw new Error("Não foi possível criar a conversa.");
-        await apiPost("/api/research/attach", { conversation_id: backendId, session_id: active.sessionId });
         const id = `db-${backendId}`;
         store.state.threads.unshift({ id, backendId, project: "research", updated: "agora",
           title: `Pesquisa: ${active.title}`, researchSessionId: active.sessionId,

@@ -6,6 +6,8 @@ import { OrosBackgroundEngine } from "./backgrounds.js";
 import { playBootSequence } from "./boot-welcome.js";
 import { OrosShell } from "./shell.js";
 import { initRealtimeVoiceController } from "./realtime-voice.js";
+import { initGlobalWakeController } from "./global-wake.js";
+import { initRemoteVoiceController, isRemoteOrigin } from "./remote-voice.js";
 import { mountPresentationOverlay } from "./presentation-overlay.js";
 
 import { render as renderDashboard } from "./views/dashboard.js";
@@ -15,7 +17,7 @@ import { render as renderKnowledge } from "./views/knowledge.js";
 import { render as renderResearch } from "./views/research.js";
 import { render as renderFocus } from "./views/focus.js";
 import { render as renderTasks } from "./views/tasks.js";
-import { render as renderPulse } from "./views/pulse.js";
+import { render as renderActivity } from "./views/activity.js";
 import { render as renderMemory } from "./views/memory.js";
 import { render as renderCommand } from "./views/command.js";
 import { render as renderAutomations } from "./views/automations.js";
@@ -42,7 +44,7 @@ async function boot() {
       research: renderResearch,
       focus: renderFocus,
       tasks: renderTasks,
-      pulse: renderPulse,
+      activity: renderActivity,
       memory: renderMemory,
       command: renderCommand,
       automations: renderAutomations,
@@ -52,9 +54,12 @@ async function boot() {
     },
   });
 
-  const rtVoice = initRealtimeVoiceController({ store, lifeState, shell });
+  const remote = isRemoteOrigin();
+  const rtVoice = initRealtimeVoiceController({ store, lifeState: remote ? null : lifeState, shell, hostSessionEnabled: !remote });
+  const globalWake = remote ? null : initGlobalWakeController({ lifeState, rtVoice });
+  const remoteVoice = remote ? initRemoteVoiceController({ lifeState }) : null;
   const presentation = mountPresentationOverlay();
-  window.orosTestApp = { store, lifeState, shell, bgEngine, rtVoice, presentation };
+  window.orosTestApp = { store, lifeState, shell, bgEngine, rtVoice, globalWake, remoteVoice, presentation };
   window.orosApp = window.orosTestApp;
 
   store.hydratePreferencesFromBackend();

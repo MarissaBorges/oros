@@ -1,7 +1,9 @@
 /* O.R.O.S. Vanilla Motion Engine (Coreografia de Transição, 6 Entradas, Física 3D, Sidebar Glide, Aura & Flip Clock) */
 
 const EASE_OUT_EXPO = "cubic-bezier(0.16, 1, 0.3, 1)";
+const EASE_OUT_QUINT = "cubic-bezier(0.22, 1, 0.36, 1)";
 const EASE_IN_FAST = "cubic-bezier(0.3, 0, 1, 1)";
+const EASE_IN_EXIT = "cubic-bezier(0.32, 0, 0.67, 0)";
 
 export const VIEW_ENTRANCE_STYLES = [
   { id: "orbital-wave", name: "Onda Orbital", desc: "Cascata diagonal suave com desfoque ótico inicial." },
@@ -264,9 +266,10 @@ function keyframesForEntrance(mode, idx) {
  * Transição coreografada entre módulos:
  * saída suave -> troca de DOM/cleanup -> entrada + stagger escalonado + meter bar growth.
  */
-export function transitionView(container, swapFn, store) {
+export function transitionView(container, swapFn, store, options = {}) {
   if (!container) return;
   const disabled = isMotionDisabled(store);
+  const direction = options?.direction === -1 ? -1 : 1;
 
   if (disabled || typeof container.animate !== "function") {
     swapFn();
@@ -280,28 +283,28 @@ export function transitionView(container, swapFn, store) {
   const hasContent = container.childElementCount > 0;
   if (!hasContent) {
     swapFn();
-    animateViewEntrance(container, inDur, scale, store);
+    animateViewEntrance(container, inDur, scale, store, direction);
     return;
   }
 
   const outAnim = container.animate(
     [
-      { opacity: 1, transform: "translateY(0px)" },
-      { opacity: 0, transform: "translateY(6px)" },
+      { opacity: 1, transform: "translateY(0px) scale(1)" },
+      { opacity: 0, transform: `translateY(${direction * -8}px) scale(0.992)` },
     ],
-    { duration: outDur, easing: EASE_IN_FAST, fill: "forwards" }
+    { duration: outDur, easing: EASE_IN_EXIT, fill: "forwards" }
   );
 
   outAnim.onfinish = () => {
     outAnim.cancel();
     swapFn();
-    animateViewEntrance(container, inDur, scale, store);
+    animateViewEntrance(container, inDur, scale, store, direction);
   };
 }
 
 let activeScrollObserver = null;
 
-export function animateViewEntrance(container, inDur = 250, scale = 1, store = null) {
+export function animateViewEntrance(container, inDur = 250, scale = 1, store = null, direction = 1) {
   if (!container || typeof container.animate !== "function") return;
   if (store && isMotionDisabled(store)) return;
 
@@ -309,17 +312,20 @@ export function animateViewEntrance(container, inDur = 250, scale = 1, store = n
   if (mode === "none") return;
 
   const s = store ? durationScale(store) : scale;
+  const dir = direction === -1 ? -1 : 1;
 
   container.animate(
     [
-      { opacity: 0, transform: "translateY(6px)" },
-      { opacity: 1, transform: "translateY(0px)" },
+      { opacity: 0, transform: `translateY(${dir * 10}px) scale(0.994)` },
+      { opacity: 1, transform: "translateY(0px) scale(1)" },
     ],
     { duration: Math.round(inDur), easing: EASE_OUT_EXPO }
   );
 
   const targets = Array.from(
-    container.querySelectorAll(".panel, .terminal-shell, .chat-stage, .vault-explorer, .vault-stage, .immersion-core-frame, .kanban-col")
+    container.querySelectorAll(
+      ".panel, .oros-auto-card, .oros-auto-section, .oros-auto-kpi-card, .kpi-tile, .studio-card, .spector-company-card, .terminal-shell, .chat-stage, .vault-explorer, .vault-stage, .immersion-core-frame, .kanban-col"
+    )
   );
 
   const animateCard = (el, idx) => {
@@ -363,7 +369,8 @@ export function animateViewEntrance(container, inDur = 250, scale = 1, store = n
   }
 
   // Animate progress meter bars cleanly on entrance
-  container.querySelectorAll(".meter-fill").forEach((bar, idx) => {
+  container.querySelectorAll(".meter-fill, .spector-bar-fill").forEach((bar, idx) => {
+    bar.style.transformOrigin = "left center";
     bar.animate(
       [
         { transform: "scaleX(0)" },
@@ -377,6 +384,261 @@ export function animateViewEntrance(container, inDur = 250, scale = 1, store = n
       }
     );
   });
+}
+
+export function captureFlipRects(container, selector) {
+  const rects = new Map();
+  if (!container) return rects;
+  Array.from(container.querySelectorAll(selector)).forEach((el, idx) => {
+    const key = el.getAttribute("data-flip-id") || el.getAttribute("data-auto-id") || el.id || String(idx);
+    rects.set(key, el.getBoundingClientRect());
+  });
+  return rects;
+}
+
+export function playFlip(container, selector, firstRects, store, { duration = 310 } = {}) {
+  if (!container || !firstRects || !firstRects.size || isMotionDisabled(store)) return;
+  const s = durationScale(store);
+  const dur = Math.round(duration * s);
+
+  Array.from(container.querySelectorAll(selector)).forEach((el, idx) => {
+    if (typeof el.animate !== "function") return;
+    const key = el.getAttribute("data-flip-id") || el.getAttribute("data-auto-id") || el.id || String(idx);
+    const first = firstRects.get(key);
+    if (!first) return;
+    const last = el.getBoundingClientRect();
+    if (!last.width || !last.height) return;
+
+    const dx = first.left - last.left;
+    const dy = first.top - last.top;
+    const sx = first.width / last.width;
+    const sy = first.height / last.height;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(1 - sx) < 0.005 && Math.abs(1 - sy) < 0.005) {
+      return;
+    }
+
+    el.style.transformOrigin = "top left";
+    const anim = el.animate(
+      [
+        { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})` },
+        { transform: "translate3d(0px, 0px, 0) scale(1, 1)" },
+      ],
+      { duration: dur, easing: EASE_OUT_EXPO }
+    );
+    anim.onfinish = () => {
+      el.style.transformOrigin = "";
+    };
+  });
+}
+
+export function animateDrawerEnter(drawerEl, store, { side = "right" } = {}) {
+  if (!drawerEl || isMotionDisabled(store) || typeof drawerEl.animate !== "function") return;
+  const s = durationScale(store);
+  const offset = side === "left" ? -28 : 28;
+  const clipStart = side === "left" ? "inset(0 12% 0 0 round 12px)" : "inset(0 0 0 12% round 12px)";
+
+  drawerEl.animate(
+    [
+      { opacity: 0, transform: `translate3d(${offset}px, 0, 0) scale(0.985)`, clipPath: clipStart },
+      { opacity: 1, transform: "translate3d(0px, 0, 0) scale(1)", clipPath: "inset(0 0 0 0 round 12px)" },
+    ],
+    { duration: Math.round(310 * s), easing: EASE_OUT_EXPO }
+  );
+
+  const children = Array.from(drawerEl.querySelectorAll(".oros-auto-section, .oros-auto-drawer-body > *")).slice(0, 5);
+  children.forEach((child, idx) => {
+    if (typeof child.animate !== "function") return;
+    child.animate(
+      [
+        { opacity: 0, transform: `translate3d(${side === "left" ? -10 : 10}px, 4px, 0)` },
+        { opacity: 1, transform: "translate3d(0px, 0px, 0)" },
+      ],
+      {
+        duration: Math.round(230 * s),
+        delay: 40 + idx * Math.round(28 * s),
+        easing: EASE_OUT_EXPO,
+        fill: "backwards",
+      }
+    );
+  });
+}
+
+export function animateDrawerExit(drawerEl, store, onDone, { side = "right" } = {}) {
+  if (!drawerEl || isMotionDisabled(store) || typeof drawerEl.animate !== "function") {
+    onDone?.();
+    return;
+  }
+  const s = durationScale(store);
+  const offset = side === "left" ? -22 : 22;
+  const anim = drawerEl.animate(
+    [
+      { opacity: 1, transform: "translate3d(0px, 0, 0) scale(1)" },
+      { opacity: 0, transform: `translate3d(${offset}px, 0, 0) scale(0.985)` },
+    ],
+    { duration: Math.round(190 * s), easing: EASE_IN_EXIT, fill: "forwards" }
+  );
+  anim.onfinish = () => onDone?.();
+}
+
+export function animateStagger(container, selector, store, { stepMs = 26, maxItems = 10, duration = 250, y = 10 } = {}) {
+  if (!container || isMotionDisabled(store)) return;
+  const s = durationScale(store);
+  const items = Array.from(container.querySelectorAll(selector)).slice(0, maxItems);
+  items.forEach((el, idx) => {
+    if (typeof el.animate !== "function") return;
+    el.animate(
+      [
+        { opacity: 0, transform: `translate3d(0px, ${y}px, 0)` },
+        { opacity: 1, transform: "translate3d(0px, 0px, 0)" },
+      ],
+      {
+        duration: Math.round(duration * s),
+        delay: idx * Math.round(stepMs * s),
+        easing: EASE_OUT_EXPO,
+        fill: "backwards",
+      }
+    );
+  });
+}
+
+export function animateInlineReveal(el, store, { y = 8, duration = 220 } = {}) {
+  if (!el || isMotionDisabled(store) || typeof el.animate !== "function") return;
+  const s = durationScale(store);
+  el.animate(
+    [
+      { opacity: 0, transform: `translate3d(0px, ${y}px, 0)` },
+      { opacity: 1, transform: "translate3d(0px, 0px, 0)" },
+    ],
+    { duration: Math.round(duration * s), easing: EASE_OUT_EXPO }
+  );
+}
+
+export function animateDrillTransition(container, { direction = "in", originRect = null, swapFn, store } = {}) {
+  if (!container) return;
+  if (isMotionDisabled(store) || typeof container.animate !== "function") {
+    swapFn?.();
+    return;
+  }
+  const s = durationScale(store);
+  const isIn = direction !== "out";
+  const outDur = Math.round((isIn ? 140 : 145) * s);
+
+  const outAnim = container.animate(
+    [
+      { opacity: 1, transform: "scale(1) translate3d(0, 0, 0)" },
+      { opacity: 0, transform: isIn ? "scale(0.978) translate3d(0, 6px, 0)" : "scale(0.976) translate3d(0, 10px, 0)" },
+    ],
+    { duration: outDur, easing: EASE_IN_EXIT, fill: "forwards" }
+  );
+
+  outAnim.onfinish = () => {
+    outAnim.cancel();
+    swapFn?.();
+
+    if (isIn) {
+      const topbar = container.querySelector(".oros-auto-topbar");
+      if (topbar && typeof topbar.animate === "function") {
+        topbar.animate(
+          [
+            { opacity: 0, transform: "translate3d(0, -10px, 0)" },
+            { opacity: 1, transform: "translate3d(0, 0, 0)" },
+          ],
+          { duration: Math.round(230 * s), easing: EASE_OUT_EXPO }
+        );
+      }
+
+      const mainEl = container.querySelector(".oros-auto-workspace-main") || container.firstElementChild;
+      if (mainEl && typeof mainEl.animate === "function") {
+        if (originRect) {
+          const hostRect = container.getBoundingClientRect();
+          if (hostRect.width > 0 && hostRect.height > 0) {
+            const ox = Math.max(20, Math.min(80, ((originRect.left + originRect.width / 2 - hostRect.left) / hostRect.width) * 100));
+            const oy = Math.max(20, Math.min(80, ((originRect.top + originRect.height / 2 - hostRect.top) / hostRect.height) * 100));
+            mainEl.style.transformOrigin = `${ox.toFixed(1)}% ${oy.toFixed(1)}%`;
+          }
+        }
+        const mainAnim = mainEl.animate(
+          [
+            { opacity: 0, transform: "scale(0.965) translate3d(0, 14px, 0)", filter: "blur(4px)" },
+            { opacity: 1, transform: "scale(1) translate3d(0, 0, 0)", filter: "blur(0px)" },
+          ],
+          { duration: Math.round(330 * s), easing: EASE_OUT_EXPO }
+        );
+        mainAnim.onfinish = () => {
+          mainEl.style.transformOrigin = "";
+          mainEl.style.filter = "";
+        };
+      }
+      animateStagger(container, ".oros-auto-section, .oros-auto-kpi-card", store, { stepMs: 30, maxItems: 6, duration: 260 });
+    } else {
+      const grid = container.querySelector(".oros-auto-cards-grid") || container;
+      if (typeof grid.animate === "function") {
+        grid.animate(
+          [
+            { opacity: 0, transform: "scale(1.016)" },
+            { opacity: 1, transform: "scale(1)" },
+          ],
+          { duration: Math.round(260 * s), easing: EASE_OUT_EXPO }
+        );
+      }
+      animateStagger(container, ".oros-auto-card", store, { stepMs: 24, maxItems: 10, duration: 260 });
+    }
+  };
+}
+
+export function animateTabSwap(hostEl, { direction = 1, swapFn, store } = {}) {
+  if (!hostEl) return;
+  if (isMotionDisabled(store) || typeof hostEl.animate !== "function") {
+    swapFn?.();
+    return;
+  }
+  const s = durationScale(store);
+  const dir = direction === -1 ? -1 : 1;
+
+  const outAnim = hostEl.animate(
+    [
+      { opacity: 1, transform: "translate3d(0px, 0px, 0)" },
+      { opacity: 0, transform: `translate3d(${dir * -12}px, 0px, 0)` },
+    ],
+    { duration: Math.round(110 * s), easing: EASE_IN_EXIT, fill: "forwards" }
+  );
+
+  outAnim.onfinish = () => {
+    outAnim.cancel();
+    swapFn?.();
+    hostEl.animate(
+      [
+        { opacity: 0, transform: `translate3d(${dir * 18}px, 0px, 0)` },
+        { opacity: 1, transform: "translate3d(0px, 0px, 0)" },
+      ],
+      { duration: Math.round(220 * s), easing: EASE_OUT_QUINT }
+    );
+  };
+}
+
+export function syncSlidingTabPill(navEl, activeBtnSelector, store) {
+  if (!navEl) return;
+  const activeBtn = navEl.querySelector(activeBtnSelector);
+  let pill = navEl.querySelector(":scope > .oros-tab-glide-pill");
+  if (!activeBtn) {
+    if (pill) pill.style.opacity = "0";
+    return;
+  }
+  if (!pill) {
+    pill = document.createElement("span");
+    pill.className = "oros-tab-glide-pill";
+    pill.setAttribute("aria-hidden", "true");
+    navEl.insertBefore(pill, navEl.firstChild);
+  }
+  if (isMotionDisabled(store)) {
+    pill.style.transition = "none";
+  } else {
+    pill.style.transition = "";
+  }
+  pill.style.width = `${activeBtn.offsetWidth}px`;
+  pill.style.height = `${activeBtn.offsetHeight}px`;
+  pill.style.transform = `translate3d(${activeBtn.offsetLeft}px, ${activeBtn.offsetTop}px, 0)`;
+  pill.style.opacity = "1";
 }
 
 export function animateElementPop(el, store) {
@@ -449,7 +711,7 @@ export function attachCardPhysics(rootEl, store) {
   const flushMove = () => {
     moveRaf = null;
     if (isMotionDisabled(store)) return;
-    const card = pendingTarget?.closest?.(".panel, .studio-card, .kpi-tile, .welcome-stat-tile");
+    const card = pendingTarget?.closest?.(".panel, .studio-card, .kpi-tile, .welcome-stat-tile, .oros-auto-card");
     if (!card) {
       if (activeCard) {
         resetTilt(activeCard);

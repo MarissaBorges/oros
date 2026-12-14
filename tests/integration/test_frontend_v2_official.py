@@ -33,7 +33,7 @@ def test_official_frontend_v2_index_and_assets_served() -> None:
         "research",
         "focus",
         "tasks",
-        "pulse",
+        "activity",
         "memory",
         "command",
         "automations",
@@ -42,15 +42,20 @@ def test_official_frontend_v2_index_and_assets_served() -> None:
         "config",
     ):
         assert f'data-route="{route}"' in html
+    assert 'data-route="logs"' not in html
+    assert 'data-route="pulse"' not in html
+    assert html.index('data-route="chat"') < html.index('data-route="activity"') < html.index('data-route="system"')
 
     js_assets = [
         "js/main.js",
         "js/store.js",
         "js/shell.js",
+        "js/view-content-fx.js",
         "js/api-client.js",
         "js/realtime-voice.js",
         "js/vault-client.js",
         "js/views/automations.js",
+        "js/views/activity.js",
         "js/views/dashboard.js",
         "js/views/knowledge.js",
         "js/views/chat.js",

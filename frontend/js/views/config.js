@@ -1,6 +1,6 @@
 /* Module 14: O.R.O.S. Unified Control Studio (9 Abas Internas, 12 Temas Curados OKLCH, 9 Fontes, 8 Arquiteturas, 32 Fundos, 19 Boots & Dashboard) */
 
-import { apiGet, apiPost } from "../api-client.js";
+import { apiGet, apiPatch, apiPost } from "../api-client.js";
 import { WELCOME_SEEN_KEY } from "../store.js";
 import { BACKGROUND_MODES } from "../backgrounds.js";
 import { BOOT_STYLES, WELCOME_STYLES } from "../boot-welcome.js";
@@ -16,6 +16,8 @@ import {
   OPTICS_PRESETS,
   BLUR_TARGET_MODES,
   GLOW_STYLE_MODES,
+  animateInlineReveal,
+  animateStagger,
   animateViewEntrance,
 } from "../motion.js";
 import { playTestSound, playSoundCue } from "../sound.js";
@@ -72,7 +74,7 @@ const WIDGET_LABELS = {
   knowledge_vault: "Conhecimento · Vault",
   projects: "Observatório /dev",
   health: "Saúde do Sistema (GPU/RAM)",
-  pulse: "Pulse · Barramento de Eventos",
+  pulse: "Activity · Auditoria e Eventos",
   suggestion: "Sugestão do O.R.O.S.",
   quick_terminal: "Terminal Rápido (Console)",
   recent_chats: "Conversas Recentes",
@@ -88,6 +90,7 @@ const STUDIO_SECTIONS = [
   { id: "dashboard", label: "Dashboard", title: "Dashboard e cards", icon: "dashboard_customize" },
   { id: "acessibilidade", label: "Acessibilidade", title: "Acessibilidade e som", icon: "accessibility_new" },
   { id: "sistema", label: "Voz & IA", title: "Voz, IA e sistema", icon: "tune" },
+  { id: "spector", label: "SPECTOR", title: "Inteligência comercial e Google Places Zero-Cost", icon: "travel_explore" },
   { id: "inteligencia", label: "Inteligência", title: "Provedores, modelos, roteamento e uso", icon: "psychology" },
 ];
 
@@ -107,6 +110,10 @@ export function render(container, { store, lifeState, shell, esc }) {
   let voiceStatus = null;
   let currentTtsVoice = "";
   let configDisposed = false;
+  let intelligenceEventsBound = false;
+  let spectorCfgState = null;
+  let spectorGpState = null;
+  let spectorSkuFilter = "all"; // all | alert | blocked
 
   function draw() {
     activeBrandCtrl?.cancel?.();
@@ -182,6 +189,8 @@ export function render(container, { store, lifeState, shell, esc }) {
         return renderAccessibilityTab(p);
       case "sistema":
         return renderSystemTab(p);
+      case "spector":
+        return renderSpectorTab();
       case "inteligencia":
         return renderIntelligenceTab(p);
       case "arquitetura":
@@ -213,6 +222,7 @@ export function render(container, { store, lifeState, shell, esc }) {
             <strong>Providers &amp; Credenciais</strong>
             <button type="button" id="intel-add-provider-btn" class="btn btn-sm btn-primary">+ Provedor</button>
           </div>
+          <div id="intel-provider-catalog" class="intel-provider-catalog" hidden></div>
           <div id="intel-providers-list" class="panel" style="margin-top:8px;">Carregando provedores...</div>
         </div>
 
@@ -377,7 +387,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         <header class="panel-head">
           <div>
             <h3 class="panel-title">Substituição Manual de Cores (Primária &amp; Secundária)</h3>
-            <p class="panel-sub">Aplicação instantânea na UI, Núcleo 3D, Pulse e nos ${BACKGROUND_MODES.length} fundos Canvas</p>
+            <p class="panel-sub">Aplicação instantânea na UI, Núcleo 3D, Activity e nos ${BACKGROUND_MODES.length} fundos Canvas</p>
           </div>
           <button type="button" id="cfg-reset-colors" class="btn btn-sm btn-ghost">Usar Padrão do Tema</button>
         </header>
@@ -1330,11 +1340,166 @@ export function render(container, { store, lifeState, shell, esc }) {
     `;
   }
 
+  function renderSpectorTab() {
+    const cfg = spectorCfgState || {
+      enabled: true,
+      auto_enrich_corporate: true,
+      auto_deep_scan: false,
+      free_sources_only: true,
+      auto_outreach: false,
+      enabled_sources: ["google_maps_places", "google_maps_web"],
+    };
+    const gp = spectorGpState || { credential_configured: false, config: { enabled: false, licensing_authorized: false, distribution_mode: "adaptive" }, quota: null };
+    const quota = gp.quota || { budget_brl: 0.0, safety_margin_percent: 5, next_reset_at: "", blocked_requests_count: 0, alerts: [], skus: [], circuit_breaker: { blocked: false } };
+    const enabledSet = new Set(cfg.enabled_sources || []);
+    const skus = (quota.skus || []).filter((s) => {
+      if (spectorSkuFilter === "alert") return s.alert?.level && !["normal", "unlimited"].includes(s.alert.level);
+      if (spectorSkuFilter === "blocked") return s.alert?.level === "blocked";
+      return true;
+    });
+
+    return `
+      <section class="panel corner-tick">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">SPECTOR — Config</h2>
+            <p class="panel-sub">Fontes de descoberta, automação de análise e revisão humana obrigatória.</p>
+          </div>
+          <span class="badge ${cfg.enabled ? "badge-success" : "badge-secondary"}">${cfg.enabled ? "Ativo" : "Desativado"}</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
+          <label class="panel-quiet" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
+            <span>OpenStreetMap</span>
+            <input type="checkbox" data-spector-src="google_maps_places" ${enabledSet.has("google_maps_places") ? "checked" : ""}>
+          </label>
+          <label class="panel-quiet" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
+            <span>SearXNG</span>
+            <input type="checkbox" data-spector-src="google_maps_web" ${enabledSet.has("google_maps_web") ? "checked" : ""}>
+          </label>
+          <label class="panel-quiet" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
+            <span>Base cadastral local (CNPJ)</span>
+            <input type="checkbox" data-spector-src="cnpj_local" ${enabledSet.has("cnpj_local") ? "checked" : ""}>
+          </label>
+          <label class="panel-quiet" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
+            <span>Enriquecimento automático</span>
+            <input id="cfg-spector-auto-enrich" type="checkbox" ${cfg.auto_enrich_corporate !== false ? "checked" : ""}>
+          </label>
+          <label class="panel-quiet" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
+            <span>Deep Scan automático</span>
+            <input id="cfg-spector-deep-scan" type="checkbox" ${cfg.auto_deep_scan ? "checked" : ""}>
+          </label>
+          <label class="panel-quiet" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
+            <span>Somente fontes gratuitas</span>
+            <input id="cfg-spector-free-only" type="checkbox" ${cfg.free_sources_only !== false ? "checked" : ""}>
+          </label>
+          <label class="panel-quiet" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
+            <span>Abordagem automática (exige revisão)</span>
+            <input id="cfg-spector-auto-outreach" type="checkbox" ${cfg.auto_outreach ? "checked" : ""}>
+          </label>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+          <button type="button" id="cfg-spector-save" class="btn btn-sm btn-primary">Salvar Config SPECTOR</button>
+        </div>
+      </section>
+
+      <section class="panel" style="margin-top:12px;">
+        <div class="panel-head">
+          <div>
+            <h2 class="panel-title">Google Places API — Controle Financeiro Zero-Cost</h2>
+            <p class="panel-sub">Orçamento R$ 0,00 · Margem ${esc(String(quota.safety_margin_percent ?? 5))}% · Próxima renovação (PT): ${esc(quota.next_reset_at ? quota.next_reset_at.slice(0, 10) : "—")}</p>
+          </div>
+          <span class="badge ${quota.circuit_breaker?.blocked ? "badge-danger" : "badge-accent"}">${quota.circuit_breaker?.blocked ? "Circuit Breaker Bloqueado" : "Zero-Cost Mode Ativo"}</span>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:12px;">
+          <label class="panel-quiet" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
+            <span>Ativar Google Places</span>
+            <input id="cfg-gp-enabled" type="checkbox" ${gp.config?.enabled ? "checked" : ""}>
+          </label>
+          <label class="panel-quiet" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
+            <span>Caso de uso autorizado por licença</span>
+            <input id="cfg-gp-licensed" type="checkbox" ${gp.config?.licensing_authorized ? "checked" : ""}>
+          </label>
+          <label class="panel-quiet">
+            <span class="kicker">DISTRIBUIÇÃO</span>
+            <select id="cfg-gp-mode" class="field">
+              <option value="adaptive" ${gp.config?.distribution_mode !== "intensive" ? "selected" : ""}>Distribuído (Adaptativo)</option>
+              <option value="intensive" ${gp.config?.distribution_mode === "intensive" ? "selected" : ""}>Intensivo (Mensal)</option>
+            </select>
+          </label>
+          <label class="panel-quiet">
+            <span class="kicker">CHAVE API (${gp.credential_configured ? "CONFIGURADA" : "AUSENTE"})</span>
+            <input id="cfg-gp-apikey" type="password" class="field mono" placeholder="Substituir chave cifrada (opcional)">
+          </label>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <div class="chip-row">
+            <button type="button" class="btn btn-sm ${spectorSkuFilter === "all" ? "btn-primary" : ""}" data-gp-sku-filter="all">Todas (${(quota.skus || []).length})</button>
+            <button type="button" class="btn btn-sm ${spectorSkuFilter === "alert" ? "btn-primary" : ""}" data-gp-sku-filter="alert">Em alerta</button>
+            <button type="button" class="btn btn-sm ${spectorSkuFilter === "blocked" ? "btn-primary" : ""}" data-gp-sku-filter="blocked">Bloqueadas</button>
+            <span class="mono" style="font-size:11px;color:var(--text-soft);">Bloqueios: ${esc(String(quota.blocked_requests_count ?? 0))}</span>
+          </div>
+          <button type="button" id="cfg-gp-save" class="btn btn-sm btn-primary">Salvar Google Places</button>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;">
+          ${skus.map((s) => {
+            const capTxt = s.internal_limit === null || s.internal_limit === undefined ? "∞" : String(s.internal_limit);
+            const badge = s.alert?.level === "blocked" ? "Bloqueado · Fallback automático" : (s.alert?.level || "normal");
+            return `
+              <div class="panel-quiet" style="padding:8px 10px;">
+                <div style="display:flex;justify-content:space-between;gap:6px;align-items:center;">
+                  <strong style="font-size:12px;">${esc(s.display_name)}</strong>
+                  <span class="badge">${esc(badge)}</span>
+                </div>
+                <div class="mono" style="font-size:11px;color:var(--text-soft);margin-top:4px;">${esc(String(s.committed ?? 0))} / ${esc(capTxt)} (${esc(s.category)})</div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </section>
+    `;
+  }
+
+  async function loadSpectorConfigAndQuota() {
+    try {
+      const [cfgRes, gpRes] = await Promise.all([
+        apiGet("/api/spector/config").catch(() => null),
+        apiGet("/api/spector/google-places/quota").catch(() => null),
+      ]);
+      if (configDisposed) return;
+      if (cfgRes?.config) spectorCfgState = cfgRes.config;
+      if (gpRes?.quota) {
+        spectorGpState = gpRes;
+        const alerts = gpRes.quota.alerts || [];
+        if (alerts.length && Array.isArray(store.state.pulseEvents)) {
+          alerts.slice(0, 3).forEach((al) => {
+            const id = `gp-${al.sku_key}-${al.level}`;
+            if (!store.state.pulseEvents.some((ev) => ev.id === id)) {
+              store.state.pulseEvents.unshift({
+                id,
+                source: "SPECTOR",
+                title: `Google Places ${al.display_name}: ${al.percent}%`,
+                status: al.level,
+                ts: new Date().toLocaleTimeString(),
+              });
+            }
+          });
+          store.notify?.("pulse");
+        }
+      }
+      if (activeSection === "spector") draw();
+    } catch {
+      // ignore offline load failure
+    }
+  }
+
   async function loadIntelligenceSection(sec) {
     try {
       if (sec === "providers") {
         const data = await apiGet("/api/intelligence/providers");
-        container.querySelector("#intel-providers-list").innerHTML = renderIntelligenceProviders(data.providers || []);
+        const voiceLlm = await apiGet("/api/intelligence/voice-llm").catch(() => ({}));
+        container.querySelector("#intel-providers-list").innerHTML = renderIntelligenceProviders(data.providers || [], voiceLlm);
       } else if (sec === "models") {
         const data = await apiGet("/api/intelligence/models");
         container.querySelector("#intel-models-list").innerHTML = renderIntelligenceModels(data.routing_groups || {});
@@ -1350,24 +1515,43 @@ export function render(container, { store, lifeState, shell, esc }) {
     }
   }
 
-  function renderIntelligenceProviders(providers) {
-    if (!providers.length) return "<p style='color:var(--text-soft);'>Nenhum provedor cadastrado.</p>";
+  function renderIntelligenceProviders(providers, selection = {}) {
+    if (!providers.length) return '<p class="intel-empty-providers">Nenhum provedor adicionado. Clique em + Provedor para escolher no catálogo.</p>';
     return `
-      <table class="intel-table">
-        <thead><tr><th>Provedor</th><th>Tipo</th><th>Status</th><th>Prioridade</th><th>Credenciais</th></tr></thead>
-        <tbody>
-          ${providers.map((p) => `
-            <tr>
-              <td><strong>${esc(p.name)}</strong> <br><span style="font-size:var(--text-xs);color:var(--text-soft);">${esc(p.provider_id)}</span></td>
-              <td>${esc(p.type)}</td>
-              <td><span class="badge ${p.status === "available" ? "badge-accent" : "badge-secondary"}">${esc(p.status)}</span></td>
-              <td>${p.priority}</td>
-              <td>${(p.credentials || []).map((c) => `<div style="font-size:var(--text-xs);margin-bottom:4px;">${esc(c.masked_key)} <span class="badge ${c.is_active ? "badge-accent" : "badge-secondary"}" style="font-size:var(--text-xs);">${c.auth_state}</span></div>`).join("") || "<span style='color:var(--text-soft);'>sem credenciais</span>"}</td>
-            </tr>
-          `).join("")}
-        </tbody>
-      </table>
+      <section class="intel-voice-route" aria-label="Roteamento do LLM da voz">
+        <div class="intel-voice-route-head"><div><strong>LLM da voz via API</strong><p>Reconhecimento e síntese de voz locais. Selecione o provedor e o modelo para as respostas.</p></div><span class="badge ${selection.profile === "hybrid" ? "badge-accent" : "badge-secondary"}">${selection.profile === "hybrid" ? "API ativa" : "LLM local"}</span></div>
+        <div class="intel-voice-route-controls">
+          <label class="intel-field">Provedor<select id="intel-voice-provider" class="field">${providers.filter((p) => p.type === "cloud").map((p) => `<option value="${esc(p.provider_id)}" ${selection.api_provider === p.provider_id ? "selected" : ""}>${esc(p.name)} (${esc(p.provider_id)})</option>`).join("")}</select></label>
+          <label class="intel-field">Modelo<input id="intel-voice-model" class="field" value="${esc(selection.api_model || "")}" placeholder="Ex.: gpt-4o-mini"></label>
+          <button type="button" id="intel-voice-activate" class="btn btn-primary">Ativar por API</button>
+        </div>
+      </section>
+      <div class="intel-provider-grid">
+        ${providers.map((p) => `
+          <article class="intel-provider-card">
+            <div class="intel-provider-head"><div><strong>${esc(p.name)}</strong><span class="intel-provider-id">${esc(p.provider_id)}</span></div><span class="badge ${p.status === "available" ? "badge-accent" : "badge-secondary"}">${esc(p.status)}</span></div>
+            <div class="intel-provider-meta">${esc(p.type)} · LiteLLM: ${esc(p.litellm_provider || p.provider_id)} · prioridade ${p.priority}</div>
+            <button type="button" class="btn btn-sm btn-ghost intel-edit-toggle" data-intel-edit-provider="${esc(p.provider_id)}">Editar informações</button>
+            <form class="intel-edit-form" data-intel-edit-form="${esc(p.provider_id)}" hidden>
+              <label class="intel-field">Nome<input class="field" name="name" value="${esc(p.name)}" maxlength="100" required></label>
+              <label class="intel-field">Tipo<select class="field" name="type"><option value="cloud" ${p.type === "cloud" ? "selected" : ""}>Cloud</option><option value="local" ${p.type === "local" ? "selected" : ""}>Local</option></select></label>
+              <label class="intel-field">Endpoint<input class="field" name="endpoint" value="${esc(p.endpoint || "")}" placeholder="URL opcional"></label>
+              <label class="intel-field">Status<select class="field" name="status"><option value="available" ${p.status === "available" ? "selected" : ""}>Disponível</option><option value="unavailable" ${p.status === "unavailable" ? "selected" : ""}>Indisponível</option><option value="disabled" ${p.status === "disabled" ? "selected" : ""}>Desativado</option></select></label>
+              <label class="intel-field">Prioridade<input class="field" name="priority" type="number" min="-100" max="1000" value="${Number(p.priority)}"></label>
+              <div class="intel-edit-actions"><button type="button" class="btn btn-sm btn-ghost" data-intel-cancel-edit>Cancelar</button><button type="submit" class="btn btn-sm btn-primary">Salvar alterações</button></div>
+            </form>
+            <div class="intel-credentials">${(p.credentials || []).map((c) => `<div class="intel-credential"><div class="intel-credential-info"><code>${esc(c.masked_key)}</code><span class="badge ${c.is_active ? "badge-accent" : "badge-secondary"}">${esc(c.auth_state)}</span></div><div class="intel-credential-actions"><button type="button" class="btn btn-sm btn-ghost" data-intel-validate-key="${esc(c.credential_id)}" data-provider="${esc(p.litellm_provider || p.provider_id)}">Testar</button><button type="button" class="btn btn-sm btn-ghost" data-intel-toggle-key="${esc(c.credential_id)}" data-active="${c.is_active ? "0" : "1"}">${c.is_active ? "Desativar" : "Ativar"}</button></div></div>`).join("") || "<span class='intel-no-credentials'>Nenhuma chave cadastrada</span>"}</div>
+            <div class="intel-key-form"><input type="password" class="field" autocomplete="new-password" data-intel-key-input="${esc(p.provider_id)}" placeholder="Cole a chave de API" aria-label="Chave de ${esc(p.name)}"><button type="button" class="btn btn-sm btn-secondary" data-intel-add-key="${esc(p.provider_id)}">Salvar chave</button></div>
+          </article>
+        `).join("")}
+      </div>
     `;
+  }
+
+  function renderProviderCatalog(providers) {
+    return `<div class="intel-catalog-head"><div><strong>Adicionar provedor</strong><p>Escolha um provedor com as configurações padrão do LiteLLM. Você poderá editar os dados depois.</p></div><button type="button" class="btn btn-sm btn-ghost" data-intel-close-catalog>Fechar</button></div>
+      <div class="intel-catalog-grid">${providers.map((p) => `<article class="intel-catalog-card"><div><strong>${esc(p.name)}</strong><span>${esc(p.provider_id)}${p.added_count ? ` · ${p.added_count} adicionado${p.added_count > 1 ? "s" : ""}` : ""}</span></div><button type="button" class="btn btn-sm ${p.added ? "btn-secondary" : "btn-primary"}" data-intel-pick-provider="${esc(p.provider_id)}">${p.added ? "Adicionar outro" : "Adicionar"}</button></article>`).join("")}</div>
+      <form id="intel-custom-provider-form" class="intel-custom-provider"><strong>Outro provedor LiteLLM</strong><div class="intel-custom-fields"><input class="field" name="provider_id" placeholder="Prefixo LiteLLM" required><input class="field" name="name" placeholder="Nome" required><input class="field" name="endpoint" placeholder="Endpoint opcional"></div><button type="submit" class="btn btn-sm btn-secondary">Adicionar personalizado</button></form>`;
   }
 
   function renderIntelligenceModels(groups) {
@@ -1409,12 +1593,156 @@ export function render(container, { store, lifeState, shell, esc }) {
   }
 
   function bindEvents() {
+    if (!intelligenceEventsBound) {
+    container.addEventListener("click", async (event) => {
+      const catalogClose = event.target.closest("[data-intel-close-catalog]");
+      if (catalogClose) {
+        container.querySelector("#intel-provider-catalog").hidden = true;
+        return;
+      }
+      const catalogPick = event.target.closest("[data-intel-pick-provider]");
+      if (catalogPick) {
+        try {
+          await apiPost("/api/intelligence/providers", { provider_id: catalogPick.dataset.intelPickProvider });
+          const catalog = container.querySelector("#intel-provider-catalog");
+          catalog.innerHTML = renderProviderCatalog((await apiGet("/api/intelligence/providers/catalog")).providers || []);
+          await loadIntelligenceSection("providers");
+        } catch (error) {
+          shell.notifyUser({ title: "Falha ao adicionar provedor", detail: String(error), module: "Config", level: "error" });
+        }
+        return;
+      }
+      const edit = event.target.closest("[data-intel-edit-provider]");
+      if (edit) {
+        const form = [...container.querySelectorAll("[data-intel-edit-form]")].find((item) => item.dataset.intelEditForm === edit.dataset.intelEditProvider);
+        if (form) form.hidden = !form.hidden;
+        return;
+      }
+      const cancelEdit = event.target.closest("[data-intel-cancel-edit]");
+      if (cancelEdit) {
+        cancelEdit.closest("form").hidden = true;
+        return;
+      }
+      if (event.target.closest("#intel-voice-activate")) {
+        try {
+          await apiPost("/api/intelligence/voice-llm", {
+            api_provider: container.querySelector("#intel-voice-provider").value,
+            api_model: container.querySelector("#intel-voice-model").value.trim(),
+          });
+          loadIntelligenceSection("providers");
+        } catch (error) {
+          shell.notifyUser({ title: "Falha ao ativar LLM por API", detail: String(error), module: "Config", level: "error" });
+        }
+        return;
+      }
+      const add = event.target.closest("[data-intel-add-key]");
+      const validate = event.target.closest("[data-intel-validate-key]");
+      const toggle = event.target.closest("[data-intel-toggle-key]");
+      if (!add && !validate && !toggle) return;
+      try {
+        if (add) {
+          const provider = add.dataset.intelAddKey;
+          const input = [...container.querySelectorAll("[data-intel-key-input]")].find((item) => item.dataset.intelKeyInput === provider);
+          const key = input?.value.trim();
+          if (!key) return;
+          await apiPost(`/api/intelligence/providers/${encodeURIComponent(provider)}/credentials`, { key });
+          input.value = "";
+        } else if (validate) {
+          const defaultValidationModels = {
+            openai: "gpt-4o-mini",
+            groq: "openai/gpt-oss-20b",
+            gemini: "gemini-3.5-flash-lite",
+            openrouter: "openrouter/free",
+          };
+          const providerKey = String(validate.dataset.provider || "").toLowerCase();
+          const suggested = defaultValidationModels[providerKey] || "";
+          const model = prompt(`Modelo de ${validate.dataset.provider} para testar a chave:`, suggested);
+          if (!model) return;
+          await apiPost(`/api/intelligence/credentials/${encodeURIComponent(validate.dataset.intelValidateKey)}/validate`, { model });
+        } else {
+          await apiPost(`/api/intelligence/credentials/${encodeURIComponent(toggle.dataset.intelToggleKey)}/toggle`, { active: toggle.dataset.active === "1" });
+        }
+        loadIntelligenceSection("providers");
+      } catch (error) {
+        shell.notifyUser({ title: "Falha na credencial", detail: String(error), module: "Config", level: "error" });
+      }
+    });
+    container.addEventListener("submit", async (event) => {
+      const editForm = event.target.closest("[data-intel-edit-form]");
+      const customForm = event.target.closest("#intel-custom-provider-form");
+      if (!editForm && !customForm) return;
+      event.preventDefault();
+      const fields = Object.fromEntries(new FormData(event.target).entries());
+      try {
+        if (editForm) {
+          await apiPatch(`/api/intelligence/providers/${encodeURIComponent(editForm.dataset.intelEditForm)}`, {
+            ...fields, priority: Number(fields.priority),
+          });
+        } else {
+          await apiPost("/api/intelligence/providers", fields);
+          const catalog = container.querySelector("#intel-provider-catalog");
+          catalog.innerHTML = renderProviderCatalog((await apiGet("/api/intelligence/providers/catalog")).providers || []);
+        }
+        await loadIntelligenceSection("providers");
+      } catch (error) {
+        shell.notifyUser({ title: "Falha ao salvar provedor", detail: String(error), module: "Config", level: "error" });
+      }
+    });
+    intelligenceEventsBound = true;
+    }
     container.querySelectorAll("[data-studio-sec]").forEach((btn) => {
       btn.addEventListener("click", () => {
         activeSection = btn.getAttribute("data-studio-sec");
         playSoundCue("click", store.state.prefs);
         draw();
+        if (activeSection === "spector") loadSpectorConfigAndQuota();
+        const sectionEl = container.querySelector(".studio-subnav")?.nextElementSibling;
+        if (sectionEl) animateInlineReveal(sectionEl, store, { y: 8, duration: 220 });
+        animateStagger(container, ".studio-card, .panel", store, { stepMs: 22, maxItems: 8, duration: 230, y: 8 });
       });
+    });
+
+    container.querySelectorAll("[data-gp-sku-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        spectorSkuFilter = btn.getAttribute("data-gp-sku-filter") || "all";
+        draw();
+      });
+    });
+
+    container.querySelector("#cfg-spector-save")?.addEventListener("click", async () => {
+      try {
+        const sources = Array.from(container.querySelectorAll("[data-spector-src]:checked")).map((el) => el.getAttribute("data-spector-src"));
+        const res = await apiPost("/api/spector/config", {
+          enabled_sources: sources,
+          auto_enrich_corporate: Boolean(container.querySelector("#cfg-spector-auto-enrich")?.checked),
+          auto_deep_scan: Boolean(container.querySelector("#cfg-spector-deep-scan")?.checked),
+          free_sources_only: Boolean(container.querySelector("#cfg-spector-free-only")?.checked),
+          auto_outreach: Boolean(container.querySelector("#cfg-spector-auto-outreach")?.checked),
+        });
+        if (res?.config) spectorCfgState = res.config;
+        shell.notifyUser({ title: "SPECTOR Config salvo", detail: "Preferências atualizadas.", module: "SPECTOR", level: "success" });
+        draw();
+      } catch (err) {
+        shell.notifyUser({ title: "Falha ao salvar SPECTOR", detail: String(err), module: "SPECTOR", level: "error" });
+      }
+    });
+
+    container.querySelector("#cfg-gp-save")?.addEventListener("click", async () => {
+      try {
+        const payload = {
+          enabled: Boolean(container.querySelector("#cfg-gp-enabled")?.checked),
+          licensing_authorized: Boolean(container.querySelector("#cfg-gp-licensed")?.checked),
+          distribution_mode: container.querySelector("#cfg-gp-mode")?.value || "adaptive",
+        };
+        const apiKey = (container.querySelector("#cfg-gp-apikey")?.value || "").trim();
+        if (apiKey) payload.api_key = apiKey;
+        const res = await apiPost("/api/spector/google-places/config", payload);
+        if (res?.quota) spectorGpState = res;
+        shell.notifyUser({ title: "Google Places Zero-Cost salvo", detail: "Controles e cota atualizados.", module: "SPECTOR", level: "success" });
+        draw();
+      } catch (err) {
+        shell.notifyUser({ title: "Falha ao salvar Google Places", detail: String(err), module: "SPECTOR", level: "error" });
+      }
     });
 
     container.querySelectorAll("[data-intel-sec]").forEach((btn) => {
@@ -1423,28 +1751,25 @@ export function render(container, { store, lifeState, shell, esc }) {
         btn.classList.add("active");
         const sec = btn.getAttribute("data-intel-sec");
         container.querySelectorAll(".intel-section").forEach((s) => (s.style.display = "none"));
-        container.querySelector(`#intel-${sec}`).style.display = "block";
+        const targetSec = container.querySelector(`#intel-${sec}`);
+        if (targetSec) {
+          targetSec.style.display = "block";
+          animateInlineReveal(targetSec, store, { y: 6, duration: 200 });
+        }
         loadIntelligenceSection(sec);
         playSoundCue("click", store.state.prefs);
       });
     });
 
     container.querySelector("#intel-add-provider-btn")?.addEventListener("click", async () => {
-      const name = prompt("Nome do provedor (ex.: Gemini):");
-      if (!name) return;
-      const provider_id = prompt("ID do provedor (ex.: gemini):");
-      if (!provider_id) return;
-      const type = prompt("Tipo (cloud/local):", "cloud") || "cloud";
-      const endpoint = prompt("Endpoint (opcional):") || "";
-      const priority = parseInt(prompt("Prioridade (0 = primeira):", "0") || "0", 10);
       try {
-        await apiPost("/api/intelligence/providers", {
-          provider_id, name, type, endpoint: endpoint || undefined, status: "available", priority,
-        });
-        shell.notifyUser({ title: "Provedor registrado", detail: name, module: "Config", level: "success" });
-        loadIntelligenceSection("providers");
+        const catalog = container.querySelector("#intel-provider-catalog");
+        if (!catalog.hidden) { catalog.hidden = true; return; }
+        const data = await apiGet("/api/intelligence/providers/catalog");
+        catalog.innerHTML = renderProviderCatalog(data.providers || []);
+        catalog.hidden = false;
       } catch (e) {
-        shell.notifyUser({ title: "Erro ao registrar provedor", detail: String(e), module: "Config", level: "error" });
+        shell.notifyUser({ title: "Erro ao carregar catálogo", detail: String(e), module: "Config", level: "error" });
       }
     });
 
