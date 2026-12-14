@@ -23,6 +23,7 @@ from backend.knowledge import (
     ResearchMode,
     VaultManager,
 )
+from backend.knowledge_core import KnowledgeCore
 from backend.personality import PersonalityEngine
 from backend.autonomy.permissions import ApprovalManager
 from backend.autonomy.proactivity.evidence_tracker import EvidenceTracker
@@ -102,6 +103,7 @@ class OrosApplication:
         evolution_version_manager: VersionManager | None = None,
         evolution_rollback_manager: RollbackManager | None = None,
         knowledge_store: SQLiteKnowledgeRepository | None = None,
+        knowledge_core: KnowledgeCore | None = None,
         vault_manager: VaultManager | None = None,
         knowledge_retriever: KnowledgeRetriever | None = None,
         knowledge_context_manager: KnowledgeContextManager | None = None,
@@ -158,6 +160,7 @@ class OrosApplication:
         self.evolution_version_manager = evolution_version_manager
         self.evolution_rollback_manager = evolution_rollback_manager
         self.knowledge_store = knowledge_store
+        self.knowledge_core = knowledge_core
         self.vault_manager = vault_manager
         self.knowledge_retriever = knowledge_retriever
         self.knowledge_context_manager = knowledge_context_manager

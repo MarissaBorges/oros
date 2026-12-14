@@ -42,7 +42,7 @@
 
 ## Backlog
 
-- OKE F0 concluída em `docs/knowledge-ecosystem/TASKS.md` (OKE-ARCH-001–010). F1–F7 pendentes; próximo passo OKE-CORE-001 após ensaio de backup/restauração e migração PostgreSQL em cópia.
+- OKE F0 e F1 concluídas em `docs/knowledge-ecosystem/TASKS.md`; F1 validada em PostgreSQL isolado (10 testes Core + 53 regressões), backups/restaurações SQLite verificados. F2–F7 pendentes; próximo passo OKE-KNOW-001 e OKE-LIB-001.
 
 ### OROS-LLM-00–08 — Reconciliação de aceite (auditoria 2026-12-11)
 - Status: partial; os nove registros arquivados dizem `completed`, mas todos os critérios continuam desmarcados. Histórico preservado em [OROS-LLM-20261211.md](archive/OROS-LLM-20261211.md).

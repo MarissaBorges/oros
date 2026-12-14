@@ -32,6 +32,7 @@ from backend.knowledge import (
     ResearchMode,
     VaultManager,
 )
+from backend.knowledge_core import KnowledgeCore
 from backend.personality import PersonalityEngine
 from backend.contracts.evidence import Evidence, EvidenceType
 from backend.contracts.policies import PermissionLevel
@@ -427,6 +428,7 @@ def _build_antigravity_task_handler(
 def create_application(
     *,
     db_path: Path | None = None,
+    knowledge_core_dsn: str | None = None,
     config_override_path: Path | None = None,
     legacy_json_path: Path | None = DEFAULT_LEGACY_JSON,
     log_dir: Path | None = None,
@@ -458,6 +460,10 @@ def create_application(
         resolved_agy_dir = resolved_db.parent / "antigravity_sessions"
 
     db = SQLiteDatabase(resolved_db)
+    core_dsn = knowledge_core_dsn if knowledge_core_dsn is not None else os.getenv("OROS_KNOWLEDGE_DATABASE_URL", "")
+    knowledge_core = KnowledgeCore(core_dsn) if core_dsn else None
+    if knowledge_core is not None:
+        knowledge_core.migrate()
     migration_runner = MigrationRunner(db, ALL_MIGRATIONS)
     repos = create_sqlite_repositories(db)
 
@@ -886,6 +892,7 @@ def create_application(
         evolution_version_manager=evolution_version_manager,
         evolution_rollback_manager=evolution_rollback_manager,
         knowledge_store=knowledge_store,
+        knowledge_core=knowledge_core,
         vault_manager=vault_manager,
         knowledge_retriever=knowledge_retriever,
         knowledge_context_manager=knowledge_context_manager,
