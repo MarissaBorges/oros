@@ -1,0 +1,12 @@
+# Inventário de módulos existentes
+
+| Módulo | Código e dados atuais | Reuso / limite |
+| --- | --- | --- |
+| Knowledge | `backend/knowledge/` tem sessões, checkpoints, recuperação e `VaultManager`; v004 cria `knowledge_sessions`, `knowledge_checkpoints`, `vault_edit_history`; `backend/vault_bridge.py` gerencia arquivos Obsidian, tags, backlinks, templates, livros, bases, canvas e Git | Reusar parser e leitura; registrar identidade compartilhada sem duplicar conteúdo. Ainda não há nota nativa ou cadastro de vaults |
+| Projects | `backend/orchestrator.py:459-515` varre diretórios permitidos e Git; `backend/views.py:1213-1216` expõe snapshot; `frontend/js/views/projects.js` mantém estado de apresentação | Reusar scanner como origem externa; não há entidade persistente de projeto nem contratos para entregas/competências |
+| Research | `backend/research_runtime/runtime.py` orquestra provedores, extração, evidências e memória; `backend/views.py:644-785` expõe pesquisa e SSE; sessões salvas via `backend/knowledge/session_files.py`; `spector_research_*` são dados comerciais separados | Reusar proveniência, retriever e conectores; acrescentar registro de investigação, fontes reutilizáveis e descobertas persistentes sem confundir Spector com pesquisa pessoal |
+| Library | `backend/vault_bridge.py:676-730` lista fichas Markdown de livros; `vault_asset` serve anexos, inclusive PDF; `frontend/js/views/knowledge.js:421-483,589-650` mostra aba Books | É catálogo de fichas do vault, não pipeline de importação, extração, OCR, deduplicação ou índice de PDFs/EPUB/DOCX |
+| Intelligence | `backend/knowledge/retrieval/retriever.py`, `backend/research_runtime/hybrid_retriever.py` e `knowledge_memory.py` oferecem recuperação parcial; provedores LLM em `backend/intelligence/` | Reusar interfaces de recuperação; pgvector, filtro por módulo e citações verificáveis entre módulos permanecem pendentes |
+| Study | Nenhum serviço, rota ou entidade de domínio Study encontrado nos caminhos de aplicação auditados | Construção nova depois do Core, sem usar posição em trilha como identidade/progresso |
+
+**Sobreposição a resolver:** `backend/vault.py`, `backend/vault_bridge.py` e `backend/knowledge/vault_manager.py` implementam operações diferentes sobre o mesmo vault. `backend/research.py` e `backend/research_runtime/` implementam dois caminhos de pesquisa. Os dois bancos SQLite atuais incluem `data/database/oros.sqlite3` e `data/chat-history.sqlite3`; o segundo é legado de conversas, não um catálogo OKE.

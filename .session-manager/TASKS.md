@@ -42,6 +42,8 @@
 
 ## Backlog
 
+- OKE F0 concluída em `docs/knowledge-ecosystem/TASKS.md` (OKE-ARCH-001–010). F1–F7 pendentes; próximo passo OKE-CORE-001 após ensaio de backup/restauração e migração PostgreSQL em cópia.
+
 ### OROS-LLM-00–08 — Reconciliação de aceite (auditoria 2026-12-11)
 - Status: partial; os nove registros arquivados dizem `completed`, mas todos os critérios continuam desmarcados. Histórico preservado em [OROS-LLM-20261211.md](archive/OROS-LLM-20261211.md).
 - OROS-LLM-00: quatro documentos existem; validação pelo operador não comprovada. Documentos contêm contagens/estado anteriores à migração.
