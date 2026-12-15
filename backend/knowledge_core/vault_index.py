@@ -4,9 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import shutil
-import tempfile
-import threading
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -16,13 +13,13 @@ import psycopg2
 from psycopg2.extras import RealDictCursor
 
 from .repository import KnowledgeCore
+from .vault_write import PublishConflict, complete, publish
 
 
 SKIPPED_DIRS = {".obsidian", ".git", ".trash", ".oros-backups", "node_modules", ".venv", "__pycache__"}
-_WRITE_LOCK = threading.RLock()
 
 
-class VaultConflict(ValueError):
+class VaultConflict(PublishConflict):
     """The vault file changed since the caller last read it."""
 
 
@@ -176,74 +173,44 @@ class VaultIndex:
                     """, (vault_id, relative_path))
 
     def write_note(self, vault_id: str, relative_path: str, content: str, *, expected_hash: str) -> dict[str, Any]:
-        """Explicit compare, backup, atomic write and post-write verification."""
+        """Publish with a recoverable journal and a no-clobber path claim."""
         if not isinstance(content, str):
             raise TypeError("content must be text")
-        with _WRITE_LOCK:
-            target, indexed = self._file_for_write(vault_id, relative_path)
-            if not target.is_file() or indexed["sync_state"] in {"missing", "conflict"}:
-                self._mark_conflict(vault_id, relative_path)
-                raise VaultConflict("vault file is missing or already conflicted")
-            previous = target.read_bytes()
-            previous_hash = hashlib.sha256(previous).hexdigest()
-            if previous_hash != expected_hash or indexed["content_hash"] != expected_hash:
-                self._mark_conflict(vault_id, relative_path)
-                raise VaultConflict("vault file changed since it was indexed")
-            output = content.encode("utf-8")
-            new_hash = hashlib.sha256(output).hexdigest()
-            if new_hash == previous_hash:
-                return {"ok": True, "path": relative_path, "hash": new_hash, "changed": False}
-            self.backup_root.mkdir(parents=True, exist_ok=True)
-            backup_path = self.backup_root / f"{uuid4()}.md"
-            fd = os.open(backup_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "wb") as backup:
-                backup.write(previous)
-                backup.flush()
-                os.fsync(backup.fileno())
-            temp_path: Path | None = None
-            replaced = False
-            try:
-                with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".oros-write-", delete=False) as temp:
-                    temp_path = Path(temp.name)
-                    temp.write(output)
-                    temp.flush()
-                    os.fsync(temp.fileno())
-                if _sha256_file(target) != expected_hash:
-                    self._mark_conflict(vault_id, relative_path)
-                    raise VaultConflict("vault file changed during write")
-                os.replace(temp_path, target)
-                replaced = True
-                if _sha256_file(target) != new_hash:
-                    raise IOError("vault write verification failed")
-                stat = target.stat()
-                edit_id = str(uuid4())
-                with closing(psycopg2.connect(self.core.dsn)) as conn:
-                    with conn:
-                        with conn.cursor() as cur:
-                            cur.execute("""
-                                UPDATE oke.vault_files SET content_hash = %s, size_bytes = %s,
-                                    mtime_ns = %s, device = %s, inode = %s, sync_state = 'indexed',
-                                    indexed_at = now() WHERE vault_id = %s AND relative_path = %s
-                            """, (new_hash, stat.st_size, stat.st_mtime_ns, stat.st_dev, stat.st_ino,
-                                  vault_id, relative_path))
-                            cur.execute("""
-                                INSERT INTO oke.vault_write_history (id, vault_id, relative_path, entity_id,
-                                    previous_hash, new_hash, backup_path)
-                                VALUES (%s, %s, %s, %s, %s, %s, %s)
-                            """, (edit_id, vault_id, relative_path, indexed["entity_id"],
-                                  previous_hash, new_hash, str(backup_path)))
-                return {"ok": True, "path": relative_path, "hash": new_hash,
-                        "changed": True, "edit_id": edit_id, "backup_path": str(backup_path)}
-            except BaseException:
-                if replaced:
-                    with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".oros-restore-", delete=False) as restore:
-                        restore_path = Path(restore.name)
-                        with backup_path.open("rb") as backup:
-                            shutil.copyfileobj(backup, restore)
-                        restore.flush()
-                        os.fsync(restore.fileno())
-                    os.replace(restore_path, target)
-                raise
-            finally:
-                if temp_path is not None:
-                    temp_path.unlink(missing_ok=True)
+        target, indexed = self._file_for_write(vault_id, relative_path)
+        if indexed["sync_state"] in {"missing", "conflict"}:
+            self._mark_conflict(vault_id, relative_path)
+            raise VaultConflict("vault file is missing or already conflicted")
+        if indexed["content_hash"] != expected_hash:
+            self._mark_conflict(vault_id, relative_path)
+            raise VaultConflict("vault file changed since it was indexed")
+        try:
+            result = publish(target, content.encode("utf-8"), expected_hash=expected_hash,
+                             backup_root=self.backup_root)
+        except PublishConflict as exc:
+            self._mark_conflict(vault_id, relative_path)
+            raise VaultConflict(str(exc)) from exc
+        if not result["changed"]:
+            return {"ok": True, "path": relative_path, **result}
+        stat = target.stat()
+        try:
+            with closing(psycopg2.connect(self.core.dsn)) as conn:
+                with conn:
+                    with conn.cursor() as cur:
+                        cur.execute("""
+                            UPDATE oke.vault_files SET content_hash = %s, size_bytes = %s,
+                                mtime_ns = %s, device = %s, inode = %s, sync_state = 'indexed',
+                                indexed_at = now() WHERE vault_id = %s AND relative_path = %s
+                        """, (result["hash"], stat.st_size, stat.st_mtime_ns, stat.st_dev,
+                              stat.st_ino, vault_id, relative_path))
+                        cur.execute("""
+                            INSERT INTO oke.vault_write_history (id, vault_id, relative_path, entity_id,
+                                previous_hash, new_hash, backup_path)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s)
+                        """, (result["edit_id"], vault_id, relative_path, indexed["entity_id"],
+                              expected_hash, result["hash"], result["backup_path"]))
+            complete(result["journal_path"])
+        except BaseException:
+            # The published OROS version and original backup remain available.
+            # Recovery on the next write reconciles the journal before any new claim.
+            raise
+        return {"ok": True, "path": relative_path, **result}
