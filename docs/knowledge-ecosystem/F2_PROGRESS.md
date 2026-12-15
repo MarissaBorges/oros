@@ -1,5 +1,7 @@
 # F2 — Progresso verificável (2026-12-15)
 
+Atualização OKE-F2-FINAL: [evidência detalhada](F2_FINAL_VALIDATION.md). F2 e M1 permanecem pendentes.
+
 ## Implementado e exercitado
 
 - Migrações transacionais `oke` v3–v5: notas, revisões, links, vaults, documentos, seções e histórico de escrita do vault.
@@ -10,15 +12,15 @@
 
 ## Evidência executada
 
-- `DJANGO_SECRET_KEY=... OROS_TEST_PG_DSN=... .venv/bin/pytest tests/knowledge_core -q`: **32 passed** no PostgreSQL local isolado `oros_oke_f1`. Inclui concorrência do vault, recuperação, falhas de extração, contratos OCR simulados e navegação cruzada entre nota/documento com API.
-- `.venv/bin/pytest tests/knowledge tests/integration/test_knowledge_phase18.py tests/integration/test_vault_bridge_api.py tests/test_vault.py tests/test_vault_graph.py tests/test_api.py::test_projects_endpoint -q`: **53 passed**.
+- `DJANGO_SECRET_KEY=... OROS_TEST_PG_DSN=... .venv/bin/pytest tests/knowledge_core -q`: **43 passed** no PostgreSQL local isolado `oros_oke_f1`. Inclui monitor inotify, anexos, interrupções do diário, recuperação PostgreSQL e reextração.
+- Regressão Knowledge/Vault/Projects e integração frontend focada: **56 passed**; a linha de base anterior era 53 sem os 3 testes frontend.
 - `.venv/bin/python backend/manage.py check`: **0 issues**.
 - `node --check frontend/js/views/native-notes.js` e `node --check frontend/js/views/library.js`: **exit 0** após correção de sintaxe.
 
 ## Pendências para aceite F2
 
-- O novo protocolo não substitui um caminho ocupado por outro processo, mas não oferece CAS atômico contra aplicações externas que ignoram o lock. Faltam testes de todas as etapas de interrupção, detecção contínua de alterações em inode antigo, anexos e reconciliação automática do índice após crash entre publicação e commit PostgreSQL.
-- Tesseract não está instalado no ambiente de teste. A seleção de páginas e falha do OCR foram testadas por simulação; a qualidade do OCR em PDFs digitalizados reais e o suporte a PDFs protegidos ainda não foram validados. A confiança por palavra permanece indisponível; a métrica registrada é cobertura de páginas.
-- A interface Explore e os filtros/relacionamentos básicos ainda precisam de verificação visual e teste de fluxo. As entidades legadas de Projects/Research ainda não foram vinculadas ao Core; a navegação contextual depende desse backfill nas fases seguintes.
+- O protocolo não oferece CAS atômico contra aplicações externas arbitrárias. Monitor, anexos e reconciliação passaram em testes, mas seus arquivos locais ainda não foram commitados por sobreposição com alterações simultâneas em `vault_index.py`/`repository.py`.
+- OCR real com Tesseract `5.5.5` passou em português, inglês, documento misto, vazio, corrompido e protegido; `confidence` por palavra segue indisponível. A amostra digitalizada em português foi derivada temporariamente de PDF de `05 Recursos`.
+- A interface Explore e os demais fluxos ainda precisam de verificação visual. O navegador automatizado estava indisponível; apenas HTTP 200, testes de API e sintaxe foram verificados. Projects/Research legados aguardam F4.
 
 F2 permanece `in_progress`. Nenhum marco M1 está declarado concluído.
