@@ -25,7 +25,7 @@ def core() -> KnowledgeCore:
     if "dbname=oros_oke_f1" not in dsn:
         pytest.fail("OROS_TEST_PG_DSN must target the isolated oros_oke_f1 database")
     service = KnowledgeCore(dsn)
-    assert service.migrate() in ([1, 2], [2], [])
+    assert service.migrate() in ([1, 2, 3, 4, 5], [2, 3, 4, 5], [3, 4, 5], [5], [])
     return service
 
 

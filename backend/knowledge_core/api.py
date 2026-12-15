@@ -1,0 +1,159 @@
+"""Application routes for native notes, local documents and vault inventory."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+from pathlib import Path
+
+import psycopg2
+from django.http import FileResponse, JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+
+from backend.app.bootstrap import ROOT, get_application
+from backend.vault_bridge import _resolve_vault_root
+
+from .library import MAX_BYTES, LibraryService
+from .notes import NoteConflict, NoteService
+from .repository import EntityConflict, EntityNotFound
+from .vault_index import VaultConflict, VaultIndex
+
+
+class CoreUnavailable(RuntimeError):
+    pass
+
+
+def _core():
+    core = get_application().knowledge_core
+    if core is None:
+        raise CoreUnavailable("Knowledge Core PostgreSQL is not configured")
+    return core
+
+
+def _body(request) -> dict:
+    try:
+        value = json.loads(request.body or b"{}")
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ValueError("invalid JSON body") from exc
+    if not isinstance(value, dict):
+        raise ValueError("JSON object required")
+    return value
+
+
+def _error(exc: Exception) -> JsonResponse:
+    if isinstance(exc, CoreUnavailable):
+        return JsonResponse({"ok": False, "error": str(exc)}, status=503)
+    if isinstance(exc, (NoteConflict, VaultConflict, EntityConflict, FileExistsError)):
+        return JsonResponse({"ok": False, "error": str(exc)}, status=409)
+    if isinstance(exc, (EntityNotFound, FileNotFoundError)):
+        return JsonResponse({"ok": False, "error": str(exc)}, status=404)
+    if isinstance(exc, (ValueError, TypeError)):
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    if isinstance(exc, PermissionError):
+        return JsonResponse({"ok": False, "error": "Access denied"}, status=403)
+    if isinstance(exc, OSError):
+        return JsonResponse({"ok": False, "error": "Knowledge file unavailable"}, status=503)
+    if isinstance(exc, psycopg2.Error):
+        return JsonResponse({"ok": False, "error": "Knowledge database unavailable"}, status=503)
+    raise exc
+
+
+@csrf_exempt
+def notes_collection(request):
+    try:
+        notes = NoteService(_core())
+        if request.method == "GET":
+            query = request.GET.get("q", "").strip()
+            return JsonResponse({"ok": True, "notes": notes.search(query) if query else notes.list_notes()})
+        if request.method == "POST":
+            payload = _body(request)
+            note = notes.create(payload.get("title", ""), payload.get("content", ""))
+            return JsonResponse({"ok": True, "note": note}, status=201)
+        return JsonResponse({"error": "Use GET or POST"}, status=405)
+    except Exception as exc:
+        return _error(exc)
+
+
+@csrf_exempt
+def note_detail(request, entity_id):
+    try:
+        notes = NoteService(_core())
+        if request.method == "GET":
+            note = notes.get(str(entity_id))
+            if note is None:
+                raise EntityNotFound("note not found")
+            return JsonResponse({"ok": True, "note": note,
+                "links": notes.links(str(entity_id)), "backlinks": notes.backlinks(str(entity_id))})
+        if request.method == "PUT":
+            payload = _body(request)
+            note = notes.update(str(entity_id), payload.get("content", ""),
+                expected_hash=payload.get("expected_hash", ""))
+            return JsonResponse({"ok": True, "note": note})
+        return JsonResponse({"error": "Use GET or PUT"}, status=405)
+    except Exception as exc:
+        return _error(exc)
+
+
+@csrf_exempt
+def documents_collection(request):
+    try:
+        library = LibraryService(_core(), ROOT / "data" / "library")
+        if request.method == "GET":
+            query = request.GET.get("q", "").strip()
+            return JsonResponse({"ok": True, "documents": library.search(query) if query else library.list_documents()})
+        if request.method == "POST":
+            uploaded = request.FILES.get("file")
+            if uploaded is None:
+                raise ValueError("file is required")
+            if uploaded.size > MAX_BYTES:
+                raise ValueError("document exceeds local size limit")
+            suffix = Path(uploaded.name).suffix.lower()
+            with tempfile.NamedTemporaryFile(suffix=suffix, prefix="oros-library-", delete=True) as temp:
+                for chunk in uploaded.chunks():
+                    temp.write(chunk)
+                temp.flush()
+                document = library.import_file(Path(temp.name))
+            extracted = library.extract(str(document["entity_id"]))
+            return JsonResponse({"ok": True, "document": extracted}, status=201)
+        return JsonResponse({"error": "Use GET or POST"}, status=405)
+    except Exception as exc:
+        return _error(exc)
+
+
+def document_detail(request, entity_id):
+    try:
+        if request.method != "GET":
+            return JsonResponse({"error": "Use GET"}, status=405)
+        library = LibraryService(_core(), ROOT / "data" / "library")
+        document = library.get(str(entity_id))
+        if document is None:
+            raise EntityNotFound("document not found")
+        if request.GET.get("raw") == "1":
+            path = Path(document["stored_path"])
+            if not path.resolve().is_relative_to(library.storage_root):
+                raise ValueError("invalid document path")
+            response = FileResponse(path.open("rb"), content_type={"pdf": "application/pdf", "epub": "application/epub+zip", "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[document["format"]])
+            response["Content-Disposition"] = f'inline; filename="{document["sha256"]}.{document["format"]}"'
+            return response
+        return JsonResponse({"ok": True, "document": document})
+    except Exception as exc:
+        return _error(exc)
+
+
+@csrf_exempt
+def vault_inventory(request):
+    try:
+        index = VaultIndex(_core(), backup_root=ROOT / "data" / "vault-backups")
+        vault = index.register(_resolve_vault_root())
+        if request.method == "POST":
+            return JsonResponse({"ok": True, "vault": vault, "scan": index.scan(str(vault["id"]))})
+        if request.method == "GET":
+            return JsonResponse({"ok": True, "vault": vault, "files": index.list_files(str(vault["id"]))})
+        if request.method == "PUT":
+            payload = _body(request)
+            result = index.write_note(str(vault["id"]), payload.get("path", ""),
+                payload.get("content", ""), expected_hash=payload.get("expected_hash", ""))
+            return JsonResponse(result)
+        return JsonResponse({"error": "Use GET, POST or PUT"}, status=405)
+    except Exception as exc:
+        return _error(exc)

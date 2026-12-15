@@ -81,6 +81,97 @@ ALTER TABLE oke.entities ADD CONSTRAINT entities_entity_type_fk
     FOREIGN KEY (entity_type) REFERENCES oke.entity_types(key) ON DELETE RESTRICT;
 """
 
+SCHEMA_V3 = """
+CREATE TABLE oke.notes (
+    entity_id UUID PRIMARY KEY REFERENCES oke.entities(id) ON DELETE RESTRICT,
+    content TEXT NOT NULL,
+    content_hash CHAR(64) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE oke.note_revisions (
+    entity_id UUID NOT NULL REFERENCES oke.notes(entity_id) ON DELETE RESTRICT,
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    content TEXT NOT NULL,
+    content_hash CHAR(64) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (entity_id, revision)
+);
+CREATE TABLE oke.note_links (
+    source_entity_id UUID NOT NULL REFERENCES oke.notes(entity_id) ON DELETE RESTRICT,
+    target_ref TEXT NOT NULL,
+    target_entity_id UUID REFERENCES oke.notes(entity_id) ON DELETE RESTRICT,
+    PRIMARY KEY (source_entity_id, target_ref)
+);
+CREATE INDEX note_links_target_idx ON oke.note_links (target_entity_id);
+CREATE INDEX notes_content_search_idx ON oke.notes
+    USING GIN (to_tsvector('simple', content));
+
+CREATE TABLE oke.vaults (
+    id UUID PRIMARY KEY,
+    root_path TEXT NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_scan_at TIMESTAMPTZ
+);
+CREATE TABLE oke.vault_files (
+    vault_id UUID NOT NULL REFERENCES oke.vaults(id) ON DELETE RESTRICT,
+    relative_path TEXT NOT NULL,
+    entity_id UUID NOT NULL UNIQUE REFERENCES oke.entities(id) ON DELETE RESTRICT,
+    device BIGINT NOT NULL,
+    inode BIGINT NOT NULL,
+    content_hash CHAR(64) NOT NULL,
+    size_bytes BIGINT NOT NULL,
+    mtime_ns BIGINT NOT NULL,
+    sync_state TEXT NOT NULL DEFAULT 'indexed'
+        CHECK (sync_state IN ('indexed', 'changed', 'missing', 'conflict', 'error')),
+    indexed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (vault_id, relative_path)
+);
+CREATE INDEX vault_files_inode_idx ON oke.vault_files (vault_id, device, inode);
+"""
+
+SCHEMA_V4 = """
+CREATE TABLE oke.documents (
+    entity_id UUID PRIMARY KEY REFERENCES oke.entities(id) ON DELETE RESTRICT,
+    sha256 CHAR(64) NOT NULL UNIQUE,
+    format TEXT NOT NULL CHECK (format IN ('pdf', 'epub', 'docx')),
+    title TEXT NOT NULL,
+    stored_path TEXT NOT NULL,
+    size_bytes BIGINT NOT NULL CHECK (size_bytes >= 0),
+    metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    extraction_status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (extraction_status IN ('pending', 'ready', 'needs_ocr', 'error')),
+    extraction_error TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE oke.document_sections (
+    id UUID PRIMARY KEY,
+    document_entity_id UUID NOT NULL REFERENCES oke.documents(entity_id) ON DELETE RESTRICT,
+    locator TEXT NOT NULL,
+    page_number INTEGER CHECK (page_number > 0),
+    text TEXT NOT NULL,
+    UNIQUE (document_entity_id, locator)
+);
+CREATE INDEX document_sections_search_idx ON oke.document_sections
+    USING GIN (to_tsvector('simple', text));
+"""
+
+SCHEMA_V5 = """
+CREATE TABLE oke.vault_write_history (
+    id UUID PRIMARY KEY,
+    vault_id UUID NOT NULL REFERENCES oke.vaults(id) ON DELETE RESTRICT,
+    relative_path TEXT NOT NULL,
+    entity_id UUID NOT NULL REFERENCES oke.entities(id) ON DELETE RESTRICT,
+    previous_hash CHAR(64) NOT NULL,
+    new_hash CHAR(64) NOT NULL,
+    backup_path TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX vault_write_history_file_idx ON oke.vault_write_history
+    (vault_id, relative_path, created_at DESC);
+"""
+
 
 def apply_migrations(dsn: str) -> list[int]:
     """Apply pending Core migrations atomically; leave other schemas untouched."""
@@ -113,6 +204,19 @@ def apply_migrations(dsn: str) -> list[int]:
                         ("entity_type_registry",),
                     )
                     applied.append(2)
+                for version, name, sql in (
+                    (3, "knowledge_notes_and_vaults", SCHEMA_V3),
+                    (4, "library_documents", SCHEMA_V4),
+                    (5, "vault_write_history", SCHEMA_V5),
+                ):
+                    cur.execute("SELECT version FROM oke.schema_migrations WHERE version = %s", (version,))
+                    if cur.fetchone() is None:
+                        cur.execute(sql)
+                        cur.execute(
+                            "INSERT INTO oke.schema_migrations (version, name) VALUES (%s, %s)",
+                            (version, name),
+                        )
+                        applied.append(version)
     return applied
 
 

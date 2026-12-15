@@ -1,11 +1,17 @@
 from django.urls import include, path
 
 from . import remote_access, remote_voice, vault_bridge, views
+from .knowledge_core import api as knowledge_core_api
 from backend.intelligence.credentials import api as credentials_api
 from backend.intelligence import api_views as intelligence_api
 
 
 urlpatterns = [
+    path("api/knowledge/native-notes", knowledge_core_api.notes_collection, name="knowledge-native-notes"),
+    path("api/knowledge/native-notes/<uuid:entity_id>", knowledge_core_api.note_detail, name="knowledge-native-note"),
+    path("api/knowledge/vault-inventory", knowledge_core_api.vault_inventory, name="knowledge-vault-inventory"),
+    path("api/library/documents", knowledge_core_api.documents_collection, name="library-documents"),
+    path("api/library/documents/<uuid:entity_id>", knowledge_core_api.document_detail, name="library-document"),
     path("remote-login", remote_access.login_page, name="remote-login"),
     path("api/remote-auth/login", remote_access.login, name="remote-auth-login"),
     path("api/remote-auth/logout", remote_access.logout, name="remote-auth-logout"),
