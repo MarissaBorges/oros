@@ -10,6 +10,8 @@ export const MODULES = [
   { id: "immersion", label: "Immersion", icon: "orbit", subtitle: "CÂMARA DO NÚCLEO · VOZ FULL-DUPLEX" },
   { id: "projects", label: "Projects", icon: "folder_code", subtitle: "WORKSPACES /DEV · ANTIGRAVITY & GIT" },
   { id: "knowledge", label: "Knowledge", icon: "menu_book", subtitle: "VAULT OBSIDIAN · /home/borges/minha-mente" },
+  { id: "notes", label: "Notes", icon: "edit_note", subtitle: "NOTAS NATIVAS · KNOWLEDGE CORE" },
+  { id: "library", label: "Library", icon: "picture_as_pdf", subtitle: "DOCUMENTOS LOCAIS · PDF, EPUB, DOCX" },
   { id: "research", label: "Research", icon: "science", subtitle: "KNOWLEDGE MODE · CHECKPOINTS SHA-256" },
   { id: "focus", label: "Focus", icon: "center_focus_strong", subtitle: "FOCO & COMPROMISSOS · ESCUDO COGNITIVO" },
   { id: "tasks", label: "Tasks", icon: "checklist", subtitle: "EXECUTION GATEWAY · GUARDIAN P0 A P4" },

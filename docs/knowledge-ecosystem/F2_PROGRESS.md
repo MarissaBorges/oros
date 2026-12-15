@@ -1,0 +1,23 @@
+# F2 — Progresso verificável (2026-12-15)
+
+## Implementado e exercitado
+
+- Migrações transacionais `oke` v3–v5: notas, revisões, links, vaults, documentos, seções e histórico de escrita do vault.
+- Notas nativas: criação, edição com hash esperado, revisões, wikilinks, backlinks, busca lexical e API/UI inicial.
+- Vault: registro explícito, varredura de Markdown sem alteração dos originais, detecção de mudança/renomeação/ausência e escrita solicitada com comparação de hash, backup e conflito. A identidade é preservada em renomeação por inode no mesmo filesystem.
+- Library: importação com SHA-256, deduplicação, extração PDF com página, EPUB/DOCX com localizador, busca lexical, vínculos múltiplos e API/UI inicial. Arquivos compactados têm limite de entradas e de texto descompactado.
+
+## Evidência executada
+
+- `OROS_TEST_PG_DSN=... .venv/bin/pytest tests/knowledge_core -q`: **20 passed** no PostgreSQL local isolado `oros_oke_f1`.
+- `.venv/bin/pytest tests/knowledge tests/integration/test_knowledge_phase18.py tests/integration/test_vault_bridge_api.py tests/test_vault.py tests/test_vault_graph.py tests/test_api.py::test_projects_endpoint -q`: **53 passed**.
+- `.venv/bin/python backend/manage.py check`: **0 issues**.
+- `node --check frontend/js/views/native-notes.js` e `node --check frontend/js/views/library.js`: **exit 0** após correção de sintaxe.
+
+## Pendências para aceite F2
+
+- A escrita no vault compara o hash antes de substituir o arquivo; outro processo ainda pode escrever entre a última comparação e o `os.replace`. Falta um protocolo que garanta ausência de perda nessa corrida, além de monitoramento contínuo, anexos e recuperação após interrupção.
+- Tesseract não está instalado no ambiente de teste. O caminho opcional de OCR existe, mas seu resultado ainda não foi validado. Faltam metadados enriquecidos e casos de documento vazio/corrompido.
+- A interface ainda precisa de verificação visual e navegação contextual; filtros, tags compartilhadas e relações completas do Knowledge ainda não foram integrados.
+
+F2 permanece `in_progress`. Nenhum marco M1 está declarado concluído.

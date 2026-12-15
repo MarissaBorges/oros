@@ -1,9 +1,9 @@
-# Session Handoff — OKE F0 (2026-12-14)
+# Session Handoff — OKE F2 (2026-12-15)
 
-- Projeto O.R.O.S.; branch `main`; seis commits locais organizaram mudanças preexistentes: `e3070b0`, `6e72c9c`, `9b43df0`, `46bab4b`, `5d67a04`, `8dbe1e3`.
-- F0 documentada em `docs/knowledge-ecosystem/` (nove arquivos); F1–F7 pendentes. Nenhuma tabela, serviço ou tela OKE foi implementada.
-- Verificação: Knowledge/Vault/Projects 53 passed; suíte focada ampla 115 passed; Node frontend 3 passed; Django check 0 issues. Suíte completa Spector interrompida, sem aceite.
-- Achado: SQLite WAL com 26 migrações e 71 tabelas; PostgreSQL/pgvector não configurados. Dois caminhos de escrita no vault exigem contrato de conflito.
-- Decisão: PostgreSQL é alvo para dados estruturados OKE; migrar somente após backup, restauração e reconciliação em cópia. Originais seguem no vault/filesystem.
-- Próximas ações: revisar `docs/knowledge-ecosystem/DATA_MIGRATION_AUDIT.md`; iniciar OKE-CORE-001 com ensaio não destrutivo; manter corte bloqueado até os gates de migração.
-- Ler primeiro: `docs/knowledge-ecosystem/README.md`, `TASKS.md`, `DATA_MIGRATION_AUDIT.md`, `ARCHITECTURE_AUDIT.md`.
+- Projeto O.R.O.S.; branch `main`. F0 auditada e documentada; F1 implementada e validada em PostgreSQL isolado. Evidência em `docs/knowledge-ecosystem/F1_VALIDATION.md`.
+- Tarefas ativas: OKE-KNOW-001 e OKE-LIB-001 (`in_progress`). F2 ainda não satisfaz todos os critérios; F3–F7 não iniciadas.
+- F2 implementou migrações `oke` v3–v5, notas nativas, links/backlinks, índice do vault, escrita explícita com hash/backup, Library PDF/EPUB/DOCX, APIs e telas iniciais.
+- Verificação: `tests/knowledge_core` **20 passed** no banco isolado `oros_oke_f1`; regressão Knowledge/Vault/Projects **53 passed**; Django check 0 issues; Node syntax check das telas e `main.js` passou.
+- Riscos pendentes: corrida entre comparação de hash e escrita externa no vault; monitoramento contínuo/anexos; OCR não validado (Tesseract ausente); metadados/documentos vazios ou corrompidos; verificação visual e integração de relações/tags.
+- `pgvector` ausente no ambiente; F5 semântica depende da instalação e teste isolado. SQLite legado segue operacional e sem corte para PostgreSQL.
+- Próximas ações: concluir OKE-KNOW-001/OKE-LIB-001; registrar aceites com evidência; só então iniciar F3. Ler `docs/knowledge-ecosystem/TASKS.md`, `F2_PROGRESS.md`, `backend/knowledge_core/{notes,vault_index,library}.py`.

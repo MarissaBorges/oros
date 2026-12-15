@@ -423,6 +423,8 @@ export function render(container, { store, lifeState, shell, esc }) {
                 <span class="material-symbols-outlined" style="font-size:16px;" aria-hidden="true">edit_note</span>
                 <span>Editor</span>
               </button>
+              <a class="kv-pill-btn" href="#notes">Notas nativas</a>
+              <a class="kv-pill-btn" href="#library">Documentos</a>
               <button type="button" class="kv-pill-btn ${activeTab === "books" ? "active" : ""}" data-kv-tab="books">
                 <span class="material-symbols-outlined" style="font-size:16px;" aria-hidden="true">library_books</span>
                 <span>Livros</span>
