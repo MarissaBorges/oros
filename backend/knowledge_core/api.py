@@ -120,11 +120,19 @@ def documents_collection(request):
         return _error(exc)
 
 
+@csrf_exempt
 def document_detail(request, entity_id):
     try:
-        if request.method != "GET":
-            return JsonResponse({"error": "Use GET"}, status=405)
         library = LibraryService(_core(), ROOT / "data" / "library")
+        if request.method == "POST":
+            payload = _body(request)
+            if not isinstance(payload.get("ocr", False), bool):
+                raise ValueError("ocr must be boolean")
+            result = library.extract(str(entity_id), ocr=payload.get("ocr", False),
+                                     language=payload.get("language", "por+eng"))
+            return JsonResponse({"ok": True, "document": result})
+        if request.method != "GET":
+            return JsonResponse({"error": "Use GET or POST"}, status=405)
         document = library.get(str(entity_id))
         if document is None:
             raise EntityNotFound("document not found")

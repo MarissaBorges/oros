@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -11,6 +12,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -45,6 +47,16 @@ def _run(args: list[str], *, timeout: int = 30) -> str:
     if result.returncode:
         raise RuntimeError(result.stderr.strip()[:500] or f"extractor failed: {args[0]}")
     return result.stdout
+
+
+def _version(command: str, flag: str) -> str | None:
+    if not shutil.which(command):
+        return None
+    try:
+        result = subprocess.run([command, flag], capture_output=True, text=True, timeout=5, check=False)
+        return (result.stdout or result.stderr).splitlines()[0][:120]
+    except (OSError, subprocess.TimeoutExpired, IndexError):
+        return None
 
 
 class LibraryService:
@@ -113,7 +125,7 @@ class LibraryService:
                 row = cur.fetchone()
                 return dict(row) if row else None
 
-    def _pdf_sections(self, path: Path, *, ocr: bool) -> tuple[list[tuple[str, int | None, str]], bool]:
+    def _pdf_sections(self, path: Path, *, ocr: bool, language: str) -> tuple[list[tuple[str, int | None, str]], dict[str, Any]]:
         info = _run(["pdfinfo", str(path)])
         match = re.search(r"^Pages:\s*(\d+)", info, flags=re.MULTILINE)
         if match is None:
@@ -122,20 +134,47 @@ class LibraryService:
         if pages > 1000:
             raise ValueError("PDF page limit exceeded")
         sections = []
-        needs_ocr = False
+        text_pages = 0
+        ocr_pages = 0
+        failed_pages: list[int] = []
+        page_methods: dict[str, str] = {}
+        ocr_available = bool(shutil.which("pdftoppm") and shutil.which("tesseract"))
         for page in range(1, pages + 1):
-            text = _run(["pdftotext", "-f", str(page), "-l", str(page), "-layout", str(path), "-"])
-            page_needs_ocr = not bool(text.strip())
-            if page_needs_ocr:
-                if ocr and shutil.which("pdftoppm") and shutil.which("tesseract"):
+            try:
+                text = _run(["pdftotext", "-f", str(page), "-l", str(page), "-layout", str(path), "-"])
+            except (OSError, RuntimeError, subprocess.TimeoutExpired):
+                text = ""
+            if text.strip():
+                text_pages += 1
+                page_methods[str(page)] = "text"
+            elif ocr and ocr_available:
+                try:
                     with tempfile.TemporaryDirectory(prefix="oros-ocr-") as scratch:
                         prefix = str(Path(scratch) / "page")
                         _run(["pdftoppm", "-f", str(page), "-l", str(page), "-png", "-singlefile", str(path), prefix], timeout=60)
-                        text = _run(["tesseract", prefix + ".png", "stdout"], timeout=60)
-                    page_needs_ocr = not bool(text.strip())
-            needs_ocr = needs_ocr or page_needs_ocr
+                        text = _run(["tesseract", prefix + ".png", "stdout", "-l", language], timeout=60)
+                    if sum(character.isalnum() for character in text) >= 3:
+                        ocr_pages += 1
+                        page_methods[str(page)] = "ocr"
+                    else:
+                        text = ""
+                except (OSError, RuntimeError, subprocess.TimeoutExpired):
+                    text = ""
+            if not text.strip():
+                failed_pages.append(page)
+                page_methods[str(page)] = "failed"
             sections.append((f"page:{page}", page, text.strip()))
-        return sections, needs_ocr
+        method = "mixed" if text_pages and ocr_pages else "ocr" if ocr_pages else "text" if text_pages else "none"
+        return sections, {"method": method, "language": language if ocr_pages or ocr else None,
+                          "pages_processed": pages, "text_pages": text_pages,
+                          "ocr_pages": ocr_pages, "failed_pages": failed_pages,
+                          "page_methods": page_methods,
+                          "quality": (pages - len(failed_pages)) / pages if pages else 0,
+                          "engine": "poppler+tesseract" if ocr_pages else "poppler",
+                          "engine_version": {"poppler": _version("pdfinfo", "-v"),
+                                             "tesseract": _version("tesseract", "--version") if ocr_pages else None},
+                          "confidence": None,
+                          "extracted_at": datetime.now(timezone.utc).isoformat()}
 
     def _archive_sections(self, path: Path, fmt: str) -> list[tuple[str, int | None, str]]:
         with zipfile.ZipFile(path) as archive:
@@ -154,23 +193,30 @@ class LibraryService:
                 raise ValueError("archive text limit exceeded")
             return [(name, None, _xml_text(archive.read(name))) for name in xhtml]
 
-    def extract(self, entity_id: str, *, ocr: bool = False) -> dict[str, Any]:
+    def extract(self, entity_id: str, *, ocr: bool = False, language: str = "por+eng") -> dict[str, Any]:
         document = self.get(entity_id)
         if document is None:
             raise EntityNotFound("document not found")
         path = Path(document["stored_path"])
         if not path.is_file() or _hash_file(path) != document["sha256"]:
             raise ValueError("stored document missing or changed")
+        if not re.fullmatch(r"[a-z]{3}(?:\+[a-z]{3}){0,3}", language):
+            raise ValueError("invalid OCR language")
         try:
             if document["format"] == "pdf":
-                sections, needs_ocr = self._pdf_sections(path, ocr=ocr)
+                sections, metadata = self._pdf_sections(path, ocr=ocr, language=language)
+                needs_ocr = bool(metadata["failed_pages"])
             else:
                 sections = self._archive_sections(path, document["format"])
                 needs_ocr = not any(text for _, _, text in sections)
+                metadata = {"method": "archive_text" if not needs_ocr else "none",
+                            "language": None, "pages_processed": len(sections),
+                            "failed_pages": [], "engine": "zip+xml", "engine_version": None,
+                            "confidence": None, "extracted_at": datetime.now(timezone.utc).isoformat()}
             status = "needs_ocr" if needs_ocr else "ready"
             error = None
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired, zipfile.BadZipFile, ET.ParseError) as exc:
-            sections, status, error = [], "error", str(exc)[:500]
+            sections, status, error, metadata = [], "error", str(exc)[:500], document["metadata"]
         with closing(psycopg2.connect(self.core.dsn)) as conn:
             with conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -183,8 +229,9 @@ class LibraryService:
                             """, (str(uuid4()), _entity_id(entity_id), locator, page, text))
                     cur.execute("""
                         UPDATE oke.documents SET extraction_status = %s, extraction_error = %s,
+                            metadata = %s::jsonb,
                             updated_at = now() WHERE entity_id = %s RETURNING *
-                    """, (status, error, _entity_id(entity_id)))
+                    """, (status, error, json.dumps(metadata), _entity_id(entity_id)))
                     return {**dict(cur.fetchone()), "sections": len(sections)}
 
     def search(self, query: str, *, limit: int = 20) -> list[dict[str, Any]]:
