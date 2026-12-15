@@ -146,3 +146,31 @@ def test_library_rejects_oversized_archive_text(core: KnowledgeCore, tmp_path):
     result = library.extract(document["entity_id"])
     assert result["extraction_status"] == "error"
     assert "archive text limit" in result["extraction_error"]
+
+
+def test_library_failed_reextraction_preserves_existing_search_sections(core: KnowledgeCore, tmp_path, monkeypatch):
+    library = LibraryService(core, tmp_path / "stored")
+    docx = tmp_path / "valid.docx"
+    with zipfile.ZipFile(docx, "w") as archive:
+        archive.writestr("word/document.xml", "<document><body>Persistent lesson text</body></document>")
+    document = library.import_file(docx)
+    assert library.extract(document["entity_id"])["extraction_status"] == "ready"
+    assert any(hit["entity_id"] == document["entity_id"] for hit in library.search("Persistent"))
+
+    def failed_extraction(*_args, **_kwargs):
+        raise RuntimeError("extractor temporarily unavailable")
+
+    monkeypatch.setattr(library, "_archive_sections", failed_extraction)
+    result = library.extract(document["entity_id"])
+    assert result["extraction_status"] == "error"
+    assert any(hit["entity_id"] == document["entity_id"] for hit in library.search("Persistent"))
+
+
+def test_library_reports_corrupt_document_without_sections(core: KnowledgeCore, tmp_path):
+    library = LibraryService(core, tmp_path / "stored")
+    docx = tmp_path / "corrupt.docx"
+    docx.write_bytes(b"not a DOCX archive")
+    document = library.import_file(docx)
+    result = library.extract(document["entity_id"])
+    assert result["extraction_status"] == "error"
+    assert result["sections"] == 0

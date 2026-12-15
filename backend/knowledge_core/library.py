@@ -174,12 +174,13 @@ class LibraryService:
         with closing(psycopg2.connect(self.core.dsn)) as conn:
             with conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                    cur.execute("DELETE FROM oke.document_sections WHERE document_entity_id = %s", (_entity_id(entity_id),))
-                    for locator, page, text in sections:
-                        cur.execute("""
-                            INSERT INTO oke.document_sections (id, document_entity_id, locator, page_number, text)
-                            VALUES (%s, %s, %s, %s, %s)
-                        """, (str(uuid4()), _entity_id(entity_id), locator, page, text))
+                    if status != "error":
+                        cur.execute("DELETE FROM oke.document_sections WHERE document_entity_id = %s", (_entity_id(entity_id),))
+                        for locator, page, text in sections:
+                            cur.execute("""
+                                INSERT INTO oke.document_sections (id, document_entity_id, locator, page_number, text)
+                                VALUES (%s, %s, %s, %s, %s)
+                            """, (str(uuid4()), _entity_id(entity_id), locator, page, text))
                     cur.execute("""
                         UPDATE oke.documents SET extraction_status = %s, extraction_error = %s,
                             updated_at = now() WHERE entity_id = %s RETURNING *
