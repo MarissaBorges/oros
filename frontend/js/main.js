@@ -16,6 +16,7 @@ import { render as renderProjects } from "./views/projects.js";
 import { render as renderKnowledge } from "./views/knowledge.js";
 import { render as renderNativeNotes } from "./views/native-notes.js";
 import { render as renderLibrary } from "./views/library.js";
+import { render as renderKnowledgeExplorer } from "./views/knowledge-explorer.js";
 import { render as renderResearch } from "./views/research.js";
 import { render as renderFocus } from "./views/focus.js";
 import { render as renderTasks } from "./views/tasks.js";
@@ -45,6 +46,7 @@ async function boot() {
       knowledge: renderKnowledge,
       notes: renderNativeNotes,
       library: renderLibrary,
+      explore: renderKnowledgeExplorer,
       research: renderResearch,
       focus: renderFocus,
       tasks: renderTasks,

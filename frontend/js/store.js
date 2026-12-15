@@ -12,6 +12,7 @@ export const MODULES = [
   { id: "knowledge", label: "Knowledge", icon: "menu_book", subtitle: "VAULT OBSIDIAN · /home/borges/minha-mente" },
   { id: "notes", label: "Notes", icon: "edit_note", subtitle: "NOTAS NATIVAS · KNOWLEDGE CORE" },
   { id: "library", label: "Library", icon: "picture_as_pdf", subtitle: "DOCUMENTOS LOCAIS · PDF, EPUB, DOCX" },
+  { id: "explore", label: "Explore", icon: "hub", subtitle: "RELAÇÕES · TAGS · BUSCA COMPARTILHADA" },
   { id: "research", label: "Research", icon: "science", subtitle: "KNOWLEDGE MODE · CHECKPOINTS SHA-256" },
   { id: "focus", label: "Focus", icon: "center_focus_strong", subtitle: "FOCO & COMPROMISSOS · ESCUDO COGNITIVO" },
   { id: "tasks", label: "Tasks", icon: "checklist", subtitle: "EXECUTION GATEWAY · GUARDIAN P0 A P4" },

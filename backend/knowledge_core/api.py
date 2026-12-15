@@ -14,6 +14,7 @@ from backend.app.bootstrap import ROOT, get_application
 from backend.vault_bridge import _resolve_vault_root
 
 from .library import MAX_BYTES, LibraryService
+from .navigation import KnowledgeNavigation
 from .notes import NoteConflict, NoteService
 from .repository import EntityConflict, EntityNotFound
 from .vault_index import VaultConflict, VaultIndex
@@ -56,6 +57,44 @@ def _error(exc: Exception) -> JsonResponse:
     if isinstance(exc, psycopg2.Error):
         return JsonResponse({"ok": False, "error": "Knowledge database unavailable"}, status=503)
     raise exc
+
+
+def knowledge_search(request):
+    try:
+        if request.method != "GET":
+            return JsonResponse({"error": "Use GET"}, status=405)
+        query = request.GET.get("q", "")
+        results = KnowledgeNavigation(_core()).search(
+            query, entity_type=request.GET.get("type") or None,
+            origin=request.GET.get("origin") or None,
+        )
+        return JsonResponse({"ok": True, "results": results})
+    except Exception as exc:
+        return _error(exc)
+
+
+@csrf_exempt
+def knowledge_entity(request, entity_id):
+    try:
+        navigation = KnowledgeNavigation(_core())
+        if request.method == "GET":
+            return JsonResponse({"ok": True, "context": navigation.context(str(entity_id))})
+        if request.method == "POST":
+            payload = _body(request)
+            if payload.get("action") == "tag":
+                tag = navigation.add_tag(str(entity_id), payload.get("name", ""))
+                return JsonResponse({"ok": True, "tag": tag}, status=201)
+            if payload.get("action") == "relation":
+                relation = navigation.add_relation(
+                    str(entity_id), payload.get("target_entity_id", ""),
+                    payload.get("relation_type", ""),
+                    bidirectional=payload.get("bidirectional", False),
+                )
+                return JsonResponse({"ok": True, "relation": relation}, status=201)
+            raise ValueError("action must be tag or relation")
+        return JsonResponse({"error": "Use GET or POST"}, status=405)
+    except Exception as exc:
+        return _error(exc)
 
 
 @csrf_exempt

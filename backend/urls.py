@@ -8,6 +8,8 @@ from backend.intelligence import api_views as intelligence_api
 
 urlpatterns = [
     path("api/knowledge/native-notes", knowledge_core_api.notes_collection, name="knowledge-native-notes"),
+    path("api/knowledge/search", knowledge_core_api.knowledge_search, name="knowledge-search"),
+    path("api/knowledge/entities/<uuid:entity_id>", knowledge_core_api.knowledge_entity, name="knowledge-entity"),
     path("api/knowledge/native-notes/<uuid:entity_id>", knowledge_core_api.note_detail, name="knowledge-native-note"),
     path("api/knowledge/vault-inventory", knowledge_core_api.vault_inventory, name="knowledge-vault-inventory"),
     path("api/library/documents", knowledge_core_api.documents_collection, name="library-documents"),
