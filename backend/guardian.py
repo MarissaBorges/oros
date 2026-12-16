@@ -61,8 +61,8 @@ def canonical_args_digest(
 
 
 class Guardian:
-    def __init__(self, db_path: Path = AUDIT_DB) -> None:
-        self.db_path = db_path
+    def __init__(self, db_path: Path | None = None) -> None:
+        self.db_path = Path(db_path) if db_path is not None else AUDIT_DB
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         connection = self._connection()
         connection.execute("""

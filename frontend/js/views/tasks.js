@@ -317,23 +317,21 @@ export function render(container, { store, lifeState, shell, esc }) {
     }
   }
 
-  async function createQuickRule(task, effect) {
+  async function createQuickRule(task, mode) {
     const pattern = extractShellPattern(task);
     if (!pattern) return;
     try {
       await apiPost("/api/guardian/rules", {
-        effect,
-        match_type: effect === "trusted" ? "prefix" : "exact",
+        mode,
+        match: mode === "trusted" ? "prefix" : "exact",
         pattern,
-        scope: "shell",
-        reason: `tasks_quick_${effect}`,
-        enabled: true,
+        note: `tasks_quick_${mode}`,
       });
       shell.notifyUser({
-        title: effect === "trusted" ? "Regra Trusted criada" : "Regra Blocked criada",
+        title: mode === "trusted" ? "Regra Trusted criada" : "Regra Blocked criada",
         detail: `Padrão "${pattern}" salvo na política do Guard.`,
         module: "Guardian",
-        level: effect === "trusted" ? "success" : "warning",
+        level: mode === "trusted" ? "success" : "warning",
       });
       await syncTasksFromServer();
     } catch (err) {
@@ -412,11 +410,11 @@ export function render(container, { store, lifeState, shell, esc }) {
                     <div class="panel-quiet" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
                       <div style="min-width:0;">
                         <div class="chip-row">
-                          <span class="badge ${r.effect === "blocked" ? "badge-danger" : r.effect === "trusted" ? "badge-success" : "badge-warning"}">${esc(String(r.effect || "").toUpperCase())}</span>
-                          <span class="mono" style="font-size:11px;">${esc(r.match_type)} · ${esc(r.scope)}</span>
+                          <span class="badge ${r.mode === "blocked" ? "badge-danger" : r.mode === "trusted" ? "badge-success" : "badge-warning"}">${esc(String(r.mode || "").toUpperCase())}</span>
+                          <span class="mono" style="font-size:11px;">${esc(r.match)}</span>
                         </div>
                         <div class="mono" style="font-size:var(--text-xs);margin-top:4px;overflow-wrap:anywhere;">${esc(r.pattern)}</div>
-                        ${r.reason ? `<div style="font-size:11px;color:var(--text-muted);">${esc(r.reason)}</div>` : ""}
+                        ${r.note ? `<div style="font-size:11px;color:var(--text-muted);">${esc(r.note)}</div>` : ""}
                       </div>
                       <button type="button" class="btn btn-sm btn-danger" data-rule-delete="${esc(r.id)}">Excluir</button>
                     </div>`).join("")
@@ -665,12 +663,10 @@ export function render(container, { store, lifeState, shell, esc }) {
       e.preventDefault();
       try {
         await apiPost("/api/guardian/rules", {
-          effect: container.querySelector("#gr-effect").value,
-          match_type: container.querySelector("#gr-match").value,
+          mode: container.querySelector("#gr-effect").value,
+          match: container.querySelector("#gr-match").value,
           pattern: container.querySelector("#gr-pattern").value.trim(),
-          scope: "shell",
-          reason: container.querySelector("#gr-reason").value.trim(),
-          enabled: true,
+          note: container.querySelector("#gr-reason").value.trim(),
         });
         await syncTasksFromServer();
         shell.notifyUser({ title: "Regra adicionada", detail: "Política do Guard atualizada.", module: "Guardian", level: "success" });

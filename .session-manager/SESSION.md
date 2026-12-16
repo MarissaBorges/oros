@@ -1,12 +1,20 @@
-# Session Handoff — OKE-F2-FINAL (2026-12-15)
+# Session Handoff — OROS-TASK-LIFECYCLE-01 (2026-12-16)
 
-- Projeto O.R.O.S.; branch `main`. F0 auditada e documentada; F1 implementada e validada em PostgreSQL isolado. Evidência em `docs/knowledge-ecosystem/F1_VALIDATION.md`.
-- Tarefas ativas: OKE-KNOW-001 e OKE-LIB-001 (`in_progress`). F2 ainda não satisfaz todos os critérios; F3–F7 não iniciadas.
-- F2 implementou migrações `oke` v3–v5, notas nativas, links/backlinks, índice do vault, escrita explícita com hash/backup, Library PDF/EPUB/DOCX, APIs e telas iniciais.
-- Verificação: `tests/knowledge_core` **43 passed** no banco isolado `oros_oke_f1`; regressão Knowledge/Vault/Projects/frontend **56 passed**; Django check 0 issues; Node syntax checks passaram. Migração v1–v6 em banco vazio e repetição idempotente passaram.
-- Vault agora usa `vault_write.py`: lock `flock`, diário, claim do original para backup, publicação sem substituir caminho ocupado e recuperação de interrupção. Testes com dois processos passaram. Não há CAS atômico contra escritores externos arbitrários.
-- Navegação compartilhada com tags, relações, backlinks, origem e busca filtrada está em `navigation.py`/Explore. Projects/Research legados ainda não têm identidades no Core.
-- Monitor inotify, anexos e recuperação pós-crash implementados localmente e testados; OCR real Tesseract 5.5.5 por/eng validado com amostras derivadas de PDFs de `05 Recursos`. Detalhes em `docs/knowledge-ecosystem/F2_FINAL_VALIDATION.md`.
-- Bloqueios: navegador automatizado indisponível, sem inspeção visual; mudanças simultâneas em `vault_index.py`/`repository.py` impedem commit isolado do novo código sem incluir trabalho externo. F2/M1 seguem `in_progress`/não liberados.
-- `pgvector` ausente no ambiente; F5 semântica depende da instalação e teste isolado. SQLite legado segue operacional e sem corte para PostgreSQL.
-- Próximas ações: separar/commitir código OKE quando a sobreposição externa for resolvida; realizar inspeção visual Notes/Vault/Library/Explore; rever critério M1. Não iniciar F3 nesta sessão. Ler `docs/knowledge-ecosystem/F2_FINAL_VALIDATION.md`, `TASKS.md`, `backend/knowledge_core/vault_index.py`.
+- Projeto O.R.O.S.; branch `main`. `OROS-TASK-LIFECYCLE-01` concluído e validado em backend/integração/voz (`159 passed`).
+- Commits desta entrega (etapas separadas, preservando alterações concorrentes pré-existentes no workspace em `knowledge_core/`, `spector/`, etc.):
+  - `61b1c4c`: `feat(lifecycle): harden policy, bind Guardian approvals to persisted Tasks and wire Gateway handlers`
+  - `6b02494`: `feat(channels): integrate chat, desktop, vault, sentinel and voice 3A with Task approvals`
+  - `76dbacd`: `feat(ui): sync Tasks with persistent approvals, Guard rules panel and channel pending alerts`
+  - Commit final de Etapa 6: ajustes finais (`Guardian(db_path=None)`, alinhamento `mode/match/note` em `tasks.js`/`views.py`), `tests/integration/test_task_approval_e2e.py` e atualização de `.session-manager/TASKS.md` + `.session-manager/SESSION.md`.
+- O que foi consolidado:
+  - Política única em `backend/security/command_policy.py` (Opção 1B; sem auto-liberação de interpretadores/test runners pelo nome; bloqueios imutáveis acima de regras `trusted`; sem rebaixar `PermissionLevel`).
+  - Vínculo persistente pré-aprovação entre `Task(AWAITING_APPROVAL)` (`oros.sqlite3`) e `guardian_audit` (`guardian.sqlite3`) por `(task_id, tool_name, args_sha256, origin, conversation_id)`, com reconciliação na inicialização, idempotência/CAS e rollback em falha de enfileiramento.
+  - Despacho apenas via handlers registrados (`terminal_command`, `antigravity_task`, `vault_operation`, `desktop_action`, `sentinel_maintenance`) e revalidação no `ExecutionGateway`, com retorno automático de resultado à conversa de origem (Opção 2A).
+  - Voz com caminho rápido preservado + roteamento operacional contextual (Opção 3A aprimorada) e evento `voice.approval_required`.
+  - Aba Tasks com estado `APROVADA` corrigido, origem/argumentos normalizados/expiração/evidências/revogação, ações rápidas e painel `Regras Guard`.
+- Verificação efetiva:
+  - `DJANGO_SECRET_KEY=test-secret-key .venv/bin/pytest tests/test_guard_rules.py tests/test_guardian.py tests/test_shell.py tests/test_security_aud.py tests/test_security_repair02.py tests/integration/test_tasks_audit_flow.py tests/integration/test_task_lifecycle_stage2.py tests/integration/test_task_approval_e2e.py tests/integration/test_autonomy_phase15.py tests/integration/test_vault_bridge_api.py tests/test_orchestrator_adapter.py tests/tools/test_terminal_specialist_e2.py tests/speech/test_streaming_llm_and_turns_f04.py tests/speech/test_full_duplex_barge_in_f06.py tests/speech/test_interactive_session_f08.py tests/speech/test_wake_global_regressions.py -v` -> `159 passed in 19.18s`.
+  - `node --check` em `tasks.js`, `chat.js`, `immersion.js`, `dashboard.js`, `command.js`, `realtime-voice.js` -> ok (exit 0).
+- Não verificado / limitações:
+  - `node --test tests/frontend/*.mjs` teve `2 passed` e `1 failed` pré-existente em `tests/frontend/test_remote_voice.mjs` (`frontend/js/remote-voice.js` não alterado); renderização visual no browser e execução real em terminal flutuante Hyprland (`pacman`/`systemctl`) não foram executadas neste turno.
+  - Registros históricos anteriores nos bancos locais (`data/guardian.sqlite3`, `data/database/oros.sqlite3`) permanecem preservados para auditoria; novas solicitações passam a usar o fluxo unificado.

@@ -841,11 +841,11 @@ def guardian_rules(request):
     payload = _json(request)
     try:
         rule = GuardCommandRule(
-            mode=str(payload.get("mode", "")).strip(),
+            mode=str(payload.get("mode") or payload.get("effect") or "").strip(),
             pattern=str(payload.get("pattern", "")).strip(),
-            match=str(payload.get("match") or "prefix").strip(),
+            match=str(payload.get("match") or payload.get("match_type") or "prefix").strip(),
             allowed_dirs=[str(d).strip() for d in (payload.get("allowed_dirs") or []) if str(d).strip()],
-            note=str(payload.get("note") or "").strip(),
+            note=str(payload.get("note") or payload.get("reason") or "").strip(),
             created_by=str(payload.get("created_by") or "operator").strip(),
         )
     except Exception as exc:
@@ -856,7 +856,7 @@ def guardian_rules(request):
     try:
         app.context.config_manager.update(
             {"permissions": {"command_rules": updated_rules}},
-            persist=True,
+            persist=bool(getattr(app.context.config_manager, "_repository", None)),
             updated_by="operator",
         )
     except ConfigError as exc:
@@ -877,7 +877,7 @@ def guardian_rule_detail(request, rule_id):
         return JsonResponse({"ok": False, "error": "Regra não encontrada."}, status=404)
     app.context.config_manager.update(
         {"permissions": {"command_rules": remaining}},
-        persist=True,
+        persist=bool(getattr(app.context.config_manager, "_repository", None)),
         updated_by="operator",
     )
     return JsonResponse({"ok": True, "deleted": rule_id})

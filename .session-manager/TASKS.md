@@ -57,7 +57,109 @@
 - Evidence: 126 testes focados (`tests/intelligence`, adaptador, voz, Spector F07) e 16 de evolução passaram nesta auditoria; são verificações locais, não aceite integrado LLM.
 - Next action: revisão deste relatório antes de qualquer implementação.
 
+### OROS-LEAN-02 — Simplificação do Orchestrator (KISS/YAGNI/DDR/Minimal Diff)
+- Status: in_progress (somente Fases A e B nesta rodada; C–H aguardam aceite de A+B)
+- Created: 2026-12-15
+- Objective: reduzir código/responsabilidades duplicadas de `backend/orchestrator.py` (1749 LOC) preservando funcionalidades e proteções AUD-01..10. Sem OROS 3.0, sem novas camadas/registry/DI, sem redução artificial de LOC.
+- Baseline (2026-12-15): orchestrator.py 1749 LOC; diff pré-existente não commitado +28/-4 (vault P2, V-03 SystemHealthTool, AUD-03 RunShellTool, httpx warmup) — preservar.
+- Target files: `backend/orchestrator.py` (principal); possivelmente `tests/test_orchestrator_voice_coder.py`, `tests/test_security_aud.py`, `tests/test_security_repair02.py`
+
+#### OROS-LEAN-02-A — Baseline e código morto (Fase A) ✓ executada 2026-12-15
+- Status: completed (baseline + remoções comprovadas aplicadas; ver Evidence)
+- Evidence (Fase A):
+  - Baseline: orchestrator.py 1749 LOC; módulos envolvidos 6327 LOC (cognition 721, core 1171, bootstrap 935, rag 257, guardian 303, shell 144, sentinel 701, gateway 320). Diff pré-existente preservado (+28/-4: vault P2, V-03, AUD-03, httpx).
+  - Testes baseline (63 diretos, DJANGO_SECRET_KEY de teste): 60 passed, 3 failed pré-existentes (`test_orchestrator_adapter.py:...multiple_tool_calls/reports_tool_failure/returns_pending_guardian_approval` — `tools_used` ganhou `status`/`error`, testes esperam só `name`/`ok`; reproduz no HEAD limpo), 0 skipped. `test_stt_spelling_dotfiles_and_model_switch` é flaky de infra (Whisper real) — passa isolado.
+  - Vereditos: `_guardian_gate` DEAD (só definição+docs); `build_instant_ack` stub sempre-None (só testes); `_OrosTool.to_openai_function` sem chamador de produção (só 1 teste); `ToolSpec` campos `cost_estimate/latency_estimate/requires_confirmation/timeout_seconds/required_capabilities/metadata` nunca lidos; `_Legacy*` INTERNAL-ONLY; `warmup_llm_async`/`get_current_system_prompt`/`select_tools_for_query`/`scan_projects` consumers externos legítimos (preservados); `ack` é contrato (`payload["ack"]=""` assertido + frontend lê evento SSE `ack`).
+- Subtasks:
+  - A1: consumidores de `_guardian_gate`, `build_instant_ack`, `_OrosTool.to_openai_function`, adaptadores `_Legacy*`, `ToolSpec` (campos não lidos), globais `_components_lock` etc. — agent Explore read-only.
+  - A2: LOC baseline dos módulos envolvidos + inventário/resultado de testes do orchestrator + chaves do payload consumidas por frontend/testes — agent Explore read-only.
+- Acceptance: tabela símbolo→referências→DEAD/INTERNAL/EXTERNAL com path:line; LOC antes registrado; testes baseline com contagem passed/failed/skipped.
+- Next action: aplicar remoções comprovadas; registrar bloqueios sem declarar aceite.
+
+#### OROS-LEAN-02-B — Simplificação local ✓ executada 2026-12-15 (aguardando aceite)
+- Status: completed_pending_acceptance (2026-12-15)
+- Evidence (Fase B):
+  - `_payload()` interno em `run_orchestrator` consolida os 4 dicts de retorno (Dunst, Ollama-off ação, Ollama-off runtime/HF, caminho principal); chaves e valores idênticos, incluindo `ack=""`; comportamento de eventos preservado (HF continua sem emitir "done", como no original).
+  - Removidos: `_guardian_gate` morto + `guardian = Guardian()` órfão, `ack_text` (sempre None), `build_instant_ack`, `_OrosTool.to_openai_function`, 6 campos mortos de `ToolSpec` + `timeout_seconds=310.0` em `AntigravityCoderTool`. Testes ajustados só nos contratos removidos (`tests/test_orchestrator_voice_coder.py`).
+  - Métricas: orchestrator.py 1749 → 1704 LOC (−45 líquidas na working tree; diff total +81/−102 incluindo o +28/−4 pré-existente). Caminhos de inferência inalterados (4); sem novas camadas/registry.
+  - Testes pós-A+B (128 coletados, 8 arquivos diretos+segurança): 125 passed, 3 failed = exatamente as 3 falhas pré-existentes do adapter (nenhuma regressão nova), 0 skipped. `test_stt_spelling_*` flaky de infra passa isolado.
+- Blockers:
+  - Aceite pendente do operador (não declarar aceite sem revisão do diff).
+  - 3 testes de `test_orchestrator_adapter.py` seguem vermelhos por contrato `tools_used` (pré-existente, HEAD) — corrigir exige atualizar as asserções para o shape atual `{name, ok, status, error}`; fora do escopo A+B, não mascarado.
+- Escopo: consolidar montagem de payload em `run_orchestrator` (4 dicts repetidos, early returns Dunst/Ollama-off/HF), remover variáveis/estados redundantes (ex.: `_guardian_gate` morto, `ack` sempre vazio), eliminar conversões desnecessárias. Preservar contrato SSE/payload e comportamento.
+- Acceptance: diff + métricas antes/depois (LOC, caminhos de inferência, complexidade de run_orchestrator) + testes relevantes verdes por fase; suíte segurança/integração no fim da rodada.
+- Next action: executar após LEAN-02-A.
+
+#### OROS-LEAN-02-C — Registro de ferramentas ✓ executada 2026-12-15 (aceite A+B preliminar)
+- Status: completed_pending_acceptance (2026-12-15)
+- Evidence:
+  - `_legacy_tool_factories(ctx)` = única fonte de instanciação das 14 ferramentas; `build_oros_tools` (13 públicas, sem `research_documents`) e `_register_legacy_tools` derivam dela. Removidos: `temp_tools` + mapa paralelo de 14 lambdas em `_register_legacy_tools` e lista manual duplicada em `build_oros_tools`. `_make_tool_handler(tool_name)` reinstancia via factory+ctx atual a cada execução (on_event/callbacks corretos). Nomes/parâmetros/permissões/domínios/`specialist`, `ToolResult` estruturado e eventos inalterados; nenhum registry/manager novo.
+  - Verificação: `build_oros_tools()` = 13 nomes únicos na ordem original; `research_documents` continua 14ª registrada e só entra no turno com callback (contrato de `test_orchestrator_adapter.py:53`).
+
+#### OROS-LEAN-02-D — Seleção e grounding ✓ executada 2026-12-15
+- Status: completed_pending_acceptance (2026-12-15)
+- Evidence:
+  - `_TOOL_KEYWORDS`/`_TOOL_COMPANIONS`/`_FALLBACK_ALL_KEYWORDS` + `_matches_any`: critérios únicos reusados por `select_tools_for_query`, `_gather_live_grounding` e pelo filtro do turno (removida a refiltragem duplicada de `get_current_time`). Conjuntos por ferramenta idênticos aos anteriores (incl. sobreposições `memória`→system_health+memory_search preservadas).
+  - Grounding somente leitura: removidas a chamada a `run_proactive_maintenance`, o evento SSE "Manutenção Proativa" e o bloco `<acoes_proativas_executadas>` do `_gather_live_grounding`. Manutenção ativa preservada em `SystemHealthTool.execute` → `run_proactive_maintenance(approval_id/aprovals)` (V-03, sem tocar `sentinel.py`/gates). Prompt atualizado (regras 2–3) para apontar à ferramenta. `system_health` permanece em `enabled_tools` quando selecionada (não removida pelo filtro grounded).
+  - Verificação executada: grounding de "saúde+projetos" → `run_proactive_maintenance` 0 chamadas, 0 eventos de manutenção, `auto_tools=[system_health, list_projects]`, `<dados_reais_ao_vivo>` presente. Seleção: greeting→`[]`, coding→`[agy, list_projects, run_shell]`, projects→`[list_projects, run_shell]`, health→`[system_health]`, vault→`[vault_read, vault_write]`, fallback→13.
+  - Métricas: orchestrator.py 1704 → 1709 LOC (**+5 líquidas** — ganho é deduplicação, não LOC: −209/+225 no diff total da working tree vs HEAD, incluindo A+B e o +28/−4 pré-existente). Testes (128, 8 arquivos): 125 passed, 3 failed = pré-existentes do adapter (não corrigidos, conforme instrução), 0 skipped.
+- Blockers:
+  - Aceite pendente do operador para C+D (não declarar aceite).
+  - Risco residual de qualidade contextual: sem manutenção no grounding, modelo 3B/4B precisa acionar `system_health` para executar correções — mitigado por prompt + ferramenta selecionada; confirmar em uso real.
+  - Fases E–H NÃO iniciadas (conforme instrução).
+
+#### OROS-LEAN-02-E — Bootstrap e DI ✓ executada 2026-12-15 (aceite C+D preliminar)
+- Status: completed_pending_acceptance (2026-12-15)
+- Evidence:
+  - Bundle único `_LegacyComponents` (event_bus, inference_runtime, tool_registry, context_engine, cognitive_engine) substitui 11 globais + lock; `_components_lock` mantido (double-checked init, thread-safety real). Aliases legados (`_event_bus`, `_tool_registry`, ...) ficam sincronizados no `_ensure` e `run_orchestrator` dá precedência ao alias só quando monkeypatchado (testes) — estado canônico é o bundle.
+  - Reuso oficial: `get_application()` já fornecia `approval_manager`, `evidence_tracker`, `context.execution_logs` (agora `ctx.config_manager` também para Policy/Router/Provider). NÃO consolidados `app.cognitive_engine`/`app.tool_registry`: contratos incompatíveis (sem Guardian gate, sem as 14 ferramentas, prompts versionados, providers/metrics diferentes) e a Fase G exige prova antes de remover gates.
+  - Baseline E: 128 testes (8 arquivos) → 125 passed, 3 failed pré-existentes do adapter, 0 skipped. Nenhuma regressão nova.
+
+#### OROS-LEAN-02-F — Inferência e prompts ✓ executada 2026-12-15
+- Status: completed_pending_acceptance (2026-12-15)
+- Evidence:
+  - Adaptadores `_LegacyInferenceRuntime`/`_LegacyContextEngine` AVALIADOS e MANTIDOS: têm efeitos com contrato de teste vigente (publicação de eventos cognition.turn/tool e `model_name`/`temperature`/`max_tokens` por chamada via ContextVar). Removê-los exigiria mover efeitos para o engine genérico sem equivalência comprovada.
+  - Seletor de modelo: NÃO migrado para `DefaultModelRouter.route()` (evidência: probe real retornaria `qwen2.5:3b` para os modelos instalados, enquanto o atual retorna `qwen3:4b-instruct`; o router não vê modelos instalados do Ollama nem `OROS_OLLAMA_MODEL`). Seleção legada já é única: `rag.select_best_chat_model` (orquestrador, `ask_ollama`, warmup, views).
+  - Warmup corrigido reutilizando `ask_ollama` (sem POST httpx próprio nem num_ctx/endpoint duplicados); `_WARMUP_DONE` só após sucesso (retry na próxima chamada se Ollama estava fora).
+  - Prompt consolidado: `_fallback_prompt` agora deriva de `_build_system_prompt` (persona/grounding/RAG/research) + histórico + pergunta; `rag.build_prompt` removido do orquestrador.
+  - Fallbacks preservados: `ask_ollama` (local) e `ask_huggingface` (offline) intactos; Ollama real validado (turno simples "Que horas são?" → `qwen3:4b-instruct`, 1 turno, 14,7 s, resposta correta) e warmup real (`True` → segunda chamada `False`).
+  - Dúvida de 3B/4B pós-D validação: `system_health` foi acionado pelo modelo real e executou; a resposta final do qwen3:4b veio vazia (limite `max_tokens=700` com modelo de raciocínio), não por falta da ferramenta.
+  - LOC: orchestrator.py 1709 → 1731 (+22; helpers/comentários de evidência; E+F não têm redução líquida comprovada sem mudar comportamento). Testes: 125 passed / 3 failed pré-existentes / 0 skipped.
+
+#### OROS-LEAN-02-G — Segurança (em revisão)
+- Status: in_progress (2026-12-15)
+- Evidence:
+  - Nenhum controle removido. Papéis distintos: `Guardian` (ação/recurso legados), `ApprovalManager` (fingerprint de nome+domínio+nível+argumentos+task_id, TTL, consumo único), `ExecutionGateway` (policy/schema/evidência), `CommandExecutor` (allowlist argv, metacharacters, confinamento de paths), `validate_command` (caminho histórico) e `RunShellTool` (terminal flutuante só risco 0).
+  - Sondas: `rg --pre /tmp/...` e `find -fprintf /tmp/out` são bloqueados quando o caminho está fora de `allowed_shell_dirs`, mas o classificador textual pode dar risco 0 a cabeças como `rg`, `cat` e `echo`. O terminal flutuante executa via `bash -lc`, portanto a equivalência entre gates não foi comprovada para preprocessor já dentro da allowlist ou expansão/redirecionamento do shell. Achado residual a decidir, sem simplificação nesta rodada.
+- Next action: registrar como risco residual; não remover gates.
+
+#### OROS-LEAN-02-H — Validação final e revisão crítica (em execução)
+- Status: in_progress (2026-12-15)
+- Evidence:
+  - Testes de segurança focados passaram inline (Guardian/executor/gateway, `test_security_aud.py`, `test_security_repair02.py`).
+  - Suíte completa repetida: EXIT=1, 27 FAILED e 62 ERROR, concentrados em SPECTOR/integração; as três falhas pré-existentes do adapter continuam. O executor não devolveu um total agregado confiável nesta saída.
+  - Prompt: principal ~3033–3327 chars (≈758–832 tokens estimados) nos quatro cenários; fallback atual 2866 chars (≈716 tokens) contra ~500–533 chars (≈125–133 tokens) do antigo `rag.build_prompt` → a consolidação aumentou esse caminho em ~2333–2366 chars.
+  - `system_health`: payload diagnóstico medido em ~5599 chars (~1400 tokens estimados). Resposta vazia real em investigação.
+- Blockers:
+  - Suíte completa vermelha por falhas fora do Orchestrator (SPECTOR/integração/migrations) e pelas três asserções pré-existentes do adapter; LEAN-02 NÃO concluído.
+  - Risco residual de classificação de leitura no caminho `bash -lc` (LEAN-02-G).
+- Next action: concluir diagnóstico da resposta vazia, atualizar asserções só se `status`/`error` forem extensão intencional, e fechar comparativo HEAD vs atual.
+
 ## Completed
+
+### OROS-TASK-LIFECYCLE-01 — Consolidação do Ciclo de Vida Operacional, Aprovações Persistentes e Guard Rules
+- Status: completed (backend/integração/voz 159/159 e `node --check` em todos os JS editados aprovados; renderização visual no navegador real não verificada neste turno)
+- Created: 2026-12-16
+- Updated: 2026-12-16
+- Objective: Consolidar o ciclo operacional ponta a ponta do O.R.O.S. (solicitação em qualquer canal → `Task(AWAITING_APPROVAL)` persistente + `Guardian` vinculado por digest SHA-256 → aprovação no painel Tasks → revalidação e despacho via `BackgroundExecutionRuntime` + `ExecutionGateway` → evidências verificáveis → retorno ao Tasks, notificações e conversa original), incluindo regras configuráveis do Guard (Opção 1B), entrega de resultado à origem (Opção 2A) e roteamento de voz (Opção 3A aprimorada).
+- Acceptance criteria:
+  - [x] Correções críticas de segurança: `backend/security/command_policy.py`, remoção de `bash -lc` no `RunShellTool`, bloqueio de flags perigosas (`rg --pre`, `wc --files0-from`, `tail --pid`, `git -c...`), reclassificação de interpretadores/runners para `P2`, fix de `_ROOT_RM_RE`, e Opção 1B (`trusted` restrito à allowlist com `prefix`/`exact` sem alterar `PermissionLevel`).
+  - [x] Identidade persistente pré-aprovação com vinculação `(task_id, tool_name, args_sha256, origin, conversation_id)`, deduplicação, expiração, rollback em falha de enfileiramento e reconciliação no startup (`TaskScheduler.reconcile_pending_approvals`).
+  - [x] Integração aprovação→execução (`backend/runtime/background/task_approval_lifecycle.py`, handlers registrados em `bootstrap.py`, `/api/guardian/<id>/approve` com `execute`, `/api/guardian/rules*`).
+  - [x] Integração dos canais (`views.py`, `vault_bridge.py`, `sentinel.py`, `remote_voice.py`, `wake_daemon.py`) e `VoiceTurnManager` (Opção 3A aprimorada + evento `voice.approval_required`).
+  - [x] Interface Tasks e notificações (`tasks.js`, `chat.js`, `immersion.js`, `dashboard.js`, `realtime-voice.js`, `command.js`).
+- Evidence: `DJANGO_SECRET_KEY=test-secret-key .venv/bin/pytest tests/test_guard_rules.py tests/test_guardian.py tests/test_shell.py tests/test_security_aud.py tests/test_security_repair02.py tests/integration/test_tasks_audit_flow.py tests/integration/test_task_lifecycle_stage2.py tests/integration/test_task_approval_e2e.py tests/integration/test_autonomy_phase15.py tests/integration/test_vault_bridge_api.py tests/test_orchestrator_adapter.py tests/tools/test_terminal_specialist_e2.py tests/speech/test_streaming_llm_and_turns_f04.py tests/speech/test_full_duplex_barge_in_f06.py tests/speech/test_interactive_session_f08.py tests/speech/test_wake_global_regressions.py -v` (`159 passed in 19.18s`); `node --check` em `tasks.js`, `chat.js`, `immersion.js`, `dashboard.js`, `command.js`, `realtime-voice.js` (exit 0).
+- Limitations: `node --test tests/frontend/*.mjs` teve `2 passed` (`test_global_wake.mjs`, `test_toast_stack.mjs`) e `1 failed` pré-existente em `tests/frontend/test_remote_voice.mjs` (`processing !== speaking`, fora do escopo alterado); UI no navegador e execução real de `pacman`/`systemctl` em terminal flutuante não foram exercitadas ao vivo.
 
 ### SPECTOR-BI-13..14 — Fase V: Validação, Segurança, Observabilidade e Benchmark
 - Status: completed (suíte offline verificada; benchmark conectado com internet real pendente de janela online)
