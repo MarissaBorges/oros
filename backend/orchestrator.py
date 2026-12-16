@@ -49,13 +49,11 @@ from backend.contracts.tools import ToolCallRequest
 from backend.tools.web.web_tools import WEB_SEARCH_PARAMETERS, _CONTEXT_SEARCH_CALLBACK
 from backend.config.config_manager import ConfigManager
 from backend.core.event_bus import EventBus as OrosEventBus
-from backend.core.model_router import DefaultModelRouter
 from backend.core.policy_manager import PolicyManager
 from backend.infrastructure.models.inference_manager import InferenceManager
 from backend.infrastructure.models.inference_runtime import InferenceRuntime
-from backend.infrastructure.models.local_provider import LocalModelProvider
 from backend.infrastructure.models.provider import CloudBudgetExceededError, ModelProviderError
-from backend.intelligence.routing import resolve_cloud_candidates
+from backend.intelligence.routing import resolve_cloud_candidates_from_config
 
 # Tune default context window for consumer GPUs (e.g. GTX 1650 4GB VRAM)
 # so qwen2.5:3b + KV cache stays 100% on GPU without CPU spillover.
@@ -325,15 +323,13 @@ def _ensure_oros_components() -> None:
         ctx = app.context
         event_bus = ctx.event_bus
         policy_manager = ctx.policy_manager
-        model_router = DefaultModelRouter(ctx.config_manager)
-        local_provider = LocalModelProvider(ctx.config_manager)
-        litellm_provider = app.inference_runtime.providers.get("openai")
-        providers: dict[str, Any] = {"local": local_provider}
-        if litellm_provider is not None:
-            providers["openai"] = litellm_provider
+        local_provider = app.local_model_provider
+        providers = dict(app.inference_runtime.providers)
+        if local_provider is not None and "local" not in providers:
+            providers["local"] = local_provider
         inference_runtime = _LegacyInferenceRuntime(
             local_provider,
-            model_router,
+            ctx.model_router,
             providers=providers,
             inference_manager=app.inference_runtime.inference_manager,
             consumption_manager=app.inference_runtime.consumption_manager,
@@ -1721,30 +1717,18 @@ def run_orchestrator(
             _preferred_local_model = _intel_cfg.local_model.strip()
 
         if not model.strip() and _intel_cfg.execution_mode == "cloud":
-            _litellm_provider = _components.inference_runtime.providers.get("openai")
             _groups = (
                 ("oros-fast", "oros-primary", "oros-backup")
                 if voice_mode
                 else ("oros-primary", "oros-fast", "oros-backup")
             )
-            if (
-                _intel_cfg.cloud_strategy == "fixed"
-                and _intel_cfg.cloud_provider.strip()
-                and _intel_cfg.cloud_model.strip()
-            ):
-                cloud_candidates = resolve_cloud_candidates(
-                    _cfg,
-                    _litellm_provider,
-                    groups=_groups,
-                    explicit_provider=_intel_cfg.cloud_provider,
-                    explicit_model=_intel_cfg.cloud_model,
-                )
-            else:
-                cloud_candidates = resolve_cloud_candidates(
-                    _cfg,
-                    _litellm_provider,
-                    groups=_groups,
-                )
+            cloud_candidates = resolve_cloud_candidates_from_config(
+                _cfg,
+                _components.inference_runtime.providers.get("openai"),
+                groups=_groups,
+                explicit_provider=_intel_cfg.cloud_provider,
+                explicit_model=_intel_cfg.cloud_model,
+            )
 
     ollama_ok, installed_models = get_ollama_models()
     if model.strip() and model.strip() in installed_models:
@@ -1849,6 +1833,27 @@ def run_orchestrator(
         or (_cognitive_engine is not None and _cognitive_engine is not _components.cognitive_engine)
     )
 
+    def _run_cognitive_answer() -> tuple[str, int]:
+        cog_result = _engine.answer(
+            normalized_question,
+            history=model_messages,
+            context=[ContextItem(kind="legacy_chat", source="legacy_chat", content=system_prompt, priority=1.0)],
+            enabled_tools=enabled_tools,
+            max_tool_rounds=4,  # max_turns=5 -> 4 rodadas de tool + 1 resposta final
+        )
+        ans = (cog_result.answer or "").strip()
+        for obs in cog_result.observations:
+            tools_used.append({
+                "name": obs.name,
+                "ok": bool(obs.allowed and obs.status == "completed"),
+                "status": obs.status,
+                "error": obs.error,
+            })
+        failed = [obs for obs in cog_result.observations if obs.status == "failed"]
+        if failed and not any(obs.name in ans for obs in failed):
+            ans = f"{ans}\n\nA ferramenta {failed[0].name} falhou: {failed[0].error or 'execução não concluída'}.".strip()
+        return ans, max(1, (_current_call_ctx.get() or {}).get("turns", 1))
+
     try:
         _engine = _cognitive_engine if _cognitive_engine is not None else _components.cognitive_engine
         cloud_succeeded = False
@@ -1904,25 +1909,7 @@ def run_orchestrator(
                     call_ctx["api_provider"] = cand_provider
                     call_ctx["model_name"] = cand_model
                     try:
-                        cog_result = _engine.answer(
-                            normalized_question,
-                            history=model_messages,
-                            context=[ContextItem(kind="legacy_chat", source="legacy_chat", content=system_prompt, priority=1.0)],
-                            enabled_tools=enabled_tools,
-                            max_tool_rounds=4,
-                        )
-                        answer = (cog_result.answer or "").strip()
-                        for obs in cog_result.observations:
-                            tools_used.append({
-                                "name": obs.name,
-                                "ok": bool(obs.allowed and obs.status == "completed"),
-                                "status": obs.status,
-                                "error": obs.error,
-                            })
-                        failed = [obs for obs in cog_result.observations if obs.status == "failed"]
-                        if failed and not any(obs.name in answer for obs in failed):
-                            answer = f"{answer}\n\nA ferramenta {failed[0].name} falhou: {failed[0].error or 'execução não concluída'}.".strip()
-                        turns = max(1, (_current_call_ctx.get() or {}).get("turns", 1))
+                        answer, turns = _run_cognitive_answer()
                         chosen_model = f"{cand_provider}:{cand_model}"
                         runtime_label = "litellm"
                         cloud_succeeded = True
@@ -1946,27 +1933,8 @@ def run_orchestrator(
                 call_ctx.pop("preferred_runtime", None)
                 call_ctx.pop("api_provider", None)
                 call_ctx["model_name"] = chosen_model
-                cog_result = _engine.answer(
-                    normalized_question,
-                    history=model_messages,
-                    context=[ContextItem(kind="legacy_chat", source="legacy_chat", content=system_prompt, priority=1.0)],
-                    enabled_tools=enabled_tools,
-                    max_tool_rounds=4,  # max_turns=5 -> 4 rodadas de tool + 1 resposta final
-                )
-                answer = (cog_result.answer or "").strip()
-                # Constrói tools_used a partir das observações do CognitiveEngine
-                for obs in cog_result.observations:
-                    tools_used.append({
-                        "name": obs.name,
-                        "ok": bool(obs.allowed and obs.status == "completed"),
-                        "status": obs.status,
-                        "error": obs.error,
-                    })
-                failed = [obs for obs in cog_result.observations if obs.status == "failed"]
-                if failed and not any(obs.name in answer for obs in failed):
-                    answer = f"{answer}\n\nA ferramenta {failed[0].name} falhou: {failed[0].error or 'execução não concluída'}.".strip()
+                answer, turns = _run_cognitive_answer()
                 usage = {}
-                turns = max(1, (_current_call_ctx.get() or {}).get("turns", 1))
     except Exception as exc:
         # Graceful fallback to direct Ollama /api/chat without tools if a model
         # does not support function calling (e.g., deepseek-r1:1.5b) or the tool
@@ -1999,11 +1967,7 @@ def run_orchestrator(
 
     payload = _payload(
         answer=answer,
-        sources=([
-            {"title": s["title"], "path": s["url"], "url": s["url"],
-             "source": s.get("source", "research"), "score": s.get("score", 0)}
-            for s in research_sources
-        ] + [c for c in citations if not c.get("source")]),
+        sources=citations,
         model=chosen_model,
         runtime=runtime_label,
         turns=turns,
