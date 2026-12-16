@@ -1,21 +1,18 @@
-# Session Handoff — OROS-TASK-LIFECYCLE-VAL-01 (2026-12-16)
+# Session Handoff — Encerramento OROS-TASK-LIFECYCLE & VAL-01 (2026-12-16)
 
-- Projeto O.R.O.S.; branch `main`. `OROS-TASK-LIFECYCLE-01` e auditoria de aceite `OROS-TASK-LIFECYCLE-VAL-01` concluídos.
-- Commits desta entrega (separados e preservando alterações concorrentes pré-existentes):
-  - `61b1c4c`: Política, hardening de segurança, vínculo `Task <-> Guardian`, handlers registrados e Gateway.
-  - `6b02494`: Integração de canais operacionais (`views`, `vault_bridge`, `sentinel`, `remote_voice`, `wake_daemon`) e Voz Opção 3A aprimorada (`turn_manager`, `events`).
-  - `76dbacd`: Frontend `#tasks` sem duplicatas, `Regras Guard`, ações rápidas e alertas nos canais.
-  - `e7b30c2`: Suíte E2E `tests/integration/test_task_approval_e2e.py` + `Guardian(db_path=None)` + alinhamento `mode/match/note`.
-  - `a69876e`: Reconciliação idempotente (`Guardian.reconcile`, `Guardian.expire_stale` para NULL legados, `ApprovalManager.reconcile_stale`, janela consumed-before-enqueue no `TaskScheduler`), `_schema_lock` no `Guardian`, `_REQUEST_LOCK` + dedup cross-channel em `task_approval_lifecycle.py`, fix `allowed_shell_dirs` em `RunShellTool`, fix `href="#tasks"` em `chat.js` e `tests/integration/test_lifecycle_acceptance_val01.py`.
-- Reconciliação dos bancos reais (`data/guardian.sqlite3`, `data/database/oros.sqlite3`):
-  - Backups consistentes via SQLite `backup()` em `data/backups/pre_val_reconcile_20261216/`.
-  - `guardian_audit`: 141 linhas preservadas (0 removidas); `pending: 20 -> 0`, `approved: 40 -> 0`, `expired: 56 -> 116`, `consumed: 25 -> 25`; 2ª execução `0`/`0`.
-  - `oros.sqlite3`: `tasks` históricas intactas (`failed: 18`, `completed: 2`); `action_approvals`: `pending: 18, approved: 8, consumed: 8 -> rejected: 26, consumed: 8`; 2ª execução `0`.
-- Verificação pós-edição final:
-  - `pytest` (23 arquivos: segurança, guard rules, FND, runtime, autonomia, tool calling, frontend v2, behavioral, unit, tools, voz, E2E + VAL-01) → **220 passed in 26.95s**.
-  - `node --check` em todos os 6 JS alterados → exit `0`.
-  - Chromium headless `159.0.8154.58` contra WSGI isolado (`#tasks` + `#chat`) → todas as asserções interativas e retorno à conversa aprovados.
-- Limitações conhecidas (fora de escopo ou não executáveis ao vivo com segurança):
-  - `tests/frontend/test_remote_voice.mjs` (`1 failed`, `2 passed`): falha comprovadamente preexistente causada por modificação concorrente em `frontend/js/remote-voice.js` (`git diff 6e72c9c`, fora desta tarefa).
-  - Suíte ampliada anterior registrou 3 falhas alheias ao escopo: `test_phase19_e2e_observability` (espera 18 migrações contra 26 atuais), `test_test_api::test_vault_notes_endpoint` (vault fora do sandbox) e `test_voice_e2e_f10::test_e2e_scenario_a` (Piper/ASR realtime no sandbox).
-  - Abertura real de terminal flutuante Hyprland com `pacman`/`systemctl` vivos não foi acionada por segurança.
+- Projeto O.R.O.S.; branch `main`. `OROS-TASK-LIFECYCLE-01` e `OROS-TASK-LIFECYCLE-VAL-01` **concluídas com ressalvas documentadas**, prontas como base para os adaptadores CLI do OROS 3.0.
+- Commits desta entrega (preservando alterações concorrentes em `knowledge_core/`, `spector/`, `speech/`):
+  - `61b1c4c`, `6b02494`, `76dbacd`, `e7b30c2`, `a69876e`, `92a24f`, `9c70f14`, mais commit de encerramento documental.
+- Estado final da arquitetura:
+  - **1 único `PolicyManager`** (`backend/app/bootstrap.py:689`) e **1 único `ExecutionGateway`** (`backend/app/bootstrap.py:743`): `backend/tools/web/web_tools.py` (`WEB_SEARCH_PARAMETERS` / `WebSearchInput` normalizado com `query`, `max_results`, `save_to_vault` e `_CONTEXT_SEARCH_CALLBACK`) e `_gateway_get_current_time` permitiram eliminar a 2ª instância em `backend/orchestrator.py`.
+  - **Ciclo único pré-aprovação**: canal operacional → `Task(AWAITING_APPROVAL)` (`oros.sqlite3`) ↔ `guardian_audit` (`guardian.sqlite3`) vinculados por `(task_id, tool_name, args_sha256)` → `/api/guardian/<id>/approve` (`execute: true`) revalida Gateway e dispara worker → `Evidence` → retorno à conversa original (Opção 2A) e `#tasks`.
+  - **Modelo multi-processo (`start-oros.sh` + `start-wake-daemon.sh`)**: `_schema_lock` + captura de `"duplicate column name"` protegem DDL cross-process; `_REQUEST_LOCK` (`threading.Lock`) serializa deduplicação apenas no processo servidor principal (`manage.py runserver --noreload`), sendo esta a restrição documentada caso `wake_daemon` despache pendências idênticas em paralelo no mesmo instante (a endereçar no OROS 3.0 via despacho HTTP ao servidor único ou índice SQLite por coluna `dedup_key`).
+- Insumo `OROS-LEAN-02` (`61b1c4c~1..9c70f14` por arquivo alterado):
+  - Complexidade essencial nova: `backend/security/command_policy.py` (`496 LOC`, `87` branches — motor único de regras/segurança), `backend/runtime/background/task_approval_lifecycle.py` (`465 LOC`, `66` branches — orquestração pré-aprovação/Gateway/retorno), `backend/guardian.py` (`161→624`, `+463 LOC`, `+46` branches — TTL/reconciliação/digest).
+  - Pontos com oportunidade de simplificação futura em `OROS-LEAN-02`: `backend/views.py` (`1995→2440`, `+445 LOC`, `+49` branches — ainda mistura handlers HTTP legados com runtime), `backend/orchestrator.py` (`1725→2015`, `+290 LOC`, `+38` branches — wrappers `_OrosTool` legados sobre o `ToolRegistry` único) e `frontend/js/views/tasks.js` (`497→721`, `+224 LOC`).
+- Verificação e classificação das 4 falhas:
+  - Pós-edição final (`9c70f14`): `223 passed in 66.17s` (24 arquivos, incluindo `tests/integration/test_voice_e2e_f10.py` `3/3` e `tests/integration/test_task_approval_e2e.py` + `tests/integration/test_lifecycle_acceptance_val01.py`).
+  - `tests/frontend/test_remote_voice.mjs`: **preexistente/concorrente** (`git diff 6e72c9c` em `frontend/js/remote-voice.js`; não mexida nesta atividade).
+  - `tests/integration/test_phase19_e2e_observability.py::test_etapa1_integrated_offline_e2e_pyramid`: **preexistente** (`assert list(range(1, 19)) == health["migrations"]` contra 26 migrações `v001..v026`).
+  - `tests/test_api.py::test_vault_notes_endpoint`: **restrição do sandbox** (`/home/borges/minha-mente` fora do sandbox; passa `3 passed in 3.46s` fora do sandbox).
+  - `tests/integration/test_voice_e2e_f10.py::test_e2e_scenario_a_local_offline_real_asr_tts_barge_in_and_stability`: **era regressão nossa** (`status\s+do\s+sistema` no `_VOICE_OPERATIONAL_RE`), corrigida em `9c70f14` e passando (`3/3`).
