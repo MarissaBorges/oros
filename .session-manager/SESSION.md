@@ -1,20 +1,21 @@
-# Session Handoff — OROS-TASK-LIFECYCLE-01 (2026-12-16)
+# Session Handoff — OROS-TASK-LIFECYCLE-VAL-01 (2026-12-16)
 
-- Projeto O.R.O.S.; branch `main`. `OROS-TASK-LIFECYCLE-01` concluído e validado em backend/integração/voz (`159 passed`).
-- Commits desta entrega (etapas separadas, preservando alterações concorrentes pré-existentes no workspace em `knowledge_core/`, `spector/`, etc.):
-  - `61b1c4c`: `feat(lifecycle): harden policy, bind Guardian approvals to persisted Tasks and wire Gateway handlers`
-  - `6b02494`: `feat(channels): integrate chat, desktop, vault, sentinel and voice 3A with Task approvals`
-  - `76dbacd`: `feat(ui): sync Tasks with persistent approvals, Guard rules panel and channel pending alerts`
-  - Commit final de Etapa 6: ajustes finais (`Guardian(db_path=None)`, alinhamento `mode/match/note` em `tasks.js`/`views.py`), `tests/integration/test_task_approval_e2e.py` e atualização de `.session-manager/TASKS.md` + `.session-manager/SESSION.md`.
-- O que foi consolidado:
-  - Política única em `backend/security/command_policy.py` (Opção 1B; sem auto-liberação de interpretadores/test runners pelo nome; bloqueios imutáveis acima de regras `trusted`; sem rebaixar `PermissionLevel`).
-  - Vínculo persistente pré-aprovação entre `Task(AWAITING_APPROVAL)` (`oros.sqlite3`) e `guardian_audit` (`guardian.sqlite3`) por `(task_id, tool_name, args_sha256, origin, conversation_id)`, com reconciliação na inicialização, idempotência/CAS e rollback em falha de enfileiramento.
-  - Despacho apenas via handlers registrados (`terminal_command`, `antigravity_task`, `vault_operation`, `desktop_action`, `sentinel_maintenance`) e revalidação no `ExecutionGateway`, com retorno automático de resultado à conversa de origem (Opção 2A).
-  - Voz com caminho rápido preservado + roteamento operacional contextual (Opção 3A aprimorada) e evento `voice.approval_required`.
-  - Aba Tasks com estado `APROVADA` corrigido, origem/argumentos normalizados/expiração/evidências/revogação, ações rápidas e painel `Regras Guard`.
-- Verificação efetiva:
-  - `DJANGO_SECRET_KEY=test-secret-key .venv/bin/pytest tests/test_guard_rules.py tests/test_guardian.py tests/test_shell.py tests/test_security_aud.py tests/test_security_repair02.py tests/integration/test_tasks_audit_flow.py tests/integration/test_task_lifecycle_stage2.py tests/integration/test_task_approval_e2e.py tests/integration/test_autonomy_phase15.py tests/integration/test_vault_bridge_api.py tests/test_orchestrator_adapter.py tests/tools/test_terminal_specialist_e2.py tests/speech/test_streaming_llm_and_turns_f04.py tests/speech/test_full_duplex_barge_in_f06.py tests/speech/test_interactive_session_f08.py tests/speech/test_wake_global_regressions.py -v` -> `159 passed in 19.18s`.
-  - `node --check` em `tasks.js`, `chat.js`, `immersion.js`, `dashboard.js`, `command.js`, `realtime-voice.js` -> ok (exit 0).
-- Não verificado / limitações:
-  - `node --test tests/frontend/*.mjs` teve `2 passed` e `1 failed` pré-existente em `tests/frontend/test_remote_voice.mjs` (`frontend/js/remote-voice.js` não alterado); renderização visual no browser e execução real em terminal flutuante Hyprland (`pacman`/`systemctl`) não foram executadas neste turno.
-  - Registros históricos anteriores nos bancos locais (`data/guardian.sqlite3`, `data/database/oros.sqlite3`) permanecem preservados para auditoria; novas solicitações passam a usar o fluxo unificado.
+- Projeto O.R.O.S.; branch `main`. `OROS-TASK-LIFECYCLE-01` e auditoria de aceite `OROS-TASK-LIFECYCLE-VAL-01` concluídos.
+- Commits desta entrega (separados e preservando alterações concorrentes pré-existentes):
+  - `61b1c4c`: Política, hardening de segurança, vínculo `Task <-> Guardian`, handlers registrados e Gateway.
+  - `6b02494`: Integração de canais operacionais (`views`, `vault_bridge`, `sentinel`, `remote_voice`, `wake_daemon`) e Voz Opção 3A aprimorada (`turn_manager`, `events`).
+  - `76dbacd`: Frontend `#tasks` sem duplicatas, `Regras Guard`, ações rápidas e alertas nos canais.
+  - `e7b30c2`: Suíte E2E `tests/integration/test_task_approval_e2e.py` + `Guardian(db_path=None)` + alinhamento `mode/match/note`.
+  - `a69876e`: Reconciliação idempotente (`Guardian.reconcile`, `Guardian.expire_stale` para NULL legados, `ApprovalManager.reconcile_stale`, janela consumed-before-enqueue no `TaskScheduler`), `_schema_lock` no `Guardian`, `_REQUEST_LOCK` + dedup cross-channel em `task_approval_lifecycle.py`, fix `allowed_shell_dirs` em `RunShellTool`, fix `href="#tasks"` em `chat.js` e `tests/integration/test_lifecycle_acceptance_val01.py`.
+- Reconciliação dos bancos reais (`data/guardian.sqlite3`, `data/database/oros.sqlite3`):
+  - Backups consistentes via SQLite `backup()` em `data/backups/pre_val_reconcile_20261216/`.
+  - `guardian_audit`: 141 linhas preservadas (0 removidas); `pending: 20 -> 0`, `approved: 40 -> 0`, `expired: 56 -> 116`, `consumed: 25 -> 25`; 2ª execução `0`/`0`.
+  - `oros.sqlite3`: `tasks` históricas intactas (`failed: 18`, `completed: 2`); `action_approvals`: `pending: 18, approved: 8, consumed: 8 -> rejected: 26, consumed: 8`; 2ª execução `0`.
+- Verificação pós-edição final:
+  - `pytest` (23 arquivos: segurança, guard rules, FND, runtime, autonomia, tool calling, frontend v2, behavioral, unit, tools, voz, E2E + VAL-01) → **220 passed in 26.95s**.
+  - `node --check` em todos os 6 JS alterados → exit `0`.
+  - Chromium headless `159.0.8154.58` contra WSGI isolado (`#tasks` + `#chat`) → todas as asserções interativas e retorno à conversa aprovados.
+- Limitações conhecidas (fora de escopo ou não executáveis ao vivo com segurança):
+  - `tests/frontend/test_remote_voice.mjs` (`1 failed`, `2 passed`): falha comprovadamente preexistente causada por modificação concorrente em `frontend/js/remote-voice.js` (`git diff 6e72c9c`, fora desta tarefa).
+  - Suíte ampliada anterior registrou 3 falhas alheias ao escopo: `test_phase19_e2e_observability` (espera 18 migrações contra 26 atuais), `test_test_api::test_vault_notes_endpoint` (vault fora do sandbox) e `test_voice_e2e_f10::test_e2e_scenario_a` (Piper/ASR realtime no sandbox).
+  - Abertura real de terminal flutuante Hyprland com `pacman`/`systemctl` vivos não foi acionada por segurança.

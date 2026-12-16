@@ -147,6 +147,23 @@
 
 ## Completed
 
+### OROS-TASK-LIFECYCLE-VAL-01 — Auditoria de Aceite (Reconciliação de Bancos, Concorrência, Canais e Browser Real)
+- Status: completed (220/220 testes na suíte regressão+aceite pós-edição final; validação real em Chromium headless contra servidor Django isolado; backups consistentes em `data/backups/pre_val_reconcile_20261216/`)
+- Created: 2026-12-16
+- Updated: 2026-12-16
+- Objective: Comprovar critérios pendentes da `OROS-TASK-LIFECYCLE-01`: reconciliação idempotente e preservação histórica dos bancos SQLite, todas as 6 janelas de falha/concorrência, validação de canais + cadeia do terminal flutuante sem `bash -lc`, validação interativa no Chromium real e medição de complexidade/LOC.
+- Acceptance criteria:
+  - [x] Reconciliação dos bancos (`Guardian.reconcile`, `Guardian.expire_stale` para linhas legadas NULL, `ApprovalManager.reconcile_stale`): backup consistente + ensaio isolado idempotente (`0`/`0` na 2ª execução) + reconciliação viva preservando histórico (`guardian_audit`: 141 registros mantidos, `pending` `20→0`, `approved` `40→0`, `expired` `56→116`, `consumed` `25`; `oros.sqlite3`: `tasks` intactas `failed:18/completed:2`, `action_approvals` `pending:18,approved:8,consumed:8 → rejected:26,consumed:8`).
+  - [x] Janelas 1–6 de falha/recuperação e deduplicação concorrente cross-channel + preservação de novas solicitações idênticas comprovadas em `tests/integration/test_lifecycle_acceptance_val01.py` (`7 passed`), além de fix `_schema_lock` no `Guardian.__init__` e `_REQUEST_LOCK` + `dedup_key` sem `origin` em `task_approval_lifecycle.py`.
+  - [x] Canais controlados (`chat`, `immersion`, `immersion_voice`, `desktop`, `vault`, `/api/terminal/run`, `tasks`) e auditoria do terminal flutuante (`live_terminal.py` + `RunShellTool` com fix de `allowed_shell_dirs` default) validados sem `bash -lc`.
+  - [x] Chromium `159.0.8154.58` headless contra WSGI real isolado: comprovados `#tasks` sem duplicatas, `Aprovar e Executar` com evidência, `Rejeitar`, `Revogar`, `Cancelar`, `Expiração`, `Regras Guard` (`POST`/`test`/`DELETE`), retorno ao DOM `#chat`, e fix `#/tasks` → `#tasks` em `frontend/js/views/chat.js`; falha em `tests/frontend/test_remote_voice.mjs` comprovada preexistente (`git diff 6e72c9c` em `frontend/js/remote-voice.js`, sem alteração desta tarefa).
+  - [x] Relatório de LOC/complexidade/duplicações/instâncias paralelas (`1 PolicyManager`, `2 ExecutionGateway` compartilhados por compatibilidade `_LegacyToolRegistry`) entregue.
+- Evidence:
+  - Pós-edição final: `DJANGO_SECRET_KEY=test-secret-key .venv/bin/pytest tests/test_guard_rules.py tests/test_guardian.py tests/test_shell.py tests/test_security_aud.py tests/test_security_repair02.py tests/integration/test_tasks_audit_flow.py tests/integration/test_task_lifecycle_stage2.py tests/integration/test_task_approval_e2e.py tests/integration/test_lifecycle_acceptance_val01.py tests/integration/test_autonomy_phase15.py tests/integration/test_vault_bridge_api.py tests/integration/test_fnd_foundation.py tests/integration/test_runtime_execution.py tests/integration/test_tool_calling_f23.py tests/integration/test_frontend_v2_official.py tests/unit tests/behavioral tests/test_orchestrator_adapter.py tests/tools/test_terminal_specialist_e2.py tests/speech/test_streaming_llm_and_turns_f04.py tests/speech/test_full_duplex_barge_in_f06.py tests/speech/test_interactive_session_f08.py tests/speech/test_wake_global_regressions.py -v` → `220 passed in 26.95s`.
+  - `node --check` nos 6 arquivos JS alterados → exit `0`.
+  - Headless Chromium CDP (`browser_e2e_check.py`) contra servidor Django/SQLite isolado → exit `0` com todas asserções DOM verdes.
+- Limitations: Execução ampliada anterior (`72` testes) teve 3 falhas fora de escopo (`test_phase19_e2e_observability`: assert `[1..18]` vs `26` migrações no repo; `test_test_api::test_vault_notes_endpoint`: vault real fora do sandbox; `test_voice_e2e_f10::test_e2e_scenario_a`: Piper/ASR streaming em tempo real no sandbox) + `tests/frontend/test_remote_voice.mjs` (`1` falha pré-existente em diff concorrente); janela Hyprland real/`pacman`/`systemctl` vivos não foram executados por segurança.
+
 ### OROS-TASK-LIFECYCLE-01 — Consolidação do Ciclo de Vida Operacional, Aprovações Persistentes e Guard Rules
 - Status: completed (backend/integração/voz 159/159 e `node --check` em todos os JS editados aprovados; renderização visual no navegador real não verificada neste turno)
 - Created: 2026-12-16
