@@ -46,8 +46,7 @@ from backend.cognition.context_engine import ContextEngine, ContextItem
 from backend.cognition.evaluator import Evaluator
 from backend.cognition.tool_use import ToolDefinition, ToolObservation, ToolRegistry
 from backend.contracts.tools import ToolCallRequest
-from backend.autonomy.permissions.permission_resolver import PermissionManager
-from backend.security.execution_gateway import ExecutionGateway
+from backend.tools.web.web_tools import WEB_SEARCH_PARAMETERS, _CONTEXT_SEARCH_CALLBACK
 from backend.config.config_manager import ConfigManager
 from backend.core.event_bus import EventBus as OrosEventBus
 from backend.core.model_router import DefaultModelRouter
@@ -282,8 +281,18 @@ class _LegacyToolRegistry(ToolRegistry):
                         )
                         self._gateway.approvals.approve(gw_approval_id, approved_by=actor)
 
-        observation = super().execute(call, allowed_names=allowed_names, task_id=resolved_task,
-                                      approval_id=gw_approval_id, specialist=specialist)
+        ctx_now = _current_call_ctx.get()
+        cb_token = None
+        if name == "web_search":
+            cb = (ctx_now or {}).get("research_search_callback")
+            if cb is not None:
+                cb_token = _CONTEXT_SEARCH_CALLBACK.set(cb)
+        try:
+            observation = super().execute(call, allowed_names=allowed_names, task_id=resolved_task,
+                                          approval_id=gw_approval_id, specialist=specialist)
+        finally:
+            if cb_token is not None:
+                _CONTEXT_SEARCH_CALLBACK.reset(cb_token)
         if observation.status == 'awaiting_approval':
             ctx = _current_call_ctx.get()
             if ctx is not None:
@@ -329,10 +338,7 @@ def _ensure_oros_components() -> None:
             inference_manager=app.inference_runtime.inference_manager,
             consumption_manager=app.inference_runtime.consumption_manager,
         )
-        gateway = ExecutionGateway(
-            PermissionManager(policy_manager), app.approval_manager,
-            app.evidence_tracker, ctx.execution_logs,
-        )
+        gateway = app.execution_gateway
         tool_registry = _LegacyToolRegistry(policy_manager, gateway=gateway)
         _register_legacy_tools(tool_registry)
         prompt_root = Path(__file__).resolve().parent / "prompts"
@@ -1003,14 +1009,7 @@ class WebSearchTool(_OrosTool):
         return ToolSpec(
             name="web_search",
             description="Pesquisa em fontes externas pelo OROS Research Runtime e devolve documentos com referências.",
-            parameters={
-                "type": "object",
-                "properties": {
-                    "query": {"type": "string", "description": "Consulta de pesquisa."},
-                    "save_to_vault": {"type": "boolean", "description": "Se true, salva o relatório de pesquisa no vault."},
-                },
-                "required": ["query"],
-            },
+            parameters=WEB_SEARCH_PARAMETERS,
             category="research",
         )
 

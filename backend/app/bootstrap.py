@@ -744,13 +744,24 @@ def create_application(
         PermissionManager(policy_manager), approval_manager, evidence_tracker, repos.execution_logs,
     )
     tool_registry = ToolRegistry(policy_manager, gateway=execution_gateway)
+    def _gateway_get_current_time(_args: dict[str, Any]) -> dict[str, Any]:
+        from backend.orchestrator import GetCurrentTimeTool
+
+        res = GetCurrentTimeTool().execute()
+        if not res.success:
+            raise RuntimeError(res.content)
+        data = json.loads(res.content)
+        if isinstance(data, dict) and "now" not in data and "iso" in data:
+            data["now"] = data["iso"]
+        return data
+
     tool_registry.register(ToolDefinition(
         name="get_current_time", description="Read the current local date and time",
         parameters={"type": "object", "properties": {}, "additionalProperties": False},
         domain="diagnostics",
         permission=PermissionLevel.P0,
         specialist="diagnostics",
-        handler=lambda _: {"now": datetime.now(ZoneInfo(config_manager.get().system.timezone)).isoformat()},
+        handler=_gateway_get_current_time,
     ))
     register_web_tools(
         tool_registry,

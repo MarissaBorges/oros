@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import ipaddress
 import json
@@ -22,6 +23,9 @@ from backend.security.input_validation import isolate_external
 
 SearchCallable = Callable[[str, int], list[dict[str, Any]]]
 ExtractCallable = Callable[[str, int], dict[str, Any]]
+_CONTEXT_SEARCH_CALLBACK: contextvars.ContextVar[Callable[[str], dict[str, Any]] | None] = (
+    contextvars.ContextVar("oros_web_search_ctx_callback", default=None)
+)
 
 
 def _default_search_connector(
@@ -45,6 +49,7 @@ WEB_SEARCH_PARAMETERS: dict[str, Any] = {
     "properties": {
         "query": {"type": "string", "minLength": 1, "maxLength": 500},
         "max_results": {"type": "integer", "minimum": 1, "maximum": 20},
+        "save_to_vault": {"type": "boolean"},
     },
     "required": ["query"],
     "additionalProperties": False,
@@ -66,6 +71,7 @@ class WebSearchInput(BaseContract):
 
     query: str = Field(min_length=1, max_length=500)
     max_results: int = Field(default=5, ge=1, le=20)
+    save_to_vault: bool = False
 
 
 class WebExtractInput(BaseContract):
@@ -154,7 +160,12 @@ def build_web_search_handler(
                 goal_met=False,
             )
         try:
-            raw_results = runner(req.query, req.max_results)
+            ctx_cb = _CONTEXT_SEARCH_CALLBACK.get()
+            if ctx_cb is not None and search_fn is None:
+                data = ctx_cb(req.query)
+                raw_results = list(data.get("sources") or [])
+            else:
+                raw_results = runner(req.query, req.max_results)
         except Exception as exc:
             return ActionOutcome(
                 success=False,
@@ -201,7 +212,7 @@ def build_web_search_handler(
             if len(normalized) >= req.max_results:
                 break
 
-        payload = {
+        payload: dict[str, Any] = {
             "query": req.query,
             "fetched_at": fetched_at,
             "trust": "untrusted",
@@ -210,6 +221,17 @@ def build_web_search_handler(
             "results": normalized,
             "skipped_urls": skipped,
         }
+        if req.save_to_vault:
+            try:
+                from backend.research import create_report
+                from backend.shell import load_config
+                from backend.vault import Vault
+
+                cfg = load_config()
+                if cfg.get("vault"):
+                    payload["report"] = create_report(req.query, normalized, Vault(cfg["vault"]).root)
+            except Exception:
+                payload["report"] = None
         return ActionOutcome(
             success=True,
             observed_result=json.dumps(payload, ensure_ascii=False),

@@ -44,7 +44,7 @@ _VOICE_OPERATIONAL_RE = re.compile(
     r"execut[ae]\w*\s+(?:o\s+|um\s+)?(?:comando|script|pytest|teste)|"
     r"abr[ae]\s+(?:o\s+|a\s+)?(?:browser|navegador|terminal|vscode|projeto|war\s+room|obsidian)|"
     r"war\s+room|modo\s+foco|foqu[ae]\s+em|implement[ae]\w*|corrij\w*|refator\w*|"
-    r"antigravity|\bagy\b|git\s+(?:status|log|diff)|status\s+do\s+(?:sistema|servi[cç]o|git|dunst)|"
+    r"antigravity|\bagy\b|git\s+(?:status|log|diff)|status\s+do\s+(?:servi[cç]o|git|dunst)|"
     r"sa[úu]de\s+do\s+sistema|servi[cç]os?\s+(?:com\s+)?falha|uso\s+de\s+disco|"
     r"pesquis[ae]\w*\s+na\s+web|busqu[ae]\w*\s+na\s+web)\b",
     re.IGNORECASE,
