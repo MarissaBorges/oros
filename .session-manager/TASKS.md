@@ -57,9 +57,11 @@
 - Evidence: 126 testes focados (`tests/intelligence`, adaptador, voz, Spector F07) e 16 de evolução passaram nesta auditoria; são verificações locais, não aceite integrado LLM.
 - Next action: revisão deste relatório antes de qualquer implementação.
 
-### OROS-LEAN-02 — Simplificação do Orchestrator (KISS/YAGNI/DDR/Minimal Diff)
-- Status: in_progress (somente Fases A e B nesta rodada; C–H aguardam aceite de A+B)
-- Created: 2026-12-15
+### OROS-LEAN-02 — Redução efetiva de complexidade (Etapas 1–5)
+- Status: completed (2026-12-16; commits `3ce8d3e`, `69c6a0f`, `cd8e82b`)
+- Created: 2025-12-15
+- Updated: 2026-12-16
+- Objective: reduzir complexidade estrutural e duplicação semântica no núcleo cognitivo, runtime conversacional, bootstrap e views preservando segurança, contratos públicos e alterações concorrentes.
 - Objective: reduzir código/responsabilidades duplicadas de `backend/orchestrator.py` (1749 LOC) preservando funcionalidades e proteções AUD-01..10. Sem OROS 3.0, sem novas camadas/registry/DI, sem redução artificial de LOC.
 - Baseline (2026-12-15): orchestrator.py 1749 LOC; diff pré-existente não commitado +28/-4 (vault P2, V-03 SystemHealthTool, AUD-03 RunShellTool, httpx warmup) — preservar.
 - Target files: `backend/orchestrator.py` (principal); possivelmente `tests/test_orchestrator_voice_coder.py`, `tests/test_security_aud.py`, `tests/test_security_repair02.py`
