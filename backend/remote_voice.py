@@ -136,7 +136,7 @@ def turn(request: HttpRequest) -> JsonResponse:
         from .views import _load_db_history, _persist_chat_turn, _run_chat_turn
 
         history = _load_db_history(conversation_id)
-        result = _run_chat_turn(question, conversation_id, history, True, "")
+        result = _run_chat_turn(question, conversation_id, history, True, "", origin="remote_voice")
         if _persist_chat_turn(conversation_id, question, result) is None:
             return JsonResponse({"ok": False, "error": "Não consegui salvar a conversa."}, status=500)
         conn = _db()
@@ -149,6 +149,7 @@ def turn(request: HttpRequest) -> JsonResponse:
             "ok": True, "session_id": session_id, "conversation_id": conversation_id,
             "transcript": question, "answer": result.get("answer", ""),
             "tools_used": result.get("tools_used", []),
+            "pending_approvals": result.get("pending_approvals", []),
         })
     finally:
         lock.release()

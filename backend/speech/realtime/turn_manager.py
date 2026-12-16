@@ -13,6 +13,8 @@ from backend.contracts.events import StandardEventType
 from backend.contracts.models import ModelMessage, ModelProfile, ModelRequest
 from backend.contracts.voice import AsrEvent, AsrEventType, LlmStreamChunk, VoiceProfile
 from backend.infrastructure.models.inference_runtime import InferenceRuntime
+from backend.infrastructure.models.provider import CloudBudgetExceededError, ModelProviderError
+from backend.intelligence.routing import resolve_cloud_candidates
 from backend.runtime.conversation.conversation_manager import ConversationalRuntime
 
 from .bus import VoiceEventDispatcher
@@ -29,6 +31,29 @@ from backend.display import DISPLAY_PROMPT, DisplayDirectiveFilter  # noqa: E402
 
 _DEFAULT_VOICE_SYSTEM_PROMPT += DISPLAY_PROMPT
 _COMMA_SENHOR_RE = re.compile(r"[,;]\s+(senhor\b)", re.IGNORECASE)
+_APPROVAL_VOICE_RE = re.compile(
+    r"\b(?:aguardando\s+aprova|tarefas?\s+pendentes?|aprova(?:r|ções|coes)\s+pendentes?|"
+    r"o\s+que\s+falta\s+aprovar|aprova\s+(?:a|essa|esta)\s+tarefa|pode\s+aprovar|"
+    r"aprovar\s+por\s+voz|autoriz[ae]\s+(?:a|essa|por\s+voz))\b",
+    re.IGNORECASE,
+)
+_VOICE_OPERATIONAL_RE = re.compile(
+    r"\b(?:reinici\w*|atualiz\w+\s+(?:o\s+sistema|pacotes?|pacman)|pacman|paccache|"
+    r"anot[ae]\w*|salve?\s+(?:uma\s+)?nota|crie?\s+(?:uma\s+)?nota|obsidian|vault|"
+    r"rod[ae]\w*\s+(?:o\s+|um\s+|os\s+)?(?:pytest|testes?|comando|script)|"
+    r"execut[ae]\w*\s+(?:o\s+|um\s+)?(?:comando|script|pytest|teste)|"
+    r"abr[ae]\s+(?:o\s+|a\s+)?(?:browser|navegador|terminal|vscode|projeto|war\s+room|obsidian)|"
+    r"war\s+room|modo\s+foco|foqu[ae]\s+em|implement[ae]\w*|corrij\w*|refator\w*|"
+    r"antigravity|\bagy\b|git\s+(?:status|log|diff)|status\s+do\s+(?:sistema|servi[cç]o|git|dunst)|"
+    r"sa[úu]de\s+do\s+sistema|servi[cç]os?\s+(?:com\s+)?falha|uso\s+de\s+disco|"
+    r"pesquis[ae]\w*\s+na\s+web|busqu[ae]\w*\s+na\s+web)\b",
+    re.IGNORECASE,
+)
+_VOICE_FOLLOWUP_RE = re.compile(
+    r"\b(?:faz\s+isso|executa\s+isso|roda\s+isso|aplica\s+isso|tenta\s+de\s+novo|"
+    r"cria\s+ela|detalha\s+isso|e\s+agora\??)\b",
+    re.IGNORECASE,
+)
 
 
 def _polish_voice_reply(text: str) -> str:
@@ -192,6 +217,142 @@ class VoiceTurnManager:
             yield chunk
             return
 
+        # Option 3A aprimorada: check pending approvals / operational intents with context
+        awaiting_tasks = [
+            t for t in all_tasks
+            if str(getattr(getattr(t, "state", None), "value", getattr(t, "state", ""))).lower() == "awaiting_approval"
+        ]
+        if _APPROVAL_VOICE_RE.search(clean_msg):
+            if awaiting_tasks:
+                names = ", ".join(str(getattr(t, "title", None) or t.id) for t in awaiting_tasks[:3])
+                reply = (
+                    f"Há {len(awaiting_tasks)} tarefa(s) aguardando aprovação em Tasks: {names}. "
+                    "Por segurança, não aprovo por comando de voz; confirme no painel Tasks."
+                )
+                if self._dispatcher is not None:
+                    self._dispatcher.publish(
+                        StandardEventType.VOICE_APPROVAL_REQUIRED,
+                        session_id=sid,
+                        payload={
+                            "turn_id": final_event.turn_id,
+                            "approvals": [
+                                {"task_id": t.id, "title": t.title, "action": t.action_name}
+                                for t in awaiting_tasks[:5]
+                            ],
+                        },
+                        source="voice_turn_manager",
+                        persistent=False,
+                    )
+            else:
+                reply = "Não há tarefas aguardando aprovação no momento."
+            self._conversation.context.conversations.add_message(sid, "user", clean_msg, metadata={"turn_id": final_event.turn_id})
+            self._conversation.context.conversations.add_message(
+                sid, "assistant", reply, metadata={"intent": "approval_status", "turn_id": final_event.turn_id}
+            )
+            chunk = LlmStreamChunk(
+                request_id=f"apr_{final_event.turn_id}",
+                provider="deterministic",
+                model_name="voice_approval_guard",
+                delta=reply,
+                accumulated_text=reply,
+                done=True,
+                finish_reason="stop",
+                ttft_ms=0.0,
+                latency_ms=0.0,
+            )
+            if on_chunk is not None:
+                on_chunk(chunk)
+            yield chunk
+            return
+
+        history = self._conversation.context.conversations.get_messages(sid, limit=12)
+        recent_operational = any(
+            (m.get("metadata") or {}).get("response_mode") == "orchestrator"
+            or bool((m.get("metadata") or {}).get("tools_used"))
+            for m in history[-4:]
+        )
+        is_operational = bool(_VOICE_OPERATIONAL_RE.search(clean_msg)) or (
+            bool(_VOICE_FOLLOWUP_RE.search(clean_msg)) and len(clean_msg) <= 90 and (recent_operational or bool(awaiting_tasks))
+        )
+        if not is_operational:
+            try:
+                from backend.orchestrator import _dunst_request
+
+                if _dunst_request(clean_msg) is not None:
+                    is_operational = True
+            except Exception:
+                pass
+
+        if is_operational:
+            from backend.orchestrator import run_orchestrator
+
+            self._conversation.context.conversations.add_message(
+                sid,
+                "user",
+                clean_msg,
+                metadata={"turn_id": final_event.turn_id, "language": final_event.language},
+            )
+            orch_hist = [
+                {"role": str(m.get("role", "user")), "content": str(m.get("content", ""))}
+                for m in history[-6:]
+                if m.get("role") in {"user", "assistant"} and m.get("content")
+            ]
+            orch_res = run_orchestrator(
+                clean_msg,
+                history=orch_hist,
+                voice_mode=True,
+                origin="immersion_voice",
+                session_id=sid,
+            )
+            reply = _polish_voice_reply(str(orch_res.get("answer") or "")) or "Não consegui concluir a ação solicitada."
+            pending = list(orch_res.get("pending_approvals") or [])
+            if pending and self._dispatcher is not None:
+                self._dispatcher.publish(
+                    StandardEventType.VOICE_APPROVAL_REQUIRED,
+                    session_id=sid,
+                    payload={"turn_id": final_event.turn_id, "approvals": pending},
+                    source="voice_turn_manager",
+                    persistent=False,
+                )
+            self._conversation.context.conversations.add_message(
+                sid,
+                "assistant",
+                reply,
+                metadata={
+                    "turn_id": final_event.turn_id,
+                    "response_mode": "orchestrator",
+                    "tools_used": orch_res.get("tools_used", []),
+                    "pending_approvals": pending,
+                },
+            )
+            chunk = LlmStreamChunk(
+                request_id=f"orch_{final_event.turn_id}",
+                provider="orchestrator",
+                model_name=str(orch_res.get("model") or "orchestrator"),
+                delta=reply,
+                accumulated_text=reply,
+                done=True,
+                finish_reason="stop",
+                ttft_ms=0.0,
+                latency_ms=float(orch_res.get("latency_ms") or 0.0),
+            )
+            if self._dispatcher is not None:
+                self._dispatcher.publish(
+                    StandardEventType.VOICE_LLM_CHUNK,
+                    session_id=sid,
+                    payload={
+                        "turn_id": final_event.turn_id,
+                        "delta": reply,
+                        "done": True,
+                        "provider": "orchestrator",
+                        "model": chunk.model_name,
+                    },
+                )
+            if on_chunk is not None:
+                on_chunk(chunk)
+            yield chunk
+            return
+
         # Persist user message immediately so context is preserved even on mid-stream barge-in
         self._conversation.context.conversations.add_message(
             sid,
@@ -211,30 +372,46 @@ class VoiceTurnManager:
         p_status = self._profile_manager.status()
         cfg = self._conversation.context.config_manager.get()
         is_hybrid = p_status.active_profile == VoiceProfile.HYBRID
-        preferred_runtime = "openai" if is_hybrid else (
-            cfg.voice.llm.provider if cfg.voice.llm.provider in ("local", "llama_cpp") else "local"
+        local_prov = (
+            cfg.voice.llm.provider
+            if cfg.voice.llm.provider in ("local", "llama_cpp")
+            else cfg.intelligence.local_provider
         )
+        preferred_runtime = "openai" if is_hybrid else local_prov
+        local_model = cfg.voice.llm.model
+        if local_model == "auto" and cfg.intelligence.local_model != "auto":
+            local_model = cfg.intelligence.local_model
         model_override = (
-            cfg.voice.llm.api_model if is_hybrid else (None if cfg.voice.llm.model == "auto" else cfg.voice.llm.model)
+            (cfg.intelligence.cloud_model or cfg.voice.llm.api_model)
+            if is_hybrid
+            else (None if local_model == "auto" else local_model)
         )
         allow_fallback = is_hybrid and (cfg.voice.llm.fallback != "none")
         fallback_runtime = cfg.voice.llm.fallback if cfg.voice.llm.fallback in ("local", "llama_cpp") else "local"
 
-        req = ModelRequest(
-            messages=messages,
-            profile=ModelProfile.GENERAL,
-            model_name=model_override,
-            max_tokens=512,
-            metadata={
-                "task_kind": "voice_llm" if not is_hybrid else "conversation",
-                "preferred_runtime": preferred_runtime,
-                "fallback_runtime": fallback_runtime,
-                "latency": "low",
-                "session_id": sid,
-                "turn_id": final_event.turn_id,
-                "api_provider": cfg.voice.llm.api_provider if is_hybrid else None,
-            },
-        )
+        if is_hybrid:
+            if cfg.intelligence.cloud_strategy == "fixed":
+                exp_p = cfg.intelligence.cloud_provider or cfg.voice.llm.api_provider
+                exp_m = cfg.intelligence.cloud_model or cfg.voice.llm.api_model
+                cloud_candidates = resolve_cloud_candidates(
+                    cfg,
+                    self._inference_runtime.providers.get("openai"),
+                    groups=("oros-fast", "oros-primary", "oros-backup"),
+                    explicit_provider=exp_p,
+                    explicit_model=exp_m,
+                )
+                if not cloud_candidates and exp_p and exp_m:
+                    cloud_candidates = [(exp_p, exp_m)]
+            else:
+                cloud_candidates = resolve_cloud_candidates(
+                    cfg,
+                    self._inference_runtime.providers.get("openai"),
+                    groups=("oros-fast", "oros-primary", "oros-backup"),
+                )
+                if not cloud_candidates:
+                    cloud_candidates = [(cfg.voice.llm.api_provider, cfg.voice.llm.api_model)]
+        else:
+            cloud_candidates = []
 
         cancel_ev = threading.Event()
         if cancel_token is not None:
@@ -250,18 +427,61 @@ class VoiceTurnManager:
                 preserve_context=True,
             )
 
+        def _build_request(api_prov: str | None, mdl: str | None) -> ModelRequest:
+            return ModelRequest(
+                messages=messages,
+                profile=ModelProfile.GENERAL,
+                model_name=mdl,
+                max_tokens=512,
+                metadata={
+                    "task_kind": "voice_llm" if not is_hybrid else "conversation",
+                    "preferred_runtime": preferred_runtime,
+                    "fallback_runtime": fallback_runtime,
+                    "latency": "low",
+                    "session_id": sid,
+                    "turn_id": final_event.turn_id,
+                    "api_provider": api_prov,
+                },
+            )
+
+        def _stream_chunks() -> Iterator[LlmStreamChunk]:
+            if not cloud_candidates:
+                yield from self._inference_runtime.stream_infer(
+                    _build_request(None, model_override),
+                    cancel_event=cancel_ev,
+                    allow_local_fallback=allow_fallback,
+                    on_fallback=_on_fallback,
+                )
+                return
+
+            last_idx = len(cloud_candidates) - 1
+            for idx, (cand_provider, cand_model) in enumerate(cloud_candidates):
+                emitted_any = False
+                is_last = idx == last_idx
+                try:
+                    for chunk in self._inference_runtime.stream_infer(
+                        _build_request(cand_provider, cand_model),
+                        cancel_event=cancel_ev,
+                        allow_local_fallback=(allow_fallback if is_last else False),
+                        on_fallback=(_on_fallback if is_last else None),
+                    ):
+                        emitted_any = True
+                        yield chunk
+                    return
+                except (ModelProviderError, CloudBudgetExceededError):
+                    if is_last or emitted_any or cancel_ev.is_set():
+                        raise
+
         acc: list[str] = []
         dfilter = DisplayDirectiveFilter()
         ttft_recorded = False
+        used_model = model_override or ""
         try:
-            for chunk in self._inference_runtime.stream_infer(
-                req,
-                cancel_event=cancel_ev,
-                allow_local_fallback=allow_fallback,
-                on_fallback=_on_fallback,
-            ):
+            for chunk in _stream_chunks():
                 if cancel_token is not None and cancel_token.is_cancelled:
                     break
+                if chunk.model_name:
+                    used_model = chunk.model_name
                 clean_delta, presentations = dfilter.feed(chunk.delta or "")
                 if chunk.done:
                     clean_delta += dfilter.flush()
@@ -292,6 +512,7 @@ class VoiceTurnManager:
                             "delta": chunk.delta,
                             "done": chunk.done,
                             "provider": chunk.provider,
+                            "model": chunk.model_name,
                         },
                     )
                 if on_chunk is not None:
@@ -309,5 +530,6 @@ class VoiceTurnManager:
                         "turn_id": final_event.turn_id,
                         "cancelled": was_cancelled,
                         "response_mode": "llm_streaming",
+                        "model": used_model,
                     },
                 )

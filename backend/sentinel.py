@@ -12,7 +12,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
+from .guardian import Guardian, canonical_args_digest
 from .live_terminal import can_launch_floating_terminal, run_in_floating_terminal
+
+_REAL_SENTINEL_GUARDIAN = Guardian
 
 _SENTINEL_LOCK = threading.Lock()
 _SENTINEL_CACHE: dict = {"timestamp": 0.0, "data": None}
@@ -26,6 +29,93 @@ def _run(command: list[str], timeout: int = 20) -> dict:
         return {"ok": result.returncode == 0, "stdout": result.stdout[-10000:], "stderr": result.stderr[-2000:], "returncode": result.returncode}
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"ok": False, "stdout": "", "stderr": str(exc), "returncode": -1}
+
+
+# --- V-03: privileged writes need a consumed Guardian approval -------------
+# Diagnostics (snapshot/_run reads above) stay automatic. Anything that
+# mutates the system (pacman -Syu, paccache, service restart) goes through
+# _privileged_gate(): without a matching approval_id it returns a pending
+# action and NEVER launches a terminal or subprocess.
+
+def _privileged_gate(
+    action: str,
+    resource: str,
+    approval_id: str,
+    *,
+    handler_args: dict | None = None,
+    origin: str = "sentinel",
+) -> dict:
+    """Consume approval for a system write, or create a persistent Task-bound approval."""
+    guardian = Guardian()
+    is_real_guardian = Guardian is _REAL_SENTINEL_GUARDIAN and type(guardian) is _REAL_SENTINEL_GUARDIAN
+    if approval_id:
+        row = guardian.get(approval_id) if (is_real_guardian and hasattr(guardian, "get")) else None
+        expected_digest = (
+            canonical_args_digest("sentinel_maintenance", handler_args, resource)[1]
+            if (is_real_guardian and row and row.get("args_sha256") and handler_args is not None)
+            else None
+        )
+        consumed = (
+            guardian.consume_approved(
+                approval_id,
+                action,
+                resource,
+                task_id=row.get("task_id") if row else None,
+                args_sha256=expected_digest,
+            )
+            if is_real_guardian
+            else guardian.consume_approved(approval_id, action, resource)
+        )
+        if consumed:
+            return {
+                "allowed": True,
+                "id": approval_id,
+                "task_id": row.get("task_id") if row else None,
+                "status": "consumed",
+            }
+    if guardian.classify(action, resource) == 0:
+        return {"allowed": True, **guardian.authorize(action, resource)}
+    if approval_id:
+        auth = {
+            "id": approval_id,
+            "status": "pending",
+            "allowed": False,
+            "risk_level": guardian.classify(action, resource),
+        }
+    elif is_real_guardian and handler_args is not None:
+        from .runtime.background.task_approval_lifecycle import request_task_approval
+
+        auth = request_task_approval(
+            action=action,
+            resource=resource,
+            handler_name="sentinel_maintenance",
+            handler_args=handler_args,
+            origin=origin,
+            title=action,
+            guardian=guardian,
+        )
+    else:
+        auth = guardian.authorize(action, resource)
+    return {"allowed": bool(auth.get("allowed")), **auth}
+
+
+def _pending_privileged(action_label: str, auth: dict, count: int = 0) -> dict:
+    # Contract (D2): every pending action carries requires_terminal —
+    # False here because approval, not a terminal, is the blocker.
+    return {
+        "ok": False,
+        "resolved": False,
+        "visible_terminal": False,
+        "requires_terminal": False,
+        "requires_approval": True,
+        "approval": {"id": auth.get("id"), "status": auth.get("status", "pending"),
+                     "risk_level": auth.get("risk_level", 2)},
+        "count": count,
+        "summary": (
+            f"{action_label} aguarda aprovação Guardian "
+            f"({str(auth.get('id') or '')[:8]}). Nenhum comando foi executado."
+        ),
+    }
 
 
 def disk_usage() -> dict:
@@ -219,15 +309,22 @@ _PACMAN_ERROR_RULES: tuple[tuple[str, str, re.Pattern[str], bool, str], ...] = (
 
 
 def _fix_command_for_error(code: str) -> list[str] | None:
+    # V-03: no bash -lc anywhere. Each fix runs as an explicit argv list in
+    # the floating terminal and still needs its own Guardian approval
+    # (enforced at the call site via _privileged_gate).
     if code == "pgp_keyring":
-        return ["bash", "-lc", "sudo pacman -Sy --needed archlinux-keyring && sudo pacman -Syu"]
+        return ["sudo", "pacman", "-Sy", "--needed", "archlinux-keyring"]
     if code == "mirror_sync":
         return ["sudo", "pacman", "-Syyu"]
     if code == "disk_space":
         if shutil.which("paccache"):
-            return ["bash", "-lc", "sudo paccache -rk2 && sudo pacman -Syu"]
-        return ["bash", "-lc", "sudo pacman -Sc && sudo pacman -Syu"]
+            return ["sudo", "paccache", "-rk2"]
+        return ["sudo", "pacman", "-Sc"]
     return None
+
+
+def _fix_action_for_error(code: str) -> str:
+    return f"fix system update {code}"
 
 
 def diagnose_pacman_errors(output: str) -> dict[str, Any]:
@@ -273,9 +370,37 @@ def run_visible_system_update(
     *,
     on_event: Callable[[dict[str, Any]], None] | None = None,
     auto_retry_fix: bool = True,
+    approval_id: str = "",
 ) -> dict[str, Any]:
-    """Run pacman -Syu inside a visible floating terminal with error diagnosis and safe retry."""
+    """Run pacman -Syu inside a visible floating terminal with error diagnosis and safe retry.
+
+    V-03: a system update is privileged; without a consumed Guardian
+    approval bound to this exact action it returns requires_approval and
+    never opens a terminal.
+    """
     updates = (snap or {}).get("packages", {}).get("updates") or []
+    _count_pre = len(updates)
+    # D1 (REPAIR-04): terminal availability is reported BEFORE approval —
+    # without a graphical session there is nothing to approve into, so
+    # requires_terminal=True wins regardless of approval state.
+    if not can_launch_floating_terminal():
+        return {
+            "ok": False,
+            "resolved": False,
+            "visible_terminal": False,
+            "requires_terminal": True,
+            "count": _count_pre,
+            "summary": (
+                f"Identifiquei {_count_pre} atualizações pendentes no pacman, mas não há sessão gráfica Hyprland ativa "
+                "para abrir o terminal flutuante visível e solicitar sua senha."
+                if _count_pre
+                else "Não há sessão gráfica Hyprland ativa para abrir o terminal flutuante visível."
+            ),
+        }
+    _action = "update system packages pacman -Syu"
+    _gate = _privileged_gate(_action, "pacman", approval_id, handler_args={"op": "system_update"})
+    if not _gate["allowed"]:
+        return _pending_privileged("Atualização do sistema", _gate, _count_pre)
     count = len(updates)
     pacman_bin = shutil.which("pacman") or ""
     if not pacman_bin:
@@ -283,23 +408,9 @@ def run_visible_system_update(
             "ok": False,
             "resolved": False,
             "visible_terminal": False,
+            "requires_terminal": False,
             "count": count,
             "summary": "Binário pacman não encontrado neste ambiente.",
-        }
-
-    if not can_launch_floating_terminal():
-        return {
-            "ok": False,
-            "resolved": False,
-            "visible_terminal": False,
-            "requires_terminal": True,
-            "count": count,
-            "summary": (
-                f"Identifiquei {count} atualizações pendentes no pacman, mas não há sessão gráfica Hyprland ativa "
-                "para abrir o terminal flutuante visível e solicitar sua senha."
-                if count
-                else "Não há sessão gráfica Hyprland ativa para abrir o terminal flutuante visível."
-            ),
         }
 
     _emit_step(
@@ -331,6 +442,7 @@ def run_visible_system_update(
             "ok": True,
             "resolved": True,
             "visible_terminal": True,
+            "requires_terminal": False,
             "count": count,
             "session_id": term_res.get("session_id"),
             "log_path": term_res.get("log_path"),
@@ -348,6 +460,7 @@ def run_visible_system_update(
             "ok": False,
             "resolved": False,
             "visible_terminal": True,
+            "requires_terminal": False,
             "window_closed": True,
             "count": count,
             "session_id": term_res.get("session_id"),
@@ -356,6 +469,43 @@ def run_visible_system_update(
         }
 
     diag = diagnose_pacman_errors(output)
+    # V-03: the auto-retry is itself a privileged write; it needs a
+    # consumed approval bound to the fix. Without one, report and stop —
+    # the original approval does not silently extend to the repair.
+    _retry_gate = None
+    if auto_retry_fix and diag.get("auto_fixable") and diag.get("fix_command"):
+        _code = str(diag.get("code") or "")
+        _retry_gate = _privileged_gate(
+            _fix_action_for_error(_code),
+            "pacman",
+            "",
+            handler_args={"op": "fix_update", "code": _code},
+        )
+    if auto_retry_fix and diag.get("auto_fixable") and diag.get("fix_command") and _retry_gate and not _retry_gate["allowed"]:
+        # D3: the pending retry IS a pending action for the caller —
+        # diagnosis, fix command and reason all ride along; the fix
+        # itself was never executed (no second terminal launch).
+        return {
+            "ok": False, "resolved": False, "visible_terminal": True,
+            "requires_terminal": False,
+            "retried": False, "requires_approval": True,
+            "pending_retry": {
+                "code": diag.get("code"),
+                "command": diag.get("fix_command"),
+                "reason": diag.get("summary"),
+                "approval": {"id": _retry_gate.get("id"), "status": "pending",
+                             "risk_level": _retry_gate.get("risk_level", 2)},
+            },
+            "approval": {"id": _retry_gate.get("id"), "status": "pending",
+                         "risk_level": _retry_gate.get("risk_level", 2)},
+            "diagnosis": diag, "count": count, "session_id": term_res.get("session_id"),
+            "output": output[-4000:],
+            "summary": (
+                f"A atualização falhou ({diag['label']}). A correção "
+                f"'{diag['code']}' aguarda aprovação Guardian "
+                f"({str(_retry_gate.get('id') or '')[:8]}); nenhum comando de correção foi executado."
+            ),
+        }
     if auto_retry_fix and diag.get("auto_fixable") and diag.get("fix_command"):
         _emit_step(
             on_event,
@@ -376,6 +526,7 @@ def run_visible_system_update(
                 "ok": True,
                 "resolved": True,
                 "visible_terminal": True,
+                "requires_terminal": False,
                 "retried": True,
                 "diagnosis": diag,
                 "count": count,
@@ -396,6 +547,7 @@ def run_visible_system_update(
             "ok": False,
             "resolved": False,
             "visible_terminal": True,
+            "requires_terminal": False,
             "retried": True,
             "diagnosis": retry_diag,
             "count": count,
@@ -411,6 +563,7 @@ def run_visible_system_update(
         "ok": False,
         "resolved": False,
         "visible_terminal": True,
+        "requires_terminal": False,
         "diagnosis": diag,
         "count": count,
         "session_id": term_res.get("session_id"),
@@ -428,7 +581,16 @@ def run_proactive_maintenance(
     *,
     on_event: Callable[[dict[str, Any]], None] | None = None,
     allow_visible_terminal: bool = True,
+    approval_id: str = "",
+    approvals: dict[str, str] | None = None,
 ) -> dict:
+    """Diagnostics stay automatic; privileged writes need consumed approvals.
+
+    ``approval_id`` authorizes the package update; ``approvals["paccache"]``
+    and per-service keys authorize the other writes. Without them those
+    actions are reported as pending and nothing is executed (V-03).
+    """
+    _approvals = dict(approvals or {})
     """Resolve safe local maintenance visibly in a floating terminal without passwordless sudo."""
     base_snap = snap or snapshot()
     if os.getenv("OROS_PROACTIVE_MAINTENANCE", "1").strip().lower() in {"0", "false", "no"}:
@@ -450,7 +612,9 @@ def run_proactive_maintenance(
     if updates:
         count = len(updates)
         if allow_visible_terminal:
-            upd_action = run_visible_system_update(base_snap, on_event=on_event, auto_retry_fix=True)
+            upd_action = run_visible_system_update(
+                base_snap, on_event=on_event, auto_retry_fix=True, approval_id=approval_id,
+            )
             upd_action["type"] = "package_updates"
             if upd_action.get("resolved"):
                 state_changed = True
@@ -475,6 +639,24 @@ def run_proactive_maintenance(
                 if parts and parts[0].endswith(".service") and not parts[0].startswith("oros-"):
                     units.append(parts[0])
             for unit in units[:3]:
+                # V-03: restarting a service is a write; needs consumed approval.
+                _svc_gate = _privileged_gate(
+                    f"restart user service {unit}", unit,
+                    _approvals.get(unit) or _approvals.get("restart_service", ""),
+                    handler_args={"op": "restart_service", "unit": unit},
+                )
+                if not _svc_gate["allowed"]:
+                    actions.append({
+                        "type": "user_service_restart",
+                        "ok": False, "resolved": False,
+                        "requires_terminal": False,
+                        "requires_approval": True,
+                        "approval": {"id": _svc_gate.get("id"), "status": "pending",
+                                     "risk_level": _svc_gate.get("risk_level", 2)},
+                        "service": unit,
+                        "summary": f"O serviço {unit} falhou; reinicialização aguarda aprovação Guardian ({str(_svc_gate.get('id') or '')[:8]}).",
+                    })
+                    continue
                 restart_res = _run(["systemctl", "--user", "restart", unit], timeout=8)
                 active_res = _run(["systemctl", "--user", "is-active", unit], timeout=3)
                 if restart_res.get("ok") and active_res.get("ok"):
@@ -483,6 +665,7 @@ def run_proactive_maintenance(
                         "type": "user_service_restart",
                         "ok": True,
                         "resolved": True,
+                        "requires_terminal": False,
                         "service": unit,
                         "summary": f"O serviço de usuário {unit} estava com falha e já foi reiniciado com sucesso.",
                     })
@@ -491,6 +674,7 @@ def run_proactive_maintenance(
                         "type": "user_service_restart",
                         "ok": False,
                         "resolved": False,
+                        "requires_terminal": False,
                         "service": unit,
                         "summary": f"O serviço de usuário {unit} apresentou falha e não pôde ser reativado automaticamente.",
                     })
@@ -512,6 +696,7 @@ def run_proactive_maintenance(
                 "type": "temp_cleanup",
                 "ok": True,
                 "resolved": True,
+                "requires_terminal": False,
                 "count": removed,
                 "summary": f"Limpei {removed} capturas temporárias antigas em /tmp/oros-captures.",
             })
@@ -524,7 +709,26 @@ def run_proactive_maintenance(
         disk_pct = 0
     if disk_pct >= 80:
         paccache_bin = shutil.which("paccache") or ""
-        if paccache_bin and allow_visible_terminal and can_launch_floating_terminal():
+        _pc_gate = _privileged_gate(
+            "clean pacman cache paccache -rk2", "paccache",
+            _approvals.get("paccache", ""),
+            handler_args={"op": "paccache"},
+        ) if paccache_bin else {"allowed": False, "id": None, "status": "pending", "risk_level": 2}
+        if paccache_bin and allow_visible_terminal and not _pc_gate["allowed"]:
+            actions.append({
+                "type": "package_cache_cleanup",
+                "ok": False, "resolved": False,
+                "visible_terminal": False,
+                "requires_terminal": not can_launch_floating_terminal(),
+                "requires_approval": True,
+                "approval": {"id": _pc_gate.get("id"), "status": "pending",
+                             "risk_level": _pc_gate.get("risk_level", 2)},
+                "summary": (
+                    f"Disco em {disk_pct}%; limpeza do cache com paccache aguarda "
+                    f"aprovação Guardian ({str(_pc_gate.get('id') or '')[:8]}). Nenhum comando foi executado."
+                ),
+            })
+        elif paccache_bin and allow_visible_terminal and can_launch_floating_terminal():
             pc = run_in_floating_terminal(
                 ["sudo", paccache_bin, "-rk2"],
                 title="OROS · Limpeza de Cache (paccache)",

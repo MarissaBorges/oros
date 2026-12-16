@@ -560,18 +560,40 @@ class WakeDaemon:
                 self._speak(prompt_text, drain=False)
 
         notify_desktop("OROS · Processando", command, timeout_ms=4000)
-        result = run_orchestrator(
-            command,
-            history=history,
-            voice_mode=True,
-            on_event=_on_orch_event,
-        )
+        try:
+            try:
+                from backend.app.bootstrap import get_application
+
+                _app = get_application()
+                if getattr(_app.context.config_manager, "_repository", None) is not None:
+                    _app.context.config_manager.reload()
+            except Exception:
+                pass
+            result = run_orchestrator(
+                command,
+                history=history,
+                voice_mode=True,
+                on_event=_on_orch_event,
+                origin="wake_daemon",
+            )
+        except Exception as exc:
+            print(f"[OROS Wake] Orchestrator error: {exc}", flush=True)
+            write_wake_status("error", last_heard=command, last_reply=self._last_reply, error=str(exc))
+            notify_desktop("OROS · Erro", str(exc)[:180], urgency="critical", timeout_ms=6000)
+            self._speak("Ocorreu um erro ao processar o pedido. Verifique o serviço ou tente novamente.", drain=True)
+            self._apply_followup_window()
+            write_wake_status("listening", last_heard=self._last_heard, last_reply=self._last_reply, error=str(exc))
+            return
 
         answer = (result.get("answer") or "Não consegui processar isso agora. Pode repetir?").strip()
         self._last_reply = answer
         _save_voice_turn(self._conversation_id, command, result)
 
         notify_desktop("OROS", answer, timeout_ms=7000)
+        pending_approvals = result.get("pending_approvals") or []
+        if pending_approvals:
+            labels = ", ".join(str(p.get("action") or p.get("resource") or "") for p in pending_approvals[:2])
+            notify_desktop("OROS · Aprovação Pendente", f"Aprove em Tasks: {labels}", timeout_ms=7000)
         self._speak(answer, drain=True)
         self._apply_followup_window()
         write_wake_status("listening", last_heard=self._last_heard, last_reply=self._last_reply)

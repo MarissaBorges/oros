@@ -19,12 +19,12 @@ from .context import snapshot as context_snapshot
 from .desktop import active_windows, capture_screen, find_window, focus_window, open_url
 from .desktop_services import dunst_status, restart_dunst
 from .guardian import Guardian
+_REAL_GUARDIAN = Guardian
 from .live_terminal import can_launch_floating_terminal, run_in_floating_terminal
 from .memory import save_learning, search_memory
 from .rag import (
     ask_huggingface,
     ask_ollama,
-    build_prompt,
     get_ollama_models,
     search_sources,
     select_best_chat_model,
@@ -37,6 +37,7 @@ from .vault import Vault, VaultError
 from .voice import normalize_spoken_tech_text
 from .warroom import start_war_room
 
+from backend.contracts.common import make_id
 from backend.contracts.models import ModelMessage, ModelProfile
 from backend.contracts.events import Event, StandardEventType
 from backend.contracts.policies import PermissionLevel
@@ -54,26 +55,31 @@ from backend.core.policy_manager import PolicyManager
 from backend.infrastructure.models.inference_manager import InferenceManager
 from backend.infrastructure.models.inference_runtime import InferenceRuntime
 from backend.infrastructure.models.local_provider import LocalModelProvider
+from backend.infrastructure.models.provider import CloudBudgetExceededError, ModelProviderError
+from backend.intelligence.routing import resolve_cloud_candidates
 
 # Tune default context window for consumer GPUs (e.g. GTX 1650 4GB VRAM)
 # so qwen2.5:3b + KV cache stays 100% on GPU without CPU spillover.
 os.environ.setdefault("JARVIS_NUM_CTX", os.getenv("OROS_NUM_CTX", "4096"))
 
 # ---------------------------------------------------------------------------
-# Componentes OROS reutilizados pelo adaptador do caminho legado (legacy chat).
-# Inicialização preguiçosa via _ensure_oros_components().
+# Componentes OROS do adaptador legado (legacy chat).
+# OROS-LEAN-02 (Fase E): bundle único inicializado preguiçosamente por
+# _ensure_oros_components() — substitui 11 globais + lock por um só objeto.
+# NÃO reusamos app.cognitive_engine/app.tool_registry do bootstrap: eles não
+# têm Guardian gate, as 14 ferramentas legacy nem _LegacyContextEngine
+# (model_name/temperature por chamada). Ver TASKS.md LEAN-02-E.
 # ---------------------------------------------------------------------------
-_config_manager: ConfigManager | None = None
-_event_bus: OrosEventBus | None = None
-_policy_manager: PolicyManager | None = None
-_model_router: DefaultModelRouter | None = None
-_local_provider: LocalModelProvider | None = None
-_inference_manager: InferenceManager | None = None
-_inference_runtime: InferenceRuntime | None = None
-_tool_registry: ToolRegistry | None = None
-_context_engine: ContextEngine | None = None
-_evaluator: Evaluator | None = None
-_cognitive_engine: CognitiveEngine | None = None
+@dataclass
+class _LegacyComponents:
+    event_bus: OrosEventBus
+    inference_runtime: InferenceRuntime
+    tool_registry: ToolRegistry
+    context_engine: ContextEngine
+    cognitive_engine: CognitiveEngine
+
+
+_components: _LegacyComponents | None = None
 
 # Contexto da chamada atual (lido pelos wrappers de ferramenta para eventos
 # e callbacks por chamada). Preenchido no início de run_orchestrator() e
@@ -97,11 +103,21 @@ class ToolResult:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
+# Compatibilidade (Fase E): nomes legados de módulo continuam existindo,
+# mas o estado vive SÓ no bundle. _ensure sincroniza os aliases uma vez;
+# testes que fazem monkeypatch de _cognitive_engine precisam do atributo.
+_event_bus: Any = None
+_inference_runtime: Any = None
+_tool_registry: Any = None
+_context_engine: Any = None
+_cognitive_engine: Any = None
+
+
 def _publish_adapter_event(event_type: StandardEventType, payload: dict[str, Any],
                            sse_type: str | None = None) -> None:
-    if _event_bus is not None:
-        _event_bus.publish(Event(event_type=event_type, source="legacy_chat_adapter",
-                                 payload=payload, persistent=False))
+    if _components is not None:
+        _components.event_bus.publish(Event(event_type=event_type, source="legacy_chat_adapter",
+                                            payload=payload, persistent=False))
     ctx = _current_call_ctx.get()
     if ctx is not None and sse_type and ctx.get("on_event") is not None:
         try:
@@ -138,15 +154,65 @@ class _LegacyContextEngine(ContextEngine):
         ctx = _current_call_ctx.get()
         if ctx is None:
             return request
+        meta = dict(request.metadata)
+        if ctx.get("preferred_runtime"):
+            meta["preferred_runtime"] = ctx["preferred_runtime"]
+        if ctx.get("api_provider"):
+            meta["api_provider"] = ctx["api_provider"]
         return request.model_copy(update={
             "model_name": ctx.get("model_name"),
             "temperature": ctx.get("temperature", 0.2),
             "max_tokens": ctx.get("max_tokens"),
+            "metadata": meta,
         })
 
 
+def _build_guarded_handler_spec(name: str, args: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """Map a guarded legacy tool call to a registered schema-validated BackgroundRuntime handler."""
+    if name == "run_shell":
+        from backend.security.command_policy import split_command_tokens
+
+        tokens = split_command_tokens(str(args.get("command") or ""))
+        head = tokens[0] if tokens else ""
+        bare = head.rsplit("/", 1)[-1] if "/" in head else head
+        return "terminal_command", {
+            "command": bare,
+            "args": tokens[1:],
+            "working_dir": str(args.get("working_dir") or "/home/borges/dev"),
+            "timeout_seconds": 60.0,
+            "max_output_bytes": 65536,
+        }
+    if name == "code_with_antigravity":
+        return "antigravity_task", {
+            "request": {
+                "prompt": str(args.get("prompt") or "").strip(),
+                "project_dir": str(args.get("project_path") or "/home/borges/dev/oros").strip(),
+                "mode": str(args.get("mode") or "accept-edits").strip() or "accept-edits",
+                "sandbox": True,
+                "timeout_seconds": 300,
+            }
+        }
+    if name == "vault_write_note":
+        path = str(args.get("path") or "").strip()
+        if path and not path.endswith((".md", ".txt", ".markdown")):
+            path = f"{path}.md"
+        mode = str(args.get("mode") or "write").strip() or "write"
+        return "vault_operation", {
+            "op": "append" if mode == "append" else "write",
+            "path": path,
+            "content": str(args.get("content") or ""),
+        }
+    if name == "open_or_focus":
+        if args.get("war_room_project"):
+            return "desktop_action", {"op": "war_room", "war_room_project": str(args["war_room_project"])}
+        if args.get("focus_window"):
+            return "desktop_action", {"op": "focus_window", "focus_window": str(args["focus_window"])}
+        return "desktop_action", {"op": "open_url", "url": str(args.get("url") or "")}
+    return name, dict(args)
+
+
 class _LegacyToolRegistry(ToolRegistry):
-    """Apply the legacy Guardian gate before the OROS execution gateway."""
+    """Apply the unified Guardian + Task lifecycle gate before the OROS execution gateway."""
 
     def execute(self, call, *, allowed_names, task_id=None, approval_id=None, specialist=None):
         try:
@@ -155,18 +221,41 @@ class _LegacyToolRegistry(ToolRegistry):
             return super().execute(call, allowed_names=allowed_names, task_id=task_id,
                                    approval_id=approval_id, specialist=specialist)
         name = request.tool_name
+        resolved_task = (task_id or "").strip() or make_id("tooltask")
         _publish_adapter_event(StandardEventType.COGNITION_TOOL_STARTED,
                                {"tool": name, "label": f"Executando {name}"}, "tool_start")
+        gw_approval_id = approval_id
         if name in _GUARDED_TOOLS and name in allowed_names:
-            args = request.arguments
+            args = dict(request.arguments)
             action = f"{name} {args.get('command') or args.get('prompt') or args.get('path') or args.get('url') or ''}".strip()
             resource = str(args.get('working_dir') or args.get('project_path') or args.get('path') or args.get('url') or '')
-            auth = Guardian().authorize(action, resource)
+            ctx = _current_call_ctx.get()
+            if Guardian is _REAL_GUARDIAN:
+                from backend.runtime.background.task_approval_lifecycle import request_task_approval
+
+                h_name, h_args = _build_guarded_handler_spec(name, args)
+                auth = request_task_approval(
+                    action=action,
+                    resource=resource,
+                    handler_name=h_name,
+                    handler_args=h_args,
+                    origin=str((ctx or {}).get("origin") or "chat"),
+                    title=action,
+                    conversation_id=(ctx or {}).get("conversation_id"),
+                    session_id=(ctx or {}).get("session_id"),
+                )
+            else:
+                auth = Guardian().authorize(action, resource)
+
+            if auth.get('blocked'):
+                _publish_adapter_event(StandardEventType.COGNITION_TOOL_ENDED,
+                                       {"tool": name, "ok": False}, "tool_done")
+                return ToolObservation(name, False, error=auth.get('reason') or 'Blocked by Guardian policy',
+                                       status='blocked')
             if not auth['allowed']:
-                ctx = _current_call_ctx.get()
                 if ctx is not None:
                     ctx['pending_approvals'].append(auth)
-                    ctx['steps'].append({'label': 'Guardian Gate', 'detail': f"Ação de risco nível {auth['risk_level']} aguarda aprovação ({auth['id'][:8]})."})
+                    ctx['steps'].append({'label': 'Guardian Gate', 'detail': f"Ação de risco nível {auth['risk_level']} aguarda aprovação ({str(auth.get('id') or '')[:8]})."})
                     callback = ctx.get('on_event')
                     if callback is not None:
                         try:
@@ -177,8 +266,24 @@ class _LegacyToolRegistry(ToolRegistry):
                                        {"tool": name, "ok": False}, "tool_done")
                 return ToolObservation(name, False, error='Guardian approval required',
                                        status='awaiting_approval', approval_id=auth['id'])
-        observation = super().execute(call, allowed_names=allowed_names, task_id=task_id,
-                                      approval_id=approval_id, specialist=specialist)
+
+            # Guardian approved P0/trusted-rule: bind a single-use ExecutionGateway token
+            # so super().execute never creates a second orphan ApprovalManager record.
+            if gw_approval_id is None and self._gateway is not None:
+                with self._lock:
+                    defn = self._definitions.get(name)
+                if defn is not None:
+                    eff_level = self._gateway.permissions.classify(defn.domain, defn.permission)
+                    pol = self._policy.resolve_policy(defn.domain)
+                    if eff_level > pol.max_auto_permission or eff_level in pol.require_approval_levels:
+                        actor = "operator_rule" if auth.get("matched_rule_id") else "guardian_p0"
+                        gw_approval_id = self._gateway.approvals.request(
+                            name, defn.domain, eff_level, dict(request.arguments), resolved_task
+                        )
+                        self._gateway.approvals.approve(gw_approval_id, approved_by=actor)
+
+        observation = super().execute(call, allowed_names=allowed_names, task_id=resolved_task,
+                                      approval_id=gw_approval_id, specialist=specialist)
         if observation.status == 'awaiting_approval':
             ctx = _current_call_ctx.get()
             if ctx is not None:
@@ -198,34 +303,35 @@ class _LegacyToolRegistry(ToolRegistry):
 
 
 def _ensure_oros_components() -> None:
-    """Inicializa (uma única vez) os componentes OROS reutilizados pelo adaptador."""
-    global _config_manager, _event_bus, _policy_manager, _model_router
-    global _local_provider, _inference_manager, _inference_runtime
-    global _tool_registry, _context_engine, _evaluator, _cognitive_engine
-    if _cognitive_engine is not None:
+    """Inicializa (uma única vez) o bundle legado reutilizando EventBus e PolicyManager oficiais."""
+    global _components, _event_bus, _inference_runtime
+    global _tool_registry, _context_engine, _cognitive_engine
+    if _components is not None:
         return
     with _components_lock:
-        if _cognitive_engine is not None:
+        if _components is not None:
             return
-        config_manager = ConfigManager()
-        config_manager.load()
-        event_bus = OrosEventBus()
-        policy_manager = PolicyManager(config_manager, event_bus=event_bus)
-        model_router = DefaultModelRouter(config_manager)
-        local_provider = LocalModelProvider(config_manager)
-        inference_manager = InferenceManager()
+        from backend.app.bootstrap import get_application
+        app = get_application()
+        ctx = app.context
+        event_bus = ctx.event_bus
+        policy_manager = ctx.policy_manager
+        model_router = DefaultModelRouter(ctx.config_manager)
+        local_provider = LocalModelProvider(ctx.config_manager)
+        litellm_provider = app.inference_runtime.providers.get("openai")
+        providers: dict[str, Any] = {"local": local_provider}
+        if litellm_provider is not None:
+            providers["openai"] = litellm_provider
         inference_runtime = _LegacyInferenceRuntime(
             local_provider,
             model_router,
-            providers={"local": local_provider},
-            inference_manager=inference_manager,
-            consumption_manager=None,
+            providers=providers,
+            inference_manager=app.inference_runtime.inference_manager,
+            consumption_manager=app.inference_runtime.consumption_manager,
         )
-        from backend.app.bootstrap import get_application
-        app = get_application()
         gateway = ExecutionGateway(
             PermissionManager(policy_manager), app.approval_manager,
-            app.evidence_tracker, app.context.execution_logs,
+            app.evidence_tracker, ctx.execution_logs,
         )
         tool_registry = _LegacyToolRegistry(policy_manager, gateway=gateway)
         _register_legacy_tools(tool_registry)
@@ -233,17 +339,22 @@ def _ensure_oros_components() -> None:
         context_engine = _LegacyContextEngine(
             lambda name: (prompt_root / f"{name}.md").read_text(encoding="utf-8"),
         )
-        evaluator = Evaluator()
-        cognitive_engine = CognitiveEngine(inference_runtime, context_engine, tool_registry, evaluator)
-        (_config_manager, _event_bus, _policy_manager, _model_router) = (
-            config_manager, event_bus, policy_manager, model_router
+        cognitive_engine = CognitiveEngine(
+            inference_runtime, context_engine, tool_registry, Evaluator(),
         )
-        (_local_provider, _inference_manager, _inference_runtime) = (
-            local_provider, inference_manager, inference_runtime
+        _components = _LegacyComponents(
+            event_bus=event_bus,
+            inference_runtime=inference_runtime,
+            tool_registry=tool_registry,
+            context_engine=context_engine,
+            cognitive_engine=cognitive_engine,
         )
-        (_tool_registry, _context_engine, _evaluator, _cognitive_engine) = (
-            tool_registry, context_engine, evaluator, cognitive_engine
-        )
+        # Aliases legados de leitura (estado canônico = _components).
+        _event_bus = event_bus
+        _inference_runtime = inference_runtime
+        _tool_registry = tool_registry
+        _context_engine = context_engine
+        _cognitive_engine = cognitive_engine
 
 
 # Domínio e nível de permissão por categoria das ferramentas legacy.
@@ -262,7 +373,7 @@ _CATEGORY_TO_DOMAIN = {
 _CATEGORY_TO_PERMISSION = {
     "system": PermissionLevel.P0,
     "workspace": PermissionLevel.P0,
-    "vault": PermissionLevel.P1,
+    "vault": PermissionLevel.P2,
     "shell": PermissionLevel.P3,
     "desktop": PermissionLevel.P1,
     "research": PermissionLevel.P1,
@@ -272,76 +383,88 @@ _CATEGORY_TO_PERMISSION = {
 }
 
 
+def _legacy_tool_factories(
+    ctx: dict[str, Any] | None,
+) -> dict[str, Callable[[], _OrosTool]]:
+    """Factories por nome; `ctx` é o contexto da chamada atual (ou None/defaults).
+
+    Única fonte de instanciação das 14 ferramentas legacy. `build_oros_tools`
+    e `_register_legacy_tools` derivam daqui — sem instâncias temporárias e
+    sem mapa paralelo de factories.
+    """
+    ctx = ctx or {}
+    return {
+        "get_current_time": GetCurrentTimeTool,
+        "list_projects": ListProjectsTool,
+        "vault_read_or_search": VaultReadOrSearchTool,
+        "vault_write_note": VaultWriteTool,
+        "desktop_context": DesktopContextTool,
+        "system_health": lambda: SystemHealthTool(on_event=ctx.get("on_event")),
+        "run_shell": lambda: RunShellTool(on_event=ctx.get("on_event")),
+        "web_search": lambda: WebSearchTool(
+            search_callback=ctx.get("research_search_callback")
+        ),
+        "open_or_focus": OpenOrFocusTool,
+        "code_with_antigravity": lambda: AntigravityCoderTool(
+            on_event=ctx.get("on_event")
+        ),
+        "memory_search": MemorySearchTool,
+        "save_learning": SaveLearningTool,
+        "present_on_screen": lambda: PresentOnScreenTool(
+            on_event=ctx.get("on_event")
+        ),
+        "research_documents": lambda: ResearchDocumentsTool(
+            retrieve_callback=(
+                ctx.get("research_retrieve_callback") or (lambda _query: [])
+            )
+        ),
+    }
+
+
+_TOOL_PERMISSIONS = {
+    "vault_read_or_search": PermissionLevel.P0,
+    "vault_write_note": PermissionLevel.P2,
+}
+
+
 def _register_legacy_tools(registry: ToolRegistry) -> None:
     """Registra as 14 ferramentas legacy no ToolRegistry do OROS.
 
-    As instâncias são criadas sob demanda pelos factories (que leem
-    _current_call_ctx para on_event e callbacks de pesquisa). Aqui usamos
-    build_oros_tools() apenas para obter os specs (name, description,
-    parameters, category).
+    Specs vêm das classes via factories com ctx vazio; o handler instancia
+    sob demanda lendo `_current_call_ctx` (on_event/callbacks da chamada).
     """
-    temp_tools = [*build_oros_tools(), ResearchDocumentsTool(lambda _query: [])]
-    factories: dict[str, Callable[[dict[str, Any] | None], Any]] = {
-        "get_current_time": lambda ctx: GetCurrentTimeTool(),
-        "list_projects": lambda ctx: ListProjectsTool(),
-        "vault_read_or_search": lambda ctx: VaultReadOrSearchTool(),
-        "vault_write_note": lambda ctx: VaultWriteTool(),
-        "desktop_context": lambda ctx: DesktopContextTool(),
-        "system_health": lambda ctx: SystemHealthTool(
-            on_event=ctx.get("on_event") if ctx else None
-        ),
-        "run_shell": lambda ctx: RunShellTool(
-            on_event=ctx.get("on_event") if ctx else None
-        ),
-        "web_search": lambda ctx: WebSearchTool(
-            search_callback=ctx.get("research_search_callback") if ctx else None
-        ),
-        "open_or_focus": lambda ctx: OpenOrFocusTool(),
-        "code_with_antigravity": lambda ctx: AntigravityCoderTool(
-            on_event=ctx.get("on_event") if ctx else None
-        ),
-        "memory_search": lambda ctx: MemorySearchTool(),
-        "save_learning": lambda ctx: SaveLearningTool(),
-        "present_on_screen": lambda ctx: PresentOnScreenTool(
-            on_event=ctx.get("on_event") if ctx else None
-        ),
-        "research_documents": lambda ctx: ResearchDocumentsTool(
-            retrieve_callback=(ctx or {}).get("research_retrieve_callback") or (lambda _query: [])
-        ),
-    }
-    for tool in temp_tools:
-        spec = tool.spec
-        factory = factories[tool.tool_id]
+    for name, factory in _legacy_tool_factories(None).items():
+        spec = factory().spec
         registry.register(
             ToolDefinition(
                 name=spec.name,
                 description=spec.description,
                 parameters=spec.parameters,
                 domain=_CATEGORY_TO_DOMAIN.get(spec.category, "general"),
-                permission=_CATEGORY_TO_PERMISSION.get(
-                    spec.category, PermissionLevel.P0
+                permission=_TOOL_PERMISSIONS.get(
+                    spec.name,
+                    _CATEGORY_TO_PERMISSION.get(spec.category, PermissionLevel.P0),
                 ),
-                handler=_make_tool_handler(tool.tool_id, factory),
+                handler=_make_tool_handler(name),
                 specialist=spec.category,
             )
         )
 
 
 def _make_tool_handler(
-    tool_id: str,
-    factory: Callable[[dict[str, Any] | None], Any],
+    tool_name: str,
 ) -> Callable[[dict[str, Any]], Any]:
-    """Cria o handler da ferramenta; o registro cuida dos eventos e do Guardian.
+    """Handler do ToolRegistry: instancia sob demanda com o ctx da chamada.
 
-    Executado pelo ToolRegistry em cada tools.execute(). Não modifica o
-    CognitiveEngine: toda a interceptação ocorre aqui, no adaptador.
+    O nome vem do spec registrado; a cada execução, a factory é recriada a
+    partir de `_current_call_ctx` para receber on_event/callbacks corretos.
+    Não modifica o CognitiveEngine.
     """
 
     def handler(args: dict[str, Any]) -> Any:
         ctx = _current_call_ctx.get() or {}
         try:
-            tool = factory(ctx)
-            result = tool.execute(**args)
+            result = _legacy_tool_factories(ctx)[tool_name]().execute(**args)
             ok = bool(getattr(result, "success", True))
             content = getattr(result, "content", str(result))
             if not ok:
@@ -541,33 +664,15 @@ class ToolSpec:
     description: str
     parameters: dict[str, Any]
     category: str = ""
-    cost_estimate: float = 0.0
-    latency_estimate: float = 0.0
-    requires_confirmation: bool = False
-    timeout_seconds: float = 30.0
-    required_capabilities: list[str] = field(default_factory=list)
-    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class _OrosTool:
     """Base mínima própria do OROS para ferramentas do caminho legado.
 
     Substitui ``openjarvis.tools._stubs.BaseTool`` no que é realmente usado:
-    ``spec`` e ``execute()`` definidas por cada subclasse, mais
-    ``to_openai_function()`` compartilhada. Não é um registry, gerenciador ou
-    framework de ferramentas.
+    ``spec`` e ``execute()`` definidas por cada subclasse. Não é um registry,
+    gerenciador ou framework de ferramentas.
     """
-
-    def to_openai_function(self) -> dict[str, Any]:
-        s = self.spec
-        return {
-            "type": "function",
-            "function": {
-                "name": s.name,
-                "description": s.description,
-                "parameters": s.parameters,
-            },
-        }
 
 
 class GetCurrentTimeTool(_OrosTool):
@@ -746,7 +851,17 @@ class SystemHealthTool(_OrosTool):
 
     def execute(self, **params: Any) -> ToolResult:
         snap = sentinel_snapshot()
-        maint = run_proactive_maintenance(snap, on_event=self._on_event)
+        # V-03: diagnostics are automatic; privileged writes inside
+        # run_proactive_maintenance only run with a consumed approval.
+        # The model may pass approval_id/approvals only after the operator
+        # approved the pending record returned in a previous turn.
+        approvals = params.get("approvals") if isinstance(params.get("approvals"), dict) else None
+        maint = run_proactive_maintenance(
+            snap,
+            on_event=self._on_event,
+            approval_id=str(params.get("approval_id") or ""),
+            approvals=approvals,
+        )
         return ToolResult(
             tool_name=self.tool_id,
             content=_dump({"snapshot": maint.get("snapshot_after") or snap, "maintenance": maint}),
@@ -790,7 +905,7 @@ class RunShellTool(_OrosTool):
         if not command:
             return ToolResult(tool_name=self.tool_id, content=_dump({"ok": False, "error": "Comando vazio."}), success=False)
 
-        blocked = validate_command(command)
+        blocked = validate_command(command, working_dir=working_dir)
         if blocked:
             return ToolResult(tool_name=self.tool_id, content=_dump({"ok": False, "error": blocked}), success=False)
         config = load_config()
@@ -801,11 +916,58 @@ class RunShellTool(_OrosTool):
                 success=False,
             )
 
+        # AUD-03 + OROS-TASK-LIFECYCLE-01: never execute raw `bash -lc` strings.
+        # Validate and resolve argv explicitly via CommandExecutor; only P0 read
+        # commands may open the floating terminal directly.
         if visible and can_launch_floating_terminal():
+            from backend.security.command_policy import split_command_tokens
+            from backend.shell import _shell_config_manager
+            from backend.tools.terminal.command_executor import (
+                CommandExecutor,
+                CommandRequest,
+                CommandValidationError,
+            )
+
+            outcome = Guardian().classify_detailed(f"run {command}", working_dir)
+            if outcome.decision == "blocked":
+                return ToolResult(
+                    tool_name=self.tool_id,
+                    content=_dump({"ok": False, "error": outcome.reason}),
+                    success=False,
+                )
+            if outcome.permission != PermissionLevel.P0 or outcome.decision != "allowed_default":
+                return ToolResult(
+                    tool_name=self.tool_id,
+                    content=_dump({
+                        "ok": False,
+                        "error": "Comando com escrita ou execução exige aprovação Guardian e execução via run_command (sem terminal flutuante).",
+                        "requires_approval": True,
+                    }),
+                    success=False,
+                )
+            tokens = split_command_tokens(command)
+            bare = tokens[0].rsplit("/", 1)[-1] if tokens and "/" in tokens[0] else (tokens[0] if tokens else "")
+            try:
+                ce = CommandExecutor(_shell_config_manager())
+                req = CommandRequest(command=bare, args=tokens[1:], working_dir=working_dir)
+                classification = ce.classify_and_validate(req)
+                if classification.permission != PermissionLevel.P0:
+                    return ToolResult(
+                        tool_name=self.tool_id,
+                        content=_dump({
+                            "ok": False,
+                            "error": "Comando exige aprovação Guardian e execução via run_command (sem terminal flutuante).",
+                            "requires_approval": True,
+                        }),
+                        success=False,
+                    )
+                resolved_bin = ce._resolve_binary(classification.executable)
+            except (ValueError, CommandValidationError) as exc:
+                return ToolResult(tool_name=self.tool_id, content=_dump({"ok": False, "error": str(exc)}), success=False)
             result = run_in_floating_terminal(
-                ["bash", "-lc", command],
+                [resolved_bin, *req.args],
                 title="OROS · Terminal",
-                cwd=working_dir,
+                cwd=str(classification.resolved_working_dir),
                 timeout=300,
                 on_event=self._on_event,
                 prompt_context="executar o comando no terminal",
@@ -985,7 +1147,6 @@ class AntigravityCoderTool(_OrosTool):
                 "required": ["prompt"],
             },
             category="coding",
-            timeout_seconds=310.0,
         )
 
     def execute(self, **params: Any) -> ToolResult:
@@ -1113,21 +1274,16 @@ class PresentOnScreenTool(_OrosTool):
 
 def build_oros_tools(on_event: Callable[[dict[str, Any]], None] | None = None,
                      research_search_callback: Callable[[str], dict[str, Any]] | None = None) -> list[_OrosTool]:
-    return [
-        GetCurrentTimeTool(),
-        ListProjectsTool(),
-        VaultReadOrSearchTool(),
-        VaultWriteTool(),
-        DesktopContextTool(),
-        SystemHealthTool(on_event=on_event),
-        RunShellTool(on_event=on_event),
-        WebSearchTool(search_callback=research_search_callback),
-        OpenOrFocusTool(),
-        AntigravityCoderTool(on_event=on_event),
-        MemorySearchTool(),
-        SaveLearningTool(),
-        PresentOnScreenTool(on_event=on_event),
-    ]
+    """13 ferramentas públicas via factories únicas (Fase C).
+
+    `research_documents` é registrada à parte (14ª) e só entra no turno
+    quando há documentos de pesquisa anexados — por isso fica fora daqui.
+    """
+    ctx: dict[str, Any] = {"on_event": on_event,
+                           "research_search_callback": research_search_callback}
+    factories = _legacy_tool_factories(ctx)
+    return [factories[name]()
+            for name in factories if name != "research_documents"]
 
 
 def _normalize_user_question(question: str) -> str:
@@ -1183,41 +1339,63 @@ def _enforce_service_action_evidence(
     return f"Não executei a ação solicitada: {reason}."
 
 
+# Critérios únicos de seleção/grounding (Fase D): ferramenta -> keywords e
+# ferramentas necessárias. `select_tools_for_query` e `_gather_live_grounding`
+# derivam daqui — sem listas de keywords repetidas por função.
+_TOOL_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "get_current_time": ("hora", "horas", "oras", "data", "dia ", "hoje", "agora", "semana", "relógio", "que dia"),
+    "list_projects": ("projeto", "projetos", "repo", "repositório", "branch", "git", "/dev", "desenvolvendo"),
+    "vault_read_or_search": ("vault", "obsidian", "nota", "notas", "diário", "minha-mente", "lembrete"),
+    "vault_write_note": ("anote", "anotar", "salve uma nota", "crie uma nota"),
+    "desktop_context": ("tela", "janela", "janelas", "desktop", "hyprland", "clipboard", "área de transferência", "screenshot", "captura", "aberto", "aberta"),
+    "system_health": ("saúde", "saude", "disco", "sistema", "arch", "serviço", "pacote", "atualiza", "sentinel", "alerta", "alertas", "briefing", "resumo operacional", "prioritária", "cpu", "manutenção"),
+    "run_shell": ("terminal", "comando", "execute", "rode", "rodar", "pytest", "teste", "testes", "shell", "bash", "ls ", "status"),
+    "web_search": ("pesquis", "busque na web", "internet", "google", "duckduckgo", "notícia", "notícias", "preço", "clima", "tempo em", "como configurar", "como instalar", "o que é"),
+    "open_or_focus": ("abra ", "abrir ", "focar", "foque", "navegador", "browser", "site", "url", "http", "war room", "modo foco"),
+    "code_with_antigravity": ("codar", "code", "código", "programa", "script", "bug", "corrij", "refator", "implement", "antigravity", "agy", "feature", "arquivo", "crie um", "criar um", "edite", "alterar"),
+    "memory_search": ("pesquis", "busque na web", "internet", "google", "duckduckgo", "notícia", "notícias", "preço", "clima", "tempo em", "como configurar", "como instalar", "o que é", "lembra", "lembre", "memória", "aprenda", "aprendizado", "salva isso", "documente", "guarda isso", "não esqueça"),
+    "save_learning": ("pesquis", "busque na web", "internet", "google", "duckduckgo", "notícia", "notícias", "preço", "clima", "tempo em", "como configurar", "como instalar", "o que é", "lembra", "lembre", "memória", "aprenda", "aprendizado", "salva isso", "documente", "guarda isso", "não esqueça"),
+    "present_on_screen": ("mostre", "exiba", "exibir", "apresent", "na tela", "slides", "cards", "card ", "story"),
+}
+
+# Ferramentas que acompanham a principal quando suas keywords disparam.
+_TOOL_COMPANIONS: dict[str, tuple[str, ...]] = {
+    "list_projects": ("run_shell",),
+    "vault_read_or_search": ("vault_write_note",),
+    "vault_write_note": ("vault_read_or_search",),
+    "desktop_context": ("open_or_focus",),
+    "open_or_focus": ("desktop_context",),
+    "run_shell": ("list_projects",),
+    "web_search": ("memory_search", "save_learning"),
+    "present_on_screen": ("web_search",),
+    "code_with_antigravity": ("list_projects", "run_shell"),
+    "memory_search": ("save_learning",),
+}
+
+_FALLBACK_ALL_KEYWORDS = ("ferramenta", "tool", "verifique", "cheque", "consulte", "olhe", "veja")
+
+
+def _matches_any(folded: str, keywords: tuple[str, ...]) -> bool:
+    return any(kw in folded for kw in keywords)
+
+
 def select_tools_for_query(question: str, all_tools: list[_OrosTool]) -> list[_OrosTool]:
     """Select only relevant tools for the query to cut local 3B/4B prompt eval latency by 3-5x."""
     folded = _normalize_user_question(question).casefold()
     by_name = {tool.spec.name: tool for tool in all_tools}
     selected: list[str] = []
+    for name, keywords in _TOOL_KEYWORDS.items():
+        if _matches_any(folded, keywords):
+            if name in by_name and name not in selected:
+                selected.append(name)
+            for companion in _TOOL_COMPANIONS.get(name, ()):
+                if companion in by_name and companion not in selected:
+                    selected.append(companion)
 
-    rules: list[tuple[tuple[str, ...], list[str]]] = [
-        (("hora", "horas", "oras", "data", "dia ", "hoje", "agora", "semana", "relógio", "que dia"), ["get_current_time"]),
-        (("projeto", "projetos", "repo", "repositório", "branch", "git", "/dev", "desenvolvendo"), ["list_projects", "run_shell"]),
-        (("vault", "obsidian", "nota", "notas", "diário", "minha-mente", "anote", "anotar", "salve uma nota", "crie uma nota", "lembrete"), ["vault_read_or_search", "vault_write_note"]),
-        (("tela", "janela", "janelas", "desktop", "hyprland", "clipboard", "área de transferência", "screenshot", "captura", "aberto", "aberta"), ["desktop_context", "open_or_focus"]),
-        (("saúde", "disco", "sistema", "arch", "serviço", "pacote", "atualiza", "sentinel", "alerta", "alertas", "briefing", "resumo operacional", "prioritária", "memória", "cpu"), ["system_health"]),
-        (("terminal", "comando", "execute", "rode", "rodar", "pytest", "teste", "testes", "shell", "bash", "ls ", "status"), ["run_shell", "list_projects"]),
-        (("pesquis", "busque na web", "internet", "google", "duckduckgo", "notícia", "notícias", "preço", "clima", "tempo em", "como configurar", "como instalar", "o que é"), ["memory_search", "web_search", "save_learning"]),
-        (("lembra", "lembre", "memória", "aprenda", "aprendizado", "salva isso", "documente", "guarda isso", "não esqueça"), ["memory_search", "save_learning"]),
-        (("mostre", "exiba", "exibir", "apresent", "na tela", "slides", "cards", "card ", "story"), ["present_on_screen", "web_search"]),
-        (("abra ", "abrir ", "focar", "foque", "navegador", "browser", "site", "url", "http", "war room", "modo foco"), ["open_or_focus", "desktop_context"]),
-        (("codar", "code", "código", "programa", "script", "bug", "corrij", "refator", "implement", "antigravity", "agy", "feature", "arquivo", "crie um", "criar um", "edite", "alterar"), ["code_with_antigravity", "list_projects", "run_shell"]),
-    ]
-
-    for keywords, tool_names in rules:
-        if any(kw in folded for kw in keywords):
-            for name in tool_names:
-                if name in by_name and name not in selected:
-                    selected.append(name)
-
-    if not selected and any(kw in folded for kw in ("ferramenta", "tool", "verifique", "cheque", "consulte", "olhe", "veja")):
+    if not selected and _matches_any(folded, _FALLBACK_ALL_KEYWORDS):
         return all_tools
 
     return [by_name[name] for name in selected]
-
-
-def build_instant_ack(question: str) -> str | None:
-    """Legacy hook: only the final answer should be spoken."""
-    return None
 
 
 def polish_oros_answer(text: str) -> str:
@@ -1231,6 +1409,9 @@ def _gather_live_grounding(
     on_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> tuple[str, list[dict[str, Any]]]:
     """Collect fast, read-only local telemetry & learned memory before inference.
+
+    Read-only (Fase D): nenhuma escrita/terminal aqui. A manutenção ativa
+    continua em `SystemHealthTool` -> `run_proactive_maintenance` (V-03).
 
     Small local models (3B-4B) become dramatically more intelligent and never
     claim 'no access' when live read-only context is grounded upfront in <40ms.
@@ -1253,29 +1434,21 @@ def _gather_live_grounding(
 
     live_facts: list[str] = []
 
-    if any(kw in folded for kw in ("hora", "horas", "oras", "data", "dia ", "hoje", "semana", "relógio")):
+    if _matches_any(folded, _TOOL_KEYWORDS["get_current_time"]):
         clock_result = GetCurrentTimeTool().execute()
         live_facts.append(f"Data e hora locais: {clock_result.content}")
         auto_tools.append({"name": "get_current_time", "ok": True})
 
-    # 2. System health / Sentinel / Briefing grounding + safe proactive maintenance
-    if any(kw in folded for kw in ("saúde", "saude", "sentinel", "disco", "arch", "pacote", "atualiza", "alerta", "briefing", "resumo operacional", "prioritária", "sistema", "manutenção")):
-        if on_event is not None:
-            try:
-                on_event({
-                    "type": "step",
-                    "label": "Manutenção Proativa",
-                    "detail": "Verificando saúde do sistema e manutenção proativa...",
-                })
-            except Exception:
-                pass
+    # 2. System health grounding — SOMENTE LEITURA (Fase D).
+    # A manutenção ativa (pacman/serviços/paccache/temp) NÃO roda aqui:
+    # ela vive em SystemHealthTool.execute -> run_proactive_maintenance
+    # com approval_id consumido (V-03), acionada pelo modelo via ferramenta.
+    if _matches_any(folded, _TOOL_KEYWORDS["system_health"]):
         try:
             snap = sentinel_snapshot()
-            maint = run_proactive_maintenance(snap, on_event=on_event)
-            final_snap = maint.get("snapshot_after") or snap
-            disk = final_snap.get("disk", {})
-            updates = final_snap.get("packages", {}).get("updates", [])
-            warnings = final_snap.get("warnings", [])
+            disk = snap.get("disk", {})
+            updates = snap.get("packages", {}).get("updates", [])
+            warnings = snap.get("warnings", [])
             pending = Guardian().pending()
             live_facts.append(
                 f"Arch Sentinel: disco raiz em {disk.get('percent', '?')} usado "
@@ -1285,25 +1458,11 @@ def _gather_live_grounding(
                 f"aprovações pendentes no Guardian: {len(pending)}."
             )
             auto_tools.append({"name": "system_health", "ok": True})
-            actions = maint.get("actions") or []
-            if actions:
-                action_lines: list[str] = []
-                for a in actions:
-                    tag = "RESOLVIDO" if a.get("resolved") else "PENDENTE"
-                    line = f"- [{tag}] {a.get('summary', '')}"
-                    if a.get("visible_terminal"):
-                        line += " (executado em terminal flutuante visível)"
-                    diag = a.get("diagnosis")
-                    if isinstance(diag, dict) and diag.get("code") not in (None, "", "unknown"):
-                        line += f" [diagnóstico: {diag['code']}]"
-                    action_lines.append(line)
-                blocks.append("<acoes_proativas_executadas>\n" + "\n".join(action_lines) + "\n</acoes_proativas_executadas>")
-                auto_tools.append({"name": "proactive_maintenance", "ok": True})
         except Exception:
             pass
 
     # 3. Projects grounding (cached <1ms)
-    if any(kw in folded for kw in ("projeto", "projetos", "repo", "repositório", "branch", "git", "/dev", "briefing", "resumo operacional")):
+    if _matches_any(folded, _TOOL_KEYWORDS["list_projects"]):
         try:
             projs = scan_projects()[:12]
             if projs:
@@ -1317,7 +1476,7 @@ def _gather_live_grounding(
             pass
 
     # 4. Desktop / Hyprland windows grounding
-    if any(kw in folded for kw in ("janela", "janelas", "desktop", "hyprland", "aberto", "aberta", "tela")):
+    if _matches_any(folded, _TOOL_KEYWORDS["desktop_context"]):
         try:
             wins = active_windows()
             if wins:
@@ -1341,36 +1500,26 @@ _WARMUP_DONE = False
 
 
 def warmup_llm_async() -> bool:
-    """Keep the selected local Ollama model warm in GPU VRAM so voice turns respond fast."""
+    """Mantém o modelo local selecionado aquecido na VRAM (best-effort, sem custo extra por turno).
+
+    Fase F: reutiliza `ask_ollama` (mesmo caminho HTTP/keep_alive do fallback)
+    em vez de um POST httpx próprio. O flag só é marcado após sucesso —
+    se o Ollama estiver fora na subida, a próxima chamada tenta de novo.
+    """
     global _WARMUP_DONE
     with _WARMUP_LOCK:
         if _WARMUP_DONE:
             return False
-        _WARMUP_DONE = True
 
     def _ping() -> None:
-        import requests
-
-        ok, models = get_ollama_models()
-        if not ok:
-            return
-        model = select_best_chat_model(models)
-        endpoint = os.getenv("OROS_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
-        num_ctx = int(os.getenv("OROS_NUM_CTX", "4096"))
-        try:
-            requests.post(
-                f"{endpoint}/api/chat",
-                json={
-                    "model": model,
-                    "messages": [{"role": "user", "content": "oi"}],
-                    "stream": False,
-                    "keep_alive": "15m",
-                    "options": {"num_predict": 1, "num_ctx": num_ctx},
-                },
-                timeout=45,
-            )
-        except Exception:
-            pass
+        global _WARMUP_DONE
+        # ask_ollama já seleciona o modelo (select_best_chat_model), tenta
+        # candidatos em caso de 404 e fixa keep_alive=10m — mesmo efeito de
+        # aquecimento, sem duplicar endpoint/num_ctx/timeout aqui.
+        answer, _error, _model = ask_ollama("oi")
+        if answer:
+            with _WARMUP_LOCK:
+                _WARMUP_DONE = True
 
     threading.Thread(target=_ping, name="oros-llm-warmup", daemon=True).start()
     return True
@@ -1401,8 +1550,8 @@ def _build_system_prompt(
         "</contexto>\n\n"
         "<regras_criticas>\n"
         "1. Compreenda a intenção real do usuário mesmo com erros de digitação ou transcrição de voz (ex: 'que oras são' significa 'que horas são'). Uma saudação simples pede apenas uma saudação breve. NUNCA invente uma tarefa nem ecoe a pergunta.\n"
-        "2. Use SEMPRE os fatos reais de <contexto>, <dados_reais_ao_vivo>, <acoes_proativas_executadas>, <memoria_aprendida> e das ferramentas. NUNCA diga 'não tenho acesso' quando os dados ou ferramentas estiverem disponíveis.\n"
-        "3. Seja proativo e transparente: atualizações do sistema (`pacman`) e sessões do Antigravity CLI NUNCA rodam escondidas nem com sudo sem senha — sempre abrem em terminal flutuante visível para o usuário acompanhar e digitar a senha quando solicitada. Quando <acoes_proativas_executadas> mostrar itens marcados como [RESOLVIDO], diga objetivamente o que encontrou e que já foi resolvido. Se houver [PENDENTE] ou diagnóstico de erro, explique claramente a causa sem fingir conclusão.\n"
+        "2. Use SEMPRE os fatos reais de <contexto>, <dados_reais_ao_vivo>, <memoria_aprendida> e das ferramentas. NUNCA diga 'não tenho acesso' quando os dados ou ferramentas estiverem disponíveis.\n"
+        "3. Seja proativo e transparente: atualizações do sistema (`pacman`) e sessões do Antigravity CLI NUNCA rodam escondidas nem com sudo sem senha — sempre abrem em terminal flutuante visível para o usuário acompanhar e digitar a senha quando solicitada. O grounding inicial é somente leitura; para executar manutenção, acione `system_health` (os itens retornados como resolvidos/pendentes são o resultado real dessa ferramenta). Se houver [PENDENTE] ou diagnóstico de erro, explique claramente a causa sem fingir conclusão.\n"
         "4. Para criar, editar ou corrigir código, acione `code_with_antigravity` (que abre o Antigravity CLI visivelmente em terminal flutuante). Para ler/gravar notas, use as ferramentas do Vault. Nunca altere argumentos de ferramentas por humor.\n"
         "5. Nunca escreva placeholders como [hora] ou [data]. Responda em Português do Brasil claro, direto e natural (1 a 3 frases curtas em perguntas simples). Use ironia leve e contextual em conversas informais; em erros, segurança, saúde e assuntos sérios, seja objetivo e respeitoso. Sem 'kkk', 'haha' ou excesso de emojis.\n"
         "6. Não afirme que uma pesquisa foi salva no Vault sem confirmação de uma ferramenta de gravação.\n"
@@ -1465,12 +1614,26 @@ def run_orchestrator(
     research_semantics: str = "",
     research_search_callback: Callable[[str], dict[str, Any]] | None = None,
     research_retrieve_callback: Callable[[str], list[dict]] | None = None,
+    origin: str = "chat",
+    conversation_id: int | None = None,
+    session_id: str | None = None,
 ) -> dict[str, Any]:
     """Execute a full OROS turn using CognitiveEngine + local Ollama (InferenceRuntime)."""
     started = time.perf_counter()
     steps: list[dict[str, str]] = []
     tools_used: list[dict[str, Any]] = []
     pending_approvals: list[dict[str, Any]] = []
+
+    def _payload(**overrides: Any) -> dict[str, Any]:
+        base: dict[str, Any] = {
+            "ack": "", "answer": "", "steps": steps, "sources": [],
+            "tools_used": tools_used, "pending_approvals": pending_approvals,
+            "model": "", "runtime": "OROS", "turns": 1, "usage": {},
+            "latency_ms": int((time.perf_counter() - started) * 1000),
+            "error": None,
+        }
+        base.update(overrides)
+        return base
 
     def _emit(event_type: str, payload: dict[str, Any]) -> None:
         if on_event is not None:
@@ -1480,7 +1643,6 @@ def run_orchestrator(
                 pass
 
     normalized_question = _normalize_user_question(question)
-    ack_text = None
     dunst_request = _dunst_request(normalized_question)
     if dunst_request:
         result = restart_dunst() if dunst_request == "restart" else dunst_status()
@@ -1498,16 +1660,13 @@ def run_orchestrator(
                 answer = "Dunst não está rodando. Não executei nenhum reinício nesta verificação."
         else:
             answer = f"Não consegui verificar o Dunst: {result.get('error') or 'estado indisponível'}"
-        payload = {
-            "ack": "", "answer": answer,
-            "steps": [{"label": "Dunst", "detail": f"{dunst_request}: {result}"}],
-            "sources": [],
-            "tools_used": [{"name": "restart_dunst" if dunst_request == "restart" else "dunst_status",
-                            "ok": bool(result.get("ok")), "result": result}],
-            "pending_approvals": [], "model": "", "runtime": "OROS", "turns": 1,
-            "usage": {}, "latency_ms": int((time.perf_counter() - started) * 1000),
-            "error": None if result.get("ok") else result.get("error"),
-        }
+        payload = _payload(
+            answer=answer,
+            steps=[{"label": "Dunst", "detail": f"{dunst_request}: {result}"}],
+            tools_used=[{"name": "restart_dunst" if dunst_request == "restart" else "dunst_status",
+                         "ok": bool(result.get("ok")), "result": result}],
+            error=None if result.get("ok") else result.get("error"),
+        )
         _emit("done", payload)
         return payload
     sources = search_sources(question, limit=4)
@@ -1523,94 +1682,127 @@ def run_orchestrator(
     ] + citations
 
     def _fallback_prompt() -> str:
-        prompt = build_prompt(question, history or [], sources)
-        if research_sources:
-            records = "\n".join(isolate_external(f"research_{i}",
-                f"Título: {s['title']}\nURL: {s['url']}\nTrecho: {s['excerpt']}", max_chars=1400)
-                for i, s in enumerate(research_sources[:5], 1))
-            prompt += f"\n{EXTERNAL_DATA_RULE}\n{records}\nCite as URLs utilizadas."
-        elif research_semantics in {"unavailable", "error"}:
-            prompt += "\nPesquisa externa indisponível. Informe a indisponibilidade."
+        # Fase F: UM construtor só — o prompt principal (persona/grounding/RAG/
+        # research) também serve aos fallbacks ask_ollama/ask_huggingface.
+        prompt = _build_system_prompt(
+            voice_mode=voice_mode,
+            rag_sources=sources,
+            live_grounding="",
+            active_tools=None,
+            research_sources=research_sources,
+            research_semantics=research_semantics,
+        )
+        hist = "\n".join(
+            f"{item.get('role', 'user')}: {item.get('content', '')}"
+            for item in (history or [])[-6:]
+        )
+        if hist:
+            prompt += f"\n\nHISTÓRICO:\n{hist}\n"
+        prompt += f"\n\nPERGUNTA ATUAL:\n{question}"
         return prompt
 
-    ollama_ok, installed_models = get_ollama_models()
-    chosen_model = model.strip() if model and model.strip() in installed_models else select_best_chat_model(installed_models)
+    # Garante que os componentes OROS estejam inicializados quando não houver override de teste
+    _ensure_oros_components()
 
-    if not ollama_ok:
+    cloud_candidates: list[tuple[str, str]] = []
+    _cfg = None
+    _allow_local_fallback = True
+    _preferred_local_model = ""
+    if _components is not None:
+        from backend.app.bootstrap import get_application
+
+        _app = get_application()
+        _cfg = _app.context.config_manager.get()
+        _intel_cfg = _cfg.intelligence
+        _allow_local_fallback = _cfg.voice.llm.fallback != "none"
+        if _intel_cfg.local_model and _intel_cfg.local_model.lower() != "auto":
+            _preferred_local_model = _intel_cfg.local_model.strip()
+
+        if not model.strip() and _intel_cfg.execution_mode == "cloud":
+            _litellm_provider = _components.inference_runtime.providers.get("openai")
+            _groups = (
+                ("oros-fast", "oros-primary", "oros-backup")
+                if voice_mode
+                else ("oros-primary", "oros-fast", "oros-backup")
+            )
+            if (
+                _intel_cfg.cloud_strategy == "fixed"
+                and _intel_cfg.cloud_provider.strip()
+                and _intel_cfg.cloud_model.strip()
+            ):
+                cloud_candidates = resolve_cloud_candidates(
+                    _cfg,
+                    _litellm_provider,
+                    groups=_groups,
+                    explicit_provider=_intel_cfg.cloud_provider,
+                    explicit_model=_intel_cfg.cloud_model,
+                )
+            else:
+                cloud_candidates = resolve_cloud_candidates(
+                    _cfg,
+                    _litellm_provider,
+                    groups=_groups,
+                )
+
+    ollama_ok, installed_models = get_ollama_models()
+    if model.strip() and model.strip() in installed_models:
+        chosen_model = model.strip()
+    elif _preferred_local_model and (not installed_models or _preferred_local_model in installed_models):
+        chosen_model = _preferred_local_model
+    else:
+        chosen_model = select_best_chat_model(installed_models)
+
+    if not ollama_ok and not cloud_candidates:
         if _requests_service_action(normalized_question):
             answer = "Não executei a ação: o orquestrador local está indisponível."
-            payload = {
-                "ack": "", "answer": answer,
-                "steps": [{"label": "Execução não realizada", "detail": "Ollama indisponível."}],
-                "sources": citations, "tools_used": [], "pending_approvals": [],
-                "model": chosen_model, "runtime": "OROS", "turns": 1, "usage": {},
-                "latency_ms": int((time.perf_counter() - started) * 1000),
-                "error": "Ollama indisponível",
-            }
+            payload = _payload(
+                answer=answer,
+                steps=[{"label": "Execução não realizada", "detail": "Ollama indisponível."}],
+                sources=citations, tools_used=[], pending_approvals=[],
+                model=chosen_model, error="Ollama indisponível",
+            )
             _emit("done", payload)
             return payload
         prompt = _fallback_prompt()
         answer, error = ask_huggingface(prompt)
         if error or not answer:
-            return {
-                "ack": ack_text or "",
-                "answer": (
+            payload = _payload(
+                answer=(
                     "O servidor local Ollama não está respondendo em 127.0.0.1:11434. "
                     "Inicie com `ollama serve` para ativar o orquestrador local do OROS."
                 ),
-                "steps": [{"label": "Verificação do runtime", "detail": "Ollama indisponível em 127.0.0.1:11434."}],
-                "sources": citations,
-                "tools_used": [],
-                "model": chosen_model,
-                "runtime": "OROS",
-                "error": error or "Ollama indisponível",
-                "latency_ms": int((time.perf_counter() - started) * 1000),
-            }
-        return {
-            "ack": ack_text or "",
-            "answer": polish_oros_answer(answer),
-            "steps": [{"label": "Fallback Hugging Face", "detail": "Ollama offline; resposta obtida via fallback."}],
-            "sources": citations,
-            "tools_used": [],
-            "model": os.getenv("HF_MODEL", "meta-llama/Llama-3.2-3B-Instruct"),
-            "runtime": "fallback-hf",
-            "error": None,
-            "latency_ms": int((time.perf_counter() - started) * 1000),
-        }
+                steps=[{"label": "Verificação do runtime", "detail": "Ollama indisponível em 127.0.0.1:11434."}],
+                sources=citations, tools_used=[], pending_approvals=[],
+                model=chosen_model, error=error or "Ollama indisponível",
+            )
+            _emit("done", payload)
+            return payload
+        # Preserva o retorno original (sem evento "done") do fallback HF.
+        return _payload(
+            answer=polish_oros_answer(answer),
+            steps=[{"label": "Fallback Hugging Face", "detail": "Ollama offline; resposta obtida via fallback."}],
+            sources=citations, tools_used=[], pending_approvals=[],
+            model=os.getenv("HF_MODEL", "meta-llama/Llama-3.2-3B-Instruct"),
+            runtime="fallback-hf",
+        )
 
     steps.append({"label": "Processando", "detail": "Analisando sua solicitação..."})
     _emit("step", steps[-1])
 
-    guardian = Guardian()
-
-    def _guardian_gate(tool_name: str, args: dict[str, Any]) -> bool:
-        if tool_name in {"run_shell", "code_with_antigravity", "vault_write_note", "open_or_focus"}:
-            action_desc = f"{tool_name} {args.get('command') or args.get('prompt') or args.get('path') or args.get('url') or ''}".strip()
-            resource = str(args.get("working_dir") or args.get("project_path") or args.get("path") or args.get("url") or "")
-            auth = guardian.authorize(action_desc, resource)
-            if not auth["allowed"]:
-                pending_approvals.append(auth)
-                steps.append({
-                    "label": "Guardian Gate",
-                    "detail": f"Ação de risco nível {auth['risk_level']} aguarda aprovação ({auth['id'][:8]}).",
-                })
-                _emit("approval_required", {"approval": auth, "tool": tool_name})
-                return False
-        return True
-
+    # OROS-LEAN-02 (Fase A): _guardian_gate removido — nunca era chamado.
+    # O gate efetivo é _LegacyToolRegistry.execute + ExecutionGateway (Fase G).
     live_grounding, grounded_tools = _gather_live_grounding(normalized_question, on_event=on_event)
     tools_used.extend(grounded_tools)
 
     all_tools = build_oros_tools()
     selected_tools = select_tools_for_query(normalized_question, all_tools)
-    if research_sources and research_retrieve_callback is not None:
-        selected_tools.append(ResearchDocumentsTool(research_retrieve_callback))
-    # Remove read-only tools whose live output is already grounded in <dados_reais_ao_vivo>
-    # so the local 3B/4B model answers accurately in 1 fast turn instead of wasting tool loops.
-    grounded_names = {t["name"] for t in grounded_tools}
-    if any(kw in normalized_question.casefold() for kw in ("hora", "horas", "data", "dia ", "hoje", "semana", "relógio")):
-        grounded_names.add("get_current_time")
+    # Fase D: decisão única — remove só o que o grounding já respondeu.
+    # `system_health` PERMANECE selecionada (manutenção ativa via ferramenta);
+    # as demais grounded (tempo/projetos/janelas) saem para não gastar loop.
+    grounded_names = {t["name"] for t in grounded_tools} - {"system_health"}
     tools = [t for t in selected_tools if t.spec.name not in grounded_names]
+    if research_sources and research_retrieve_callback is not None:
+        tools.append(ResearchDocumentsTool(research_retrieve_callback))
 
     system_prompt = _build_system_prompt(
         voice_mode=voice_mode,
@@ -1621,12 +1813,9 @@ def run_orchestrator(
         research_semantics=research_semantics,
     )
 
-    # Garante que os componentes OROS estejam inicializados
-    _ensure_oros_components()
-
     # Contexto da chamada para os wrappers de ferramenta (on_event, callbacks,
     # pending_approvals e steps são compartilhados por referência mutável)
-    call_token = _current_call_ctx.set({
+    call_ctx: dict[str, Any] = {
         "on_event": on_event,
         "research_search_callback": research_search_callback,
         "research_retrieve_callback": research_retrieve_callback,
@@ -1636,43 +1825,146 @@ def run_orchestrator(
         "model_name": chosen_model,
         "temperature": 0.18 if tools else 0.32,
         "max_tokens": 320 if voice_mode else 700,
-    })
+        "origin": origin,
+        "conversation_id": conversation_id,
+        "session_id": session_id,
+    }
+    call_token = _current_call_ctx.set(call_ctx)
 
     # Converte histórico para ModelMessage
     model_messages = _history_to_model_messages(history or [])
 
-    # Nomes das ferramentas habilitadas para o CognitiveEngine
+    # Nomes das ferramentas habilitadas para o CognitiveEngine (inclui research_documents)
     enabled_tools = [t.spec.name for t in tools]
-    if research_sources and research_retrieve_callback is not None:
-        enabled_tools.append("research_documents")
 
     error: str | None = None
     answer = ""
     usage: dict[str, Any] = {}
     turns = 1
+    runtime_label = "OROS"
+    engine_monkeypatched = (
+        _components is None
+        or (_cognitive_engine is not None and _cognitive_engine is not _components.cognitive_engine)
+    )
 
     try:
-        cog_result = _cognitive_engine.answer(
-            normalized_question,
-            history=model_messages,
-            context=[ContextItem(kind="legacy_chat", source="legacy_chat", content=system_prompt, priority=1.0)],
-            enabled_tools=enabled_tools,
-            max_tool_rounds=4,  # max_turns=5 -> 4 rodadas de tool + 1 resposta final
-        )
-        answer = (cog_result.answer or "").strip()
-        # Constrói tools_used a partir das observações do CognitiveEngine
-        for obs in cog_result.observations:
-            tools_used.append({
-                "name": obs.name,
-                "ok": bool(obs.allowed and obs.status == "completed"),
-                "status": obs.status,
-                "error": obs.error,
-            })
-        failed = [obs for obs in cog_result.observations if obs.status == "failed"]
-        if failed and not any(obs.name in answer for obs in failed):
-            answer = f"{answer}\n\nA ferramenta {failed[0].name} falhou: {failed[0].error or 'execução não concluída'}.".strip()
-        usage = {}
-        turns = max(1, (_current_call_ctx.get() or {}).get("turns", 1))
+        _engine = _cognitive_engine if _cognitive_engine is not None else _components.cognitive_engine
+        cloud_succeeded = False
+
+        if cloud_candidates and not engine_monkeypatched and _components is not None:
+            if not tools:
+                stream_req_base = _components.context_engine.build_request(
+                    normalized_question,
+                    profile=ModelProfile.GENERAL,
+                    history=model_messages,
+                    context=[ContextItem(kind="legacy_chat", source="legacy_chat", content=system_prompt, priority=1.0)],
+                )
+                for cand_provider, cand_model in cloud_candidates:
+                    emitted_tokens = False
+                    acc_tokens: list[str] = []
+                    stream_req = stream_req_base.model_copy(
+                        update={
+                            "model_name": cand_model,
+                            "temperature": call_ctx["temperature"],
+                            "max_tokens": call_ctx["max_tokens"],
+                            "metadata": {
+                                **stream_req_base.metadata,
+                                "preferred_runtime": "openai",
+                                "api_provider": cand_provider,
+                                "task_kind": "voice_llm" if voice_mode else "conversation",
+                            },
+                        }
+                    )
+                    try:
+                        for chunk in _components.inference_runtime.stream_infer(stream_req):
+                            if chunk.delta:
+                                emitted_tokens = True
+                                acc_tokens.append(chunk.delta)
+                                _emit("token", {"text": chunk.delta})
+                            if chunk.done and (chunk.prompt_tokens or chunk.completion_tokens):
+                                usage = {
+                                    "prompt_tokens": chunk.prompt_tokens,
+                                    "completion_tokens": chunk.completion_tokens,
+                                }
+                        answer = "".join(acc_tokens).strip()
+                        if answer:
+                            chosen_model = f"{cand_provider}:{cand_model}"
+                            runtime_label = "litellm"
+                            cloud_succeeded = True
+                            break
+                    except (ModelProviderError, CloudBudgetExceededError):
+                        if emitted_tokens:
+                            raise
+                        continue
+            else:
+                for cand_provider, cand_model in cloud_candidates:
+                    call_ctx["preferred_runtime"] = "openai"
+                    call_ctx["api_provider"] = cand_provider
+                    call_ctx["model_name"] = cand_model
+                    try:
+                        cog_result = _engine.answer(
+                            normalized_question,
+                            history=model_messages,
+                            context=[ContextItem(kind="legacy_chat", source="legacy_chat", content=system_prompt, priority=1.0)],
+                            enabled_tools=enabled_tools,
+                            max_tool_rounds=4,
+                        )
+                        answer = (cog_result.answer or "").strip()
+                        for obs in cog_result.observations:
+                            tools_used.append({
+                                "name": obs.name,
+                                "ok": bool(obs.allowed and obs.status == "completed"),
+                                "status": obs.status,
+                                "error": obs.error,
+                            })
+                        failed = [obs for obs in cog_result.observations if obs.status == "failed"]
+                        if failed and not any(obs.name in answer for obs in failed):
+                            answer = f"{answer}\n\nA ferramenta {failed[0].name} falhou: {failed[0].error or 'execução não concluída'}.".strip()
+                        turns = max(1, (_current_call_ctx.get() or {}).get("turns", 1))
+                        chosen_model = f"{cand_provider}:{cand_model}"
+                        runtime_label = "litellm"
+                        cloud_succeeded = True
+                        break
+                    except (ModelProviderError, CloudBudgetExceededError):
+                        continue
+
+        if not cloud_succeeded:
+            if cloud_candidates and not _allow_local_fallback and not engine_monkeypatched:
+                raise RuntimeError("Os provedores cloud LiteLLM falharam e o fallback local está desativado.")
+            if cloud_candidates and not ollama_ok and not engine_monkeypatched:
+                fallback_prompt = _fallback_prompt()
+                hf_answer, hf_error = ask_huggingface(fallback_prompt)
+                if hf_answer:
+                    answer = hf_answer
+                    chosen_model = os.getenv("HF_MODEL", "meta-llama/Llama-3.2-3B-Instruct")
+                    runtime_label = "fallback-hf"
+                else:
+                    raise RuntimeError(hf_error or "Provedores cloud e Ollama indisponíveis.")
+            else:
+                call_ctx.pop("preferred_runtime", None)
+                call_ctx.pop("api_provider", None)
+                call_ctx["model_name"] = chosen_model
+                cog_result = _engine.answer(
+                    normalized_question,
+                    history=model_messages,
+                    context=[ContextItem(kind="legacy_chat", source="legacy_chat", content=system_prompt, priority=1.0)],
+                    enabled_tools=enabled_tools,
+                    max_tool_rounds=4,  # max_turns=5 -> 4 rodadas de tool + 1 resposta final
+                )
+                answer = (cog_result.answer or "").strip()
+                # Constrói tools_used a partir das observações do CognitiveEngine
+                for obs in cog_result.observations:
+                    tools_used.append({
+                        "name": obs.name,
+                        "ok": bool(obs.allowed and obs.status == "completed"),
+                        "status": obs.status,
+                        "error": obs.error,
+                    })
+                failed = [obs for obs in cog_result.observations if obs.status == "failed"]
+                if failed and not any(obs.name in answer for obs in failed):
+                    answer = f"{answer}\n\nA ferramenta {failed[0].name} falhou: {failed[0].error or 'execução não concluída'}.".strip()
+                usage = {}
+                turns = max(1, (_current_call_ctx.get() or {}).get("turns", 1))
     except Exception as exc:
         # Graceful fallback to direct Ollama /api/chat without tools if a model
         # does not support function calling (e.g., deepseek-r1:1.5b) or the tool
@@ -1703,23 +1995,19 @@ def run_orchestrator(
         "detail": f"{turns} turno(s), {len(tools_used)} ferramenta(s), {latency_ms} ms.",
     })
 
-    payload = {
-        "ack": ack_text or "",
-        "answer": answer,
-        "steps": steps,
-        "sources": ([
+    payload = _payload(
+        answer=answer,
+        sources=([
             {"title": s["title"], "path": s["url"], "url": s["url"],
              "source": s.get("source", "research"), "score": s.get("score", 0)}
             for s in research_sources
         ] + [c for c in citations if not c.get("source")]),
-        "tools_used": tools_used,
-        "pending_approvals": pending_approvals,
-        "model": chosen_model,
-        "runtime": "OROS",
-        "turns": turns,
-        "usage": usage,
-        "latency_ms": latency_ms,
-        "error": error,
-    }
+        model=chosen_model,
+        runtime=runtime_label,
+        turns=turns,
+        usage=usage,
+        latency_ms=latency_ms,
+        error=error,
+    )
     _emit("done", payload)
     return payload

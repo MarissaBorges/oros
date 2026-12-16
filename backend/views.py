@@ -20,18 +20,19 @@ from .contracts import PermissionLevel, Task
 from .coder import agy_status, get_agy_job, list_agy_jobs, run_antigravity_task, submit_agy_job
 from .context import active_window as context_active_window, snapshot as context_snapshot
 from .desktop import active_windows, capture_screen, find_window, focus_window, open_url
-from .guardian import Guardian
+from .guardian import Guardian, canonical_args_digest
+_REAL_GUARDIAN = Guardian
 from .loaders.gitloader import download_repo
 from .loaders.scraper import scraper_docs
 from .openjarvis_bridge import runtime_info
 from .orchestrator import run_orchestrator, scan_projects, warmup_llm_async
 from .rag import get_ollama_models, invalidate_source_cache, search_sources, select_best_chat_model
 from .research import create_report, extract as research_extract, search as research_search
-from .research_runtime.runtime import OROSResearchRuntime
+from .research_runtime.runtime import ExtractedSource, OROSResearchRuntime, ResearchSession
 from .research_runtime import chat_bridge
 from .sentinel import snapshot as sentinel_snapshot
 from .telemetry import snapshot as telemetry_snapshot
-from .shell import run_command
+from .shell import run_command, validate_command
 from .user_prefs import load_user_preferences, render_boot_prefs_payload, save_user_preferences
 from .vault import Vault, VaultError
 from .voice import (
@@ -57,6 +58,111 @@ FRONTEND = ROOT / "frontend"
 executor = ThreadPoolExecutor(max_workers=3)
 CONFIG_PATH = ROOT / "config" / "oros.json"
 CHAT_DB = ROOT / "data" / "chat-history.sqlite3"
+
+
+def _guardian_allows(
+    guardian: Guardian,
+    action: str,
+    resource: str,
+    approval_id: str,
+    *,
+    handler_name: str | None = None,
+    handler_args: dict | None = None,
+    origin: str = "api",
+    title: str = "",
+) -> dict:
+    """AUD-01 + OROS-TASK-LIFECYCLE-01: bind pending approvals to Task + normalized args."""
+    row = guardian.get(approval_id) if (approval_id and hasattr(guardian, "get")) else None
+    if approval_id:
+        expected_digest = None
+        if row and row.get("args_sha256") and handler_name and handler_args is not None:
+            _, expected_digest = canonical_args_digest(handler_name, handler_args, resource)
+        if guardian.consume_approved(
+            approval_id,
+            action,
+            resource,
+            task_id=row.get("task_id") if row else None,
+            args_sha256=expected_digest,
+        ):
+            return {
+                "id": approval_id,
+                "task_id": row.get("task_id") if row else None,
+                "risk_level": guardian.classify(action, resource),
+                "status": "consumed",
+                "allowed": True,
+            }
+        if guardian.classify(action, resource) == 0:
+            return guardian.authorize(action, resource)
+        return {
+            "id": approval_id,
+            "risk_level": guardian.classify(action, resource),
+            "status": "pending",
+            "allowed": False,
+        }
+
+    if hasattr(guardian, "classify_detailed"):
+        outcome = guardian.classify_detailed(action, resource)
+        if outcome.decision == "blocked":
+            return {
+                "id": None,
+                "risk_level": outcome.risk_level,
+                "status": "blocked",
+                "allowed": False,
+                "blocked": True,
+                "reason": outcome.reason,
+            }
+        if outcome.decision in {"allowed_default", "allowed_by_rule"}:
+            return guardian.authorize(action, resource)
+    elif guardian.classify(action, resource) == 0:
+        return guardian.authorize(action, resource)
+
+    if Guardian is _REAL_GUARDIAN and type(guardian) is _REAL_GUARDIAN and handler_name and handler_args is not None:
+        from .runtime.background.task_approval_lifecycle import request_task_approval
+
+        return request_task_approval(
+            action=action,
+            resource=resource,
+            handler_name=handler_name,
+            handler_args=handler_args,
+            origin=origin,
+            title=title or action,
+            guardian=guardian,
+        )
+    return guardian.authorize(action, resource)
+
+
+def _complete_inline_task(task_id: str | None, *, source: str, outcome: dict) -> None:
+    """When an inline retry consumes a Task-bound Guardian approval, record completion+evidence."""
+    if not task_id:
+        return
+    try:
+        from .app import bootstrap
+        from .contracts import Evidence, EvidenceType, TaskState
+
+        if bootstrap._APP_SINGLETON is None:
+            return
+        app = bootstrap._APP_SINGLETON
+        t = app.context.tasks.get(task_id)
+        if t is None or t.state != TaskState.AWAITING_APPROVAL:
+            return
+        ok = bool(outcome.get("ok", True))
+        app.orchestrator.record_evidence(
+            Evidence(
+                task_id=task_id,
+                evidence_type=EvidenceType.TOOL_OUTPUT,
+                source=source,
+                observed_result=json.dumps(outcome, ensure_ascii=False, default=str)[:4000],
+            )
+        )
+        app.orchestrator.transition_task(
+            task_id,
+            TaskState.COMPLETED if ok else TaskState.FAILED,
+            reason=f"inline_{source}",
+            result=outcome if ok else {"error": outcome.get("error") or outcome.get("stderr") or "failed", **outcome},
+            expected_from_state=TaskState.AWAITING_APPROVAL,
+        )
+    except Exception:
+        pass
 
 _research_runtime: OROSResearchRuntime | None = None
 research_logger = logging.getLogger("oros.research.stream")
@@ -184,7 +290,16 @@ def _screen_news_turn(question: str, conversation_id, on_event=None) -> dict:
     }
 
 
-def _run_chat_turn(question: str, conversation_id, history, voice_mode, model, on_event=None) -> dict:
+def _run_chat_turn(
+    question: str,
+    conversation_id,
+    history,
+    voice_mode,
+    model,
+    on_event=None,
+    *,
+    origin: str = "chat",
+) -> dict:
     if chat_bridge.wants_screen_news(question):
         try:
             return _screen_news_turn(question, int(conversation_id) if conversation_id else None, on_event)
@@ -250,6 +365,7 @@ def _run_chat_turn(question: str, conversation_id, history, voice_mode, model, o
         on_event=on_event, research_sources=research_sources,
         research_semantics=research_semantics, research_search_callback=_tool_search,
         research_retrieve_callback=_tool_retrieve,
+        origin=origin, conversation_id=cid,
     )
     result["research_semantics"] = research_semantics
     if cid:
@@ -511,7 +627,21 @@ def desktop_focus(request):
         address = win["address"] if win else ""
     if not address:
         return JsonResponse({"ok": False, "error": "Window address or match query is required."}, status=400)
+    authorization = _guardian_allows(
+        Guardian(),
+        f"focus window {query or address}",
+        address,
+        str(payload.get("approval_id", "")).strip(),
+        handler_name="desktop_action",
+        handler_args={"op": "focus_window", "focus_window": query or address, "match": query},
+        origin="desktop",
+    )
+    if authorization.get("blocked"):
+        return JsonResponse({"ok": False, "blocked": True, "error": authorization.get("reason")}, status=403)
+    if not authorization["allowed"]:
+        return JsonResponse({"ok": False, "requires_approval": True, "approval": authorization}, status=202)
     res = focus_window(address)
+    _complete_inline_task(authorization.get("task_id"), source="desktop_focus", outcome=res)
     return JsonResponse(res, status=200 if res.get("ok") else 400)
 
 
@@ -523,17 +653,31 @@ def desktop_open(request):
     url = str(payload.get("url", "")).strip()
     if not url:
         return JsonResponse({"error": "URL is required."}, status=400)
-    guardian = Guardian()
-    authorization = guardian.authorize("open browser", url)
+    match = str(payload.get("match", "")).strip()
+    authorization = _guardian_allows(
+        Guardian(),
+        "open browser",
+        url,
+        str(payload.get("approval_id", "")).strip(),
+        handler_name="desktop_action",
+        handler_args={"op": "open_url", "url": url, "match": match},
+        origin="desktop",
+    )
+    if authorization.get("blocked"):
+        return JsonResponse({"ok": False, "blocked": True, "error": authorization.get("reason")}, status=403)
     if not authorization["allowed"]:
         return JsonResponse({"ok": False, "requires_approval": True, "approval": authorization}, status=202)
-    existing = find_window(str(payload.get("match", ""))) if payload.get("match") else None
+    existing = find_window(match) if match else None
     if existing:
         focus_result = focus_window(existing["address"])
         if focus_result["ok"]:
             open_result = open_url(url)
-            return JsonResponse({"ok": True, "existing_window": existing, "focused": True, "open": open_result})
-    return JsonResponse({"ok": True, "existing_window": None, "open": open_url(url)})
+            res = {"ok": True, "existing_window": existing, "focused": True, "open": open_result}
+            _complete_inline_task(authorization.get("task_id"), source="desktop_open", outcome=res)
+            return JsonResponse(res)
+    res = {"ok": True, "existing_window": None, "open": open_url(url)}
+    _complete_inline_task(authorization.get("task_id"), source="desktop_open", outcome=res)
+    return JsonResponse(res)
 
 
 def browser_sessions(request):
@@ -549,10 +693,24 @@ def browser_navigate(request):
     port = payload.get("port")
     if not url:
         return JsonResponse({"error": "URL is required."}, status=400)
+    authorization = _guardian_allows(
+        Guardian(),
+        "open browser",
+        url,
+        str(payload.get("approval_id", "")).strip(),
+        handler_name="desktop_action",
+        handler_args={"op": "open_url", "url": url},
+        origin="browser",
+    )
+    if authorization.get("blocked"):
+        return JsonResponse({"ok": False, "blocked": True, "error": authorization.get("reason")}, status=403)
+    if not authorization["allowed"]:
+        return JsonResponse({"ok": False, "requires_approval": True, "approval": authorization}, status=202)
     if port:
         result = navigate_existing_browser(int(port), url)
     else:
         result = open_url(url)
+    _complete_inline_task(authorization.get("task_id"), source="browser_navigate", outcome=result)
     return JsonResponse(result, status=200 if result.get("ok") else 400)
 
 
@@ -560,32 +718,202 @@ def browser_navigate(request):
 def guardian_requests(request):
     guardian = Guardian()
     if request.method == "GET":
+        try:
+            from .app import bootstrap
+
+            if bootstrap._APP_SINGLETON is not None:
+                bootstrap._APP_SINGLETON.background_runtime.reconcile_pending_approvals(guardian)
+        except Exception:
+            pass
         return JsonResponse({"ok": True, "pending": guardian.pending(), "audit": guardian.audit()})
     if request.method != "POST":
         return JsonResponse({"error": "Use GET or POST."}, status=405)
     payload = _json(request)
     action = str(payload.get("action", "")).strip()
     resource = str(payload.get("resource", "")).strip()
-    approved = bool(payload.get("approved", False))
     if not action:
         return JsonResponse({"error": "Action is required."}, status=400)
-    return JsonResponse({"ok": True, **guardian.authorize(action, resource, approved=approved, reason=str(payload.get("reason", "")), require_approval=bool(payload.get("require_approval", False)))})
+    if payload.get("create_task"):
+        from .runtime.background.task_approval_lifecycle import request_task_approval
+
+        handler_name = str(payload.get("handler_name") or "antigravity_task").strip()
+        handler_args = payload.get("handler_args") if isinstance(payload.get("handler_args"), dict) else None
+        if handler_args is None and handler_name == "antigravity_task":
+            raw_dir = resource or str(ROOT)
+            p = Path(raw_dir).expanduser()
+            if not p.is_absolute():
+                candidate = Path.home() / "dev" / raw_dir
+                p = candidate if candidate.is_dir() else ROOT / raw_dir
+            handler_args = {
+                "request": {
+                    "prompt": action,
+                    "project_dir": str(p.resolve(strict=False)),
+                    "mode": "accept-edits",
+                    "sandbox": True,
+                    "timeout_seconds": 900,
+                }
+            }
+        auth = request_task_approval(
+            action=action,
+            resource=resource,
+            handler_name=handler_name,
+            handler_args=handler_args or {},
+            origin=str(payload.get("origin") or "tasks_module"),
+            title=action,
+            require_approval=bool(payload.get("require_approval", True)),
+            guardian=guardian,
+        )
+        return JsonResponse({"ok": not auth.get("blocked", False), **auth}, status=403 if auth.get("blocked") else 200)
+    # AUD-01: a client may only create a pending record here; approval
+    # happens exclusively through POST /api/guardian/<id>/approve.
+    return JsonResponse({"ok": True, **guardian.authorize(action, resource, reason=str(payload.get("reason", "")), require_approval=bool(payload.get("require_approval", False)))})
 
 
 @csrf_exempt
 def guardian_approve(request, record_id):
     if request.method != "POST":
         return JsonResponse({"error": "Use POST."}, status=405)
-    result = Guardian().approve(record_id)
-    return JsonResponse(result, status=200 if result["ok"] else 409)
+    from .runtime.background.task_approval_lifecycle import approve_and_enqueue_task
+
+    payload = _json(request)
+    result, status_code = approve_and_enqueue_task(
+        record_id,
+        approved_by=str(payload.get("approved_by") or "operator"),
+        execute=bool(payload.get("execute", False)),
+    )
+    return JsonResponse(result, status=status_code)
 
 
 @csrf_exempt
 def guardian_reject(request, record_id):
     if request.method != "POST":
         return JsonResponse({"error": "Use POST."}, status=405)
-    result = Guardian().reject(record_id)
-    return JsonResponse(result, status=200 if result["ok"] else 404)
+    from .runtime.background.task_approval_lifecycle import reject_or_revoke_task_approval
+
+    result, status_code = reject_or_revoke_task_approval(record_id, action_type="reject")
+    return JsonResponse(result, status=status_code)
+
+
+@csrf_exempt
+def guardian_revoke(request, record_id):
+    """V-05: invalidate a pending or approved-but-unused approval."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST."}, status=405)
+    from .runtime.background.task_approval_lifecycle import reject_or_revoke_task_approval
+
+    payload = _json(request)
+    result, status_code = reject_or_revoke_task_approval(
+        record_id,
+        action_type="revoke",
+        revoked_by=str(payload.get("revoked_by") or "operator"),
+    )
+    return JsonResponse(result, status=status_code)
+
+
+@csrf_exempt
+def guardian_rules(request):
+    """Manage operator-configured trusted/blocked/require_approval command rules."""
+    from .app.bootstrap import get_application
+    from .config.config_manager import ConfigError
+    from .config.schema import GuardCommandRule
+    from .security.command_policy import (
+        ALLOWLISTED_EXECUTABLES,
+        IMMUTABLE_BLOCKED_EXECUTABLES,
+        INTERPRETER_OR_RUNNER_EXECUTABLES,
+        NEVER_TRUST_EXECUTABLES,
+    )
+
+    app = get_application()
+    cfg = app.context.config_manager.get()
+    if request.method == "GET":
+        return JsonResponse({
+            "ok": True,
+            "rules": [r.model_dump(mode="json") for r in cfg.permissions.command_rules],
+            "blocked_shell_patterns": list(cfg.permissions.blocked_shell_patterns),
+            "allowed_shell_dirs": list(cfg.permissions.allowed_shell_dirs),
+            "allowlisted_executables": sorted(ALLOWLISTED_EXECUTABLES),
+            "immutable_blocked": sorted(IMMUTABLE_BLOCKED_EXECUTABLES),
+            "never_trust": sorted(NEVER_TRUST_EXECUTABLES),
+            "require_scoped_match": sorted(INTERPRETER_OR_RUNNER_EXECUTABLES),
+        })
+    if request.method != "POST":
+        return JsonResponse({"error": "Use GET or POST."}, status=405)
+    payload = _json(request)
+    try:
+        rule = GuardCommandRule(
+            mode=str(payload.get("mode", "")).strip(),
+            pattern=str(payload.get("pattern", "")).strip(),
+            match=str(payload.get("match") or "prefix").strip(),
+            allowed_dirs=[str(d).strip() for d in (payload.get("allowed_dirs") or []) if str(d).strip()],
+            note=str(payload.get("note") or "").strip(),
+            created_by=str(payload.get("created_by") or "operator").strip(),
+        )
+    except Exception as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+
+    updated_rules = [r.model_dump(mode="json") for r in cfg.permissions.command_rules]
+    updated_rules.append(rule.model_dump(mode="json"))
+    try:
+        app.context.config_manager.update(
+            {"permissions": {"command_rules": updated_rules}},
+            persist=True,
+            updated_by="operator",
+        )
+    except ConfigError as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse({"ok": True, "rule": rule.model_dump(mode="json")}, status=201)
+
+
+@csrf_exempt
+def guardian_rule_detail(request, rule_id):
+    if request.method != "DELETE":
+        return JsonResponse({"error": "Use DELETE."}, status=405)
+    from .app.bootstrap import get_application
+
+    app = get_application()
+    cfg = app.context.config_manager.get()
+    remaining = [r.model_dump(mode="json") for r in cfg.permissions.command_rules if r.id != rule_id]
+    if len(remaining) == len(cfg.permissions.command_rules):
+        return JsonResponse({"ok": False, "error": "Regra não encontrada."}, status=404)
+    app.context.config_manager.update(
+        {"permissions": {"command_rules": remaining}},
+        persist=True,
+        updated_by="operator",
+    )
+    return JsonResponse({"ok": True, "deleted": rule_id})
+
+
+@csrf_exempt
+def guardian_rules_test(request):
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST."}, status=405)
+    from .app.bootstrap import get_application
+    from .security.command_policy import evaluate_shell_policy, split_command_tokens
+
+    payload = _json(request)
+    command = str(payload.get("command") or "").strip()
+    working_dir = str(payload.get("working_dir") or "").strip() or None
+    if not command:
+        return JsonResponse({"ok": False, "error": "command is required."}, status=400)
+    cfg = get_application().context.config_manager.get()
+    tokens = split_command_tokens(command)
+    outcome = evaluate_shell_policy(
+        tokens[0] if tokens else "",
+        tokens[1:],
+        working_dir,
+        rules=cfg.permissions.command_rules,
+        blocked_patterns=cfg.permissions.blocked_shell_patterns,
+        max_auto_permission=cfg.permissions.default_max_auto,
+    )
+    return JsonResponse({
+        "ok": True,
+        "decision": outcome.decision,
+        "permission": outcome.permission.value,
+        "risk_level": outcome.risk_level,
+        "reason": outcome.reason,
+        "matched_rule_id": outcome.matched_rule_id,
+        "matched_rule_mode": outcome.matched_rule_mode,
+    })
 
 
 def context_active(request):
@@ -831,15 +1159,30 @@ def code_task(request):
         prompt = task or command
         if not prompt:
             return JsonResponse({"error": "Task prompt is required for Antigravity CLI."}, status=400)
+        mode = str(payload.get("mode", "accept-edits")).strip() or "accept-edits"
+        authorization = _guardian_allows(
+            Guardian(), f"run agy {prompt}", project,
+            str(payload.get("approval_id", "")).strip(),
+            handler_name="antigravity_task",
+            handler_args={"request": {"prompt": prompt, "project_dir": project, "mode": mode, "sandbox": True, "timeout_seconds": int(payload.get("timeout", 300))}},
+            origin="projects",
+            title=f"Antigravity: {prompt[:80]}",
+        )
+        if authorization.get("blocked"):
+            return JsonResponse({"ok": False, "blocked": True, "error": authorization.get("reason")}, status=403)
+        if not authorization["allowed"]:
+            return JsonResponse({"ok": False, "requires_approval": True, "approval": authorization}, status=202)
         if payload.get("background"):
-            res = submit_agy_job(prompt, project, mode=str(payload.get("mode", "accept-edits")))
+            res = submit_agy_job(prompt, project, mode=mode)
+            _complete_inline_task(authorization.get("task_id"), source="code_task", outcome=res)
             return JsonResponse(res, status=202 if res.get("ok") else 400)
         res = run_antigravity_task(
             prompt,
             project,
-            mode=str(payload.get("mode", "accept-edits")),
+            mode=mode,
             timeout=int(payload.get("timeout", 300)),
         )
+        _complete_inline_task(authorization.get("task_id"), source="code_task", outcome=res)
         return JsonResponse(res, status=200 if res.get("ok") else 400)
 
     project_path = Path(project).expanduser().resolve()
@@ -858,11 +1201,27 @@ def code_task(request):
             command = "go test ./..."
         else:
             return JsonResponse({"error": "No test command could be inferred."}, status=400)
+    from .security.command_policy import split_command_tokens
+
+    tokens = split_command_tokens(command)
+    head = tokens[0].rsplit("/", 1)[-1] if tokens and "/" in tokens[0] else (tokens[0] if tokens else "")
     guardian = Guardian()
-    authorization = guardian.authorize(f"run {task or command}", str(project_path))
+    authorization = _guardian_allows(
+        guardian,
+        f"run {task or command}",
+        str(project_path),
+        str(payload.get("approval_id", "")).strip(),
+        handler_name="terminal_command",
+        handler_args={"command": head, "args": tokens[1:], "working_dir": str(project_path), "timeout_seconds": float(payload.get("timeout", 300)), "max_output_bytes": 262144},
+        origin="projects",
+    )
+    if authorization.get("blocked"):
+        return JsonResponse({"ok": False, "blocked": True, "error": authorization.get("reason")}, status=403)
     if not authorization["allowed"]:
         return JsonResponse({"ok": False, "requires_approval": True, "approval": authorization}, status=202)
-    return JsonResponse({"ok": True, "project": str(project_path), "command": command, **run_command(command, str(project_path), int(payload.get("timeout", 300)))})
+    res = {"ok": True, "project": str(project_path), "command": command, **run_command(command, str(project_path), int(payload.get("timeout", 300)))}
+    _complete_inline_task(authorization.get("task_id"), source="code_task", outcome=res)
+    return JsonResponse(res)
 
 
 @csrf_exempt
@@ -882,10 +1241,29 @@ def code_agy(request):
     if not prompt:
         return JsonResponse({"ok": False, "error": "prompt is required."}, status=400)
 
+    # AUD-01/03: agy writes code with accept-edits by default — same
+    # pending-then-consume gate as terminal. GET stays a status probe.
+    authorization = _guardian_allows(
+        Guardian(),
+        f"run agy {prompt}",
+        project,
+        str(payload.get("approval_id", "")).strip(),
+        handler_name="antigravity_task",
+        handler_args={"request": {"prompt": prompt, "project_dir": project, "mode": mode, "sandbox": True, "timeout_seconds": timeout}},
+        origin="projects",
+        title=f"Antigravity: {prompt[:80]}",
+    )
+    if authorization.get("blocked"):
+        return JsonResponse({"ok": False, "blocked": True, "error": authorization.get("reason")}, status=403)
+    if not authorization["allowed"]:
+        return JsonResponse({"ok": False, "requires_approval": True, "approval": authorization}, status=202)
+
     if payload.get("background"):
         res = submit_agy_job(prompt, project, mode=mode, model=model, effort=effort, timeout=timeout)
+        _complete_inline_task(authorization.get("task_id"), source="code_agy", outcome=res)
         return JsonResponse(res, status=202 if res.get("ok") else 400)
     res = run_antigravity_task(prompt, project, mode=mode, model=model, effort=effort, timeout=timeout)
+    _complete_inline_task(authorization.get("task_id"), source="code_agy", outcome=res)
     return JsonResponse(res, status=200 if res.get("ok") else 400)
 
 
@@ -933,16 +1311,22 @@ def voice_config_view(request):
         stt_model=payload.get("stt_model"),
         asr_engine=payload.get("asr_engine"),
     )
-    if payload.get("stt_model"):
+    if payload.get("stt_model") or payload.get("asr_engine"):
         from backend.app import bootstrap
 
         if bootstrap._APP_SINGLETON is not None:
             config_manager = bootstrap._APP_SINGLETON.context.config_manager
-            config_manager.update(
-                {"speech": {"default_model": cfg["stt_model"]}},
-                persist=config_manager._repository is not None,
-                updated_by="voice_settings",
-            )
+            patch: dict[str, Any] = {}
+            if payload.get("stt_model"):
+                patch["speech"] = {"default_model": cfg["stt_model"]}
+            if payload.get("asr_engine"):
+                patch["voice"] = {"asr": {"engine": cfg["asr_engine"]}}
+            if patch:
+                config_manager.update(
+                    patch,
+                    persist=config_manager._repository is not None,
+                    updated_by="voice_settings",
+                )
     return JsonResponse({"ok": True, **cfg, "active_voice_config": active.get().model_dump()})
 
 
@@ -1164,49 +1548,39 @@ def vault_notes(request):
 
 
 @csrf_exempt
-def vault_note(request):
-    relative_path = str(request.GET.get("path", "")).strip()
-    try:
-        vault = _vault()
-        if request.method == "GET":
-            if not relative_path:
-                return JsonResponse({"error": "path is required."}, status=400)
-            return JsonResponse({"ok": True, **vault.read(relative_path)})
-        if request.method not in {"POST", "PUT", "DELETE"}:
-            return JsonResponse({"error": "Use GET, POST, PUT or DELETE."}, status=405)
-        payload = _json(request)
-        if request.method == "DELETE":
-            if not relative_path:
-                return JsonResponse({"error": "path is required."}, status=400)
-            approved = bool(payload.get("approved", False)) or request.GET.get("approved") == "1"
-            authorization = Guardian().authorize("delete vault note", relative_path, approved=approved)
-            if not authorization["allowed"]:
-                return JsonResponse({"ok": False, "requires_approval": True, "approval": authorization}, status=202)
-            return JsonResponse({"ok": True, **vault.delete(relative_path)})
-        relative_path = str(payload.get("path", relative_path)).strip()
-        content = str(payload.get("content", ""))
-        mode = str(payload.get("mode", "write"))
-        if not relative_path:
-            return JsonResponse({"error": "path is required."}, status=400)
-        return JsonResponse({"ok": True, **vault.write(relative_path, content, mode)})
-    except (VaultError, OSError) as exc:
-        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
-
-
-@csrf_exempt
 def terminal_run(request):
     if request.method != "POST":
         return JsonResponse({"error": "Use POST."}, status=405)
+    from .security.command_policy import split_command_tokens
+
     payload = _json(request)
     command = str(payload.get("command", "")).strip()
     working_dir = str(payload.get("working_dir", "/home/borges/dev")).strip()
     timeout = int(payload.get("timeout", 60))
-    approved = bool(payload.get("approved", False))
+    approval_id = str(payload.get("approval_id", "")).strip()
+    action = f"run {command}"
+    blocked_err = validate_command(command, working_dir=working_dir)
+    if blocked_err:
+        return JsonResponse({"ok": False, "error": blocked_err}, status=403)
+    tokens = split_command_tokens(command)
+    head = tokens[0].rsplit("/", 1)[-1] if tokens and "/" in tokens[0] else (tokens[0] if tokens else "")
     guardian = Guardian()
-    authorization = guardian.authorize(f"run {command}", working_dir, approved=approved)
+    authorization = _guardian_allows(
+        guardian,
+        action,
+        working_dir,
+        approval_id,
+        handler_name="terminal_command",
+        handler_args={"command": head, "args": tokens[1:], "working_dir": working_dir, "timeout_seconds": float(timeout), "max_output_bytes": 262144},
+        origin="terminal",
+    )
+    if authorization.get("blocked"):
+        return JsonResponse({"ok": False, "blocked": True, "error": authorization.get("reason")}, status=403)
     if not authorization["allowed"]:
         return JsonResponse({"ok": False, "requires_approval": True, "approval": authorization}, status=202)
-    return JsonResponse(run_command(command, working_dir, timeout))
+    res = run_command(command, working_dir, timeout)
+    _complete_inline_task(authorization.get("task_id"), source="terminal_run", outcome=res)
+    return JsonResponse(res)
 
 
 @csrf_exempt
@@ -1352,6 +1726,41 @@ def research_attach(request):
             "SELECT query,semantics,sources FROM research_sessions WHERE id=?", (sid,)
         ).fetchone()
         if not session_row:
+            live_session = _get_research_runtime().get(sid)
+            if live_session is not None:
+                chat_bridge.save_session(connection, live_session)
+                session_row = connection.execute(
+                    "SELECT query,semantics,sources FROM research_sessions WHERE id=?", (sid,)
+                ).fetchone()
+        if not session_row:
+            raw_sources = payload.get("sources")
+            raw_sem = str(payload.get("semantics") or "success").strip().lower()
+            if isinstance(raw_sources, list) and raw_sources and raw_sem in {"success", "partial"}:
+                extracted_sources = [
+                    ExtractedSource(
+                        url=str(item.get("url") or "").strip(),
+                        title=str(item.get("title") or item.get("url") or "Fonte").strip(),
+                        snippet=str(item.get("snippet") or item.get("excerpt") or "").strip(),
+                        text=str(item.get("text") or item.get("excerpt") or item.get("snippet") or item.get("title") or "").strip(),
+                        source=str(item.get("source") or item.get("kind") or "web").strip().lower(),
+                    )
+                    for item in raw_sources
+                    if isinstance(item, dict)
+                    and any(str(item.get(k) or "").strip() for k in ("title", "url", "text", "snippet", "excerpt"))
+                ]
+                if extracted_sources:
+                    hydrated = ResearchSession(
+                        id=sid,
+                        query=str(payload.get("query") or payload.get("title") or sid).strip() or sid,
+                        status="completed",
+                        semantics=raw_sem,
+                        sources=extracted_sources,
+                    )
+                    chat_bridge.save_session(connection, hydrated)
+                    session_row = connection.execute(
+                        "SELECT query,semantics,sources FROM research_sessions WHERE id=?", (sid,)
+                    ).fetchone()
+        if not session_row:
             return JsonResponse({"error": "Research session not found."}, status=404)
         if session_row[1] not in {"success", "partial"} or not json.loads(session_row[2]):
             return JsonResponse({"error": "A pesquisa não tem fontes disponíveis para enviar ao OROS."}, status=409)
@@ -1383,8 +1792,9 @@ def chat(request):
     history = payload.get("history") or _load_db_history(conversation_id)
     voice_mode = bool(payload.get("voice_mode", False))
     model = str(payload.get("model", "")).strip()
+    origin = str(payload.get("origin") or "chat").strip() or "chat"
 
-    result = _run_chat_turn(question, conversation_id, history, voice_mode, model)
+    result = _run_chat_turn(question, conversation_id, history, voice_mode, model, origin=origin)
     saved_id = _persist_chat_turn(result.get("conversation_id") or conversation_id, question, result)
     if saved_id is not None:
         result["conversation_id"] = saved_id
@@ -1404,6 +1814,7 @@ def chat_stream(request):
     history = payload.get("history") or _load_db_history(conversation_id)
     voice_mode = bool(payload.get("voice_mode", False))
     model = str(payload.get("model", "")).strip()
+    origin = str(payload.get("origin") or "chat").strip() or "chat"
 
     events: queue.Queue[dict | None] = queue.Queue()
 
@@ -1412,6 +1823,7 @@ def chat_stream(request):
             result = _run_chat_turn(
                 question, conversation_id, history, voice_mode, model,
                 on_event=lambda ev: events.put(ev) if ev.get("type") != "done" else None,
+                origin=origin,
             )
             saved_id = _persist_chat_turn(result.get("conversation_id") or conversation_id, question, result)
             if saved_id is not None:
@@ -1530,6 +1942,10 @@ def runtime_tasks(request):
             return JsonResponse({"ok": False, "error": f"Invalid state: {state_param}"}, status=400)
 
     app = get_application()
+    try:
+        app.background_runtime.reconcile_pending_approvals()
+    except Exception:
+        pass
     tasks = app.background_runtime.list_tasks(state=state_filter)
     return JsonResponse({"ok": True, "tasks": [t.model_dump(mode="json") for t in tasks]})
 
@@ -1586,11 +2002,21 @@ def runtime_task_submit(request):
     if permission > PermissionLevel.P1:
         if not approval_id:
             return JsonResponse({"ok": False, "error": "Aprovação Guardian obrigatória para esta permissão."}, status=403)
-        approval = next((item for item in Guardian().audit(500) if item["id"] == approval_id), None)
-        if not approval or approval["status"] != "approved":
-            return JsonResponse({"ok": False, "error": "A aprovação Guardian ainda não foi concedida."}, status=403)
-        if approval["action"] != title or approval["resource"] != approval_resource:
+        # D1 (AUD-SEC-02): do NOT consume yet — a 400/403 below (bad project,
+        # vault target outside root) must not burn the operator's approval.
+        # Peek only to drive vault handling; the atomic consume happens
+        # right before enqueue, after every validation passed.
+        _g = Guardian()
+        _row = _g.get(approval_id) if hasattr(_g, "get") else next((i for i in _g.audit(500) if i["id"] == approval_id), None)
+        if not _row or _row["action"] != title or _row["resource"] != approval_resource:
             return JsonResponse({"ok": False, "error": "A aprovação Guardian não corresponde à tarefa e ao projeto enviados."}, status=403)
+        if _row["status"] != "approved":
+            if _row["status"] == "consumed":
+                return JsonResponse({"ok": False, "error": "Esta aprovação já foi utilizada."}, status=403)
+            if _row["status"] in {"expired", "revoked"}:
+                return JsonResponse({"ok": False, "error": "A aprovação Guardian expirou ou foi revogada."}, status=403)
+            return JsonResponse({"ok": False, "error": "A aprovação Guardian ainda não foi concedida."}, status=403)
+        approval = {"id": approval_id, "action": title, "resource": approval_resource, "status": "approved"}
 
     project_path = Path(raw_project).expanduser()
     vault_action = bool(approval and any(term in approval["action"].casefold() for term in ("vault", "note", "nota")))
@@ -1624,11 +2050,14 @@ def runtime_task_submit(request):
         return JsonResponse({"ok": False, "error": "O projeto precisa ser um diretório."}, status=400)
 
     app = get_application()
-    if approval_id:
-        existing = next((item for item in app.background_runtime.list_tasks()
-                         if item.metadata.get("guardian_id") == approval_id), None)
-        if existing is not None:
-            return JsonResponse({"ok": True, "enqueued": False, "task": existing.model_dump(mode="json")}, status=200)
+    # V-02 + D1 fix: consume atomically NOW — every validation above has
+    # passed, and this is the last step before enqueue. Concurrent retries
+    # with the same approval_id lose here (one winner), and a consumed
+    # approval can never enqueue a second task after completion/cleanup.
+    if permission > PermissionLevel.P1:
+        if not Guardian().consume_approved(approval_id, title, approval_resource):
+            return JsonResponse({"ok": False, "error": "A aprovação Guardian é inválida, expirada, revogada ou já foi utilizada."}, status=403)
+        approval["status"] = "consumed"
     req = AntigravityTaskRequest(
         prompt=prompt,
         project_dir=str(project_path),
@@ -1657,17 +2086,33 @@ def runtime_task_submit(request):
             req.model_dump(exclude_none=True), task.id,
         )
         if not app.approval_manager.approve(gateway_approval_id, approved_by="tasks_ui"):
+            # D2 (AUD-SEC-02): gateway refused BEFORE enqueue — nothing ran,
+            # so refunding the Guardian approval is safe (no duplicate).
+            Guardian().refund_consumed(approval_id, title, approval_resource)
             return JsonResponse({"ok": False, "error": "Não foi possível vincular a aprovação ao gateway."}, status=409)
-    queued, enqueued = app.background_runtime.submit_task(
-        task,
-        handler_name="antigravity_task",
-        handler_args={"request": req.model_dump(mode="json", exclude_none=True), "approval_id": gateway_approval_id},
-        dedup_key=None,
-        recoverable=True,
-        idempotent=False,
-        pausable=True,
-    )
-    return JsonResponse({"ok": True, "enqueued": enqueued, "task": queued.model_dump(mode="json")}, status=202)
+    try:
+        queued, enqueued = app.background_runtime.submit_task(
+            task,
+            handler_name="antigravity_task",
+            handler_args={"request": req.model_dump(mode="json", exclude_none=True), "approval_id": gateway_approval_id},
+            dedup_key=None,
+            recoverable=True,
+            idempotent=False,
+            pausable=True,
+        )
+    except Exception:
+        # D2: submit_task raising does not prove nothing started. Do NOT
+        # refund here — a retry would duplicate a possibly-running task.
+        # The approval stays consumed (fail-closed); operator re-approves.
+        raise
+    if not enqueued and permission > PermissionLevel.P1:
+        # Queue explicitly did not accept the task: nothing will run, so
+        # refund is safe and avoids burning the approval on a no-op.
+        Guardian().refund_consumed(approval_id, title, approval_resource)
+    # D1 (REPAIR-03): submit_task returns a Task in production, but do not
+    # assume .model_dump() exists — accept dict-shaped returns too.
+    _task_payload = queued.model_dump(mode="json") if hasattr(queued, "model_dump") else dict(queued)
+    return JsonResponse({"ok": True, "enqueued": enqueued, "task": _task_payload}, status=202)
 
 
 def runtime_task_detail(request, task_id):

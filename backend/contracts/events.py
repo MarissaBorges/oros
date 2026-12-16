@@ -58,6 +58,7 @@ class StandardEventType(str, Enum):
     VOICE_BARGE_IN = "voice.barge_in"
     VOICE_ERROR = "voice.error"
     VOICE_DISPLAY = "voice.display"
+    VOICE_APPROVAL_REQUIRED = "voice.approval_required"
 
 
 class Event(BaseContract):

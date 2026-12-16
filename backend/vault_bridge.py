@@ -20,7 +20,9 @@ from typing import Any
 from django.http import FileResponse, HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
-from .guardian import Guardian
+from .guardian import Guardian, canonical_args_digest
+
+_REAL_VAULT_GUARDIAN = Guardian
 from .vault import VaultError, _invalidate_vault_cache
 
 
@@ -1125,14 +1127,69 @@ def vault_note_v2(request):
         if request.method == "DELETE":
             if not relative_path:
                 return JsonResponse({"error": "path is required."}, status=400)
-            approved = bool(payload.get("approved", False)) or request.GET.get("approved") == "1"
-            authorization = Guardian().authorize("delete vault note", relative_path, approved=approved)
+            # AUD-01 + OROS-TASK-LIFECYCLE-01: bind deletion approval to Task + args digest.
+            guardian = Guardian()
+            approval_id = str(payload.get("approval_id", "")).strip()
+            action, resource = "delete vault note", relative_path
+            is_real_guardian = Guardian is _REAL_VAULT_GUARDIAN and type(guardian) is _REAL_VAULT_GUARDIAN
+            handler_name = "vault_operation"
+            handler_args = {"op": "delete", "path": relative_path}
+            if approval_id:
+                row = guardian.get(approval_id) if (is_real_guardian and hasattr(guardian, "get")) else None
+                expected_digest = (
+                    canonical_args_digest(handler_name, handler_args, resource)[1]
+                    if (is_real_guardian and row and row.get("args_sha256"))
+                    else None
+                )
+                consumed = (
+                    guardian.consume_approved(
+                        approval_id,
+                        action,
+                        resource,
+                        task_id=row.get("task_id") if row else None,
+                        args_sha256=expected_digest,
+                    )
+                    if is_real_guardian
+                    else guardian.consume_approved(approval_id, action, resource)
+                )
+                if consumed:
+                    authorization = {
+                        "id": approval_id,
+                        "task_id": row.get("task_id") if row else None,
+                        "status": "consumed",
+                        "allowed": True,
+                    }
+                elif guardian.classify(action, resource) == 0:
+                    authorization = guardian.authorize(action, resource)
+                else:
+                    authorization = {"id": approval_id, "status": "pending", "allowed": False}
+            elif guardian.classify(action, resource) == 0:
+                authorization = guardian.authorize(action, resource)
+            elif is_real_guardian:
+                from .runtime.background.task_approval_lifecycle import request_task_approval
+
+                authorization = request_task_approval(
+                    action=action,
+                    resource=resource,
+                    handler_name=handler_name,
+                    handler_args=handler_args,
+                    origin="vault",
+                    title=f"Excluir nota do Vault: {relative_path}",
+                    guardian=guardian,
+                )
+            else:
+                authorization = guardian.authorize(action, resource)
             if not authorization["allowed"]:
                 return JsonResponse(
                     {"ok": False, "requires_approval": True, "approval": authorization},
                     status=202,
                 )
-            return JsonResponse(svc.trash_note(relative_path))
+            res = svc.trash_note(relative_path)
+            if is_real_guardian and authorization.get("task_id"):
+                from .views import _complete_inline_task
+
+                _complete_inline_task(authorization.get("task_id"), source="vault_delete", outcome=res)
+            return JsonResponse(res)
         relative_path = str(payload.get("path", relative_path)).strip()
         if not relative_path:
             return JsonResponse({"error": "path is required."}, status=400)
