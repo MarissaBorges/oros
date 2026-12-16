@@ -83,26 +83,36 @@ export function initRealtimeVoiceController({ store, lifeState, shell, hostSessi
     while (voiceQueue.length > 0) {
       const item = voiceQueue.shift();
       try {
-        const res = await fetch("/api/voice/speak", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: item.text }),
-        });
-        if (!res.ok) continue;
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        await new Promise((resolve) => {
-          const audio = new Audio(url);
+        let blobUrl = null;
+        let audioSrc = null;
+        const canStreamGet = item.text && item.text.length <= 1200;
+        if (canStreamGet) {
+          audioSrc = `/api/voice/speak/stream?text=${encodeURIComponent(item.text)}`;
+        } else {
+          const res = await fetch("/api/voice/speak", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: item.text }),
+          });
+          if (!res.ok) continue;
+          const blob = await res.blob();
+          blobUrl = URL.createObjectURL(blob);
+          audioSrc = blobUrl;
+        }
+
+        const playAudioSrc = (src, revokeOnDone) => new Promise((resolve) => {
+          const audio = new Audio(src);
           currentAudio = audio;
           let levelTimer = null;
           let settled = false;
+          let startedPlaying = false;
           try {
             const AudioContextType = window.AudioContext || window.webkitAudioContext;
             if (AudioContextType) {
               audioContext ||= new AudioContextType();
               const source = audioContext.createMediaElementSource(audio);
               const analyser = audioContext.createAnalyser();
-                analyser.fftSize = 2048;
+              analyser.fftSize = 2048;
               source.connect(analyser);
               analyser.connect(audioContext.destination);
               const samples = new Float32Array(analyser.fftSize);
@@ -113,21 +123,35 @@ export function initRealtimeVoiceController({ store, lifeState, shell, hostSessi
               }, 50);
             }
           } catch { /* Playback continues without a visual analyser. */ }
-          const finish = () => {
+          const finish = (ok) => {
             if (settled) return;
             settled = true;
             if (levelTimer) clearInterval(levelTimer);
             emitVoiceLevel("output", 0);
-            URL.revokeObjectURL(url);
+            if (revokeOnDone) URL.revokeObjectURL(revokeOnDone);
             currentAudio = null;
-            resolve();
+            resolve(ok);
           };
-          audio.onended = finish;
-          audio.onerror = finish;
-          audio.onpause = finish;
+          audio.onplaying = () => { startedPlaying = true; };
+          audio.onended = () => finish(true);
+          audio.onerror = () => finish(startedPlaying);
+          audio.onpause = () => finish(true);
           audioContext?.resume?.().catch(() => {});
-          audio.play().catch(finish);
+          audio.play().catch(() => finish(false));
         });
+
+        const played = await playAudioSrc(audioSrc, blobUrl);
+        if (!played && canStreamGet) {
+          const res = await fetch("/api/voice/speak", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: item.text }),
+          });
+          if (res.ok) {
+            const fallbackUrl = URL.createObjectURL(await res.blob());
+            await playAudioSrc(fallbackUrl, fallbackUrl);
+          }
+        }
       } catch {
         // ignore audio playback error when offline
       }
@@ -187,7 +211,10 @@ export function initRealtimeVoiceController({ store, lifeState, shell, hostSessi
     }
     if (st.active && !st.paused && lifeState) {
       const mapped =
-        rawState === "speaking" ? "speaking" : rawState === "thinking" ? "thinking" : "listening";
+        rawState === "speaking" ? "speaking"
+          : rawState === "thinking" ? "thinking"
+          : rawState === "error" ? "error"
+          : "listening";
       lifeState.set(mapped, { source: "VOICE", reason: `Realtime ${rawState}` });
     } else if (lifeState && ["listening", "thinking", "speaking"].includes(lifeState.getState())) {
       lifeState.set("idle", { source: "VOICE", reason: st.paused ? "Escuta pausada" : "Sessão encerrada" });
@@ -287,7 +314,10 @@ export function initRealtimeVoiceController({ store, lifeState, shell, hostSessi
             captionListeners.forEach((fn) => fn({ type: "state", state: stLower, active: Boolean(currentStatus?.active) }));
             if (currentStatus?.active && !currentStatus?.paused && lifeState) {
               const mapped =
-                stLower === "speaking" ? "speaking" : stLower === "thinking" ? "thinking" : "listening";
+                stLower === "speaking" ? "speaking"
+                  : stLower === "thinking" ? "thinking"
+                  : stLower === "error" ? "error"
+                  : "listening";
               lifeState.set(mapped, { source: "VOICE", reason: `Realtime ${stLower}` });
             }
           } else if (msg.event_type === "voice.profile_changed" && p.current) {
@@ -298,6 +328,12 @@ export function initRealtimeVoiceController({ store, lifeState, shell, hostSessi
             captionListeners.forEach((fn) => fn({ type: "error", message: sanitizeText(p.reason || msg.event_type) }));
           } else if (msg.event_type === "voice.display") {
             window.dispatchEvent(new CustomEvent("oros:display", { detail: p }));
+          } else if (msg.event_type === "voice.approval_required") {
+            captionListeners.forEach((fn) => fn({
+              type: "approval_required",
+              approvals: Array.isArray(p.approvals) ? p.approvals : [],
+              message: "Aprovação pendente no módulo Tasks.",
+            }));
           } else if (msg.event_type === "voice.barge_in") {
             stopSpeech();
           } else if (msg.event_type === "voice.error") {

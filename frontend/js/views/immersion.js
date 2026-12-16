@@ -189,7 +189,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         <div class="module-toolbar" style="position:relative;z-index:2;">
           <div class="chip-row">
             <span class="badge badge-accent">${remoteVoice ? "VOZ REMOTA · ESTE DISPOSITIVO" : "VOZ FULL-DUPLEX · PIPEWIRE"}</span>
-            <span class="badge">FASTER-WHISPER + ${esc(s.prefs.ttsVoice || "VOZ CONFIGURADA")}</span>
+            <span class="badge">${esc((s.prefs.asrEngine || "faster-whisper") === "nemotron" ? "NEMOTRON 0.6B STREAMING" : "FASTER-WHISPER")} + ${esc(s.prefs.ttsVoice || "VOZ CONFIGURADA")}</span>
           </div>
           <div class="chip-row">
             <button type="button" id="imm-show-all" class="btn btn-sm">Exibir 4 Quadrantes</button>
@@ -455,9 +455,18 @@ export function render(container, { store, lifeState, shell, esc }) {
       immFxCtrl?.pulseBurst();
       draw();
       try {
-        const res = await apiPost("/api/chat", { message: text });
+        const res = await apiPost("/api/chat", { message: text, origin: "immersion" });
         lastOrosLine = res?.answer || "Não recebi resposta do orquestrador, Senhor.";
         if (res?.presentation) window.dispatchEvent(new CustomEvent("oros:display", { detail: res.presentation }));
+        if (Array.isArray(res?.pending_approvals) && res.pending_approvals.length) {
+          shell?.notifyUser?.({
+            title: "Aprovação Guardian pendente",
+            detail: "Aprove ou rejeite a ação no módulo Tasks.",
+            module: "Tasks",
+            statusLabel: "Aguardando",
+            level: "warning",
+          });
+        }
       } catch (err) {
         lastOrosLine = `Não consegui falar com o backend, Senhor (${String(err?.message || err).slice(0, 120)}). Nada foi processado.`;
       }
@@ -584,6 +593,21 @@ export function render(container, { store, lifeState, shell, esc }) {
       lastOrosLine = "Processando sua solicitação…";
       hiddenSlots.delete("br");
       draw();
+      return;
+    }
+    if (ev?.type === "approval_required") {
+      const feedback = container.querySelector("#imm-voice-feedback");
+      const names = (ev.approvals || []).map((a) => a.title || a.action || a.task_id).filter(Boolean).slice(0, 2).join(", ");
+      if (feedback) {
+        feedback.textContent = names ? `Aprovação pendente em Tasks: ${names}` : (ev.message || "Aprovação pendente em Tasks.");
+        feedback.classList.remove("hidden");
+      }
+      shell?.notifyUser?.({
+        title: "Aprovação pendente",
+        detail: names || "Confirme a tarefa solicitada por voz no módulo Tasks.",
+        module: "Tasks",
+        level: "warning",
+      });
       return;
     }
     if (ev?.type === "llm_chunk") {

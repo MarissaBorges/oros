@@ -1204,8 +1204,16 @@ export function render(container, { store, lifeState, shell, esc }) {
       }
       let reply = "";
       try {
-        const res = await apiPost("/api/chat", { message: val });
+        const res = await apiPost("/api/chat", { message: val, origin: "dashboard" });
         reply = res?.answer || `Comando "${val}" processado, ${operatorName}.`;
+        if (Array.isArray(res?.pending_approvals) && res.pending_approvals.length) {
+          shell?.notifyUser?.({
+            title: "Aprovação pendente em Tasks",
+            detail: "A operação aguarda sua aprovação para ser executada.",
+            module: "Tasks",
+            level: "warning",
+          });
+        }
       } catch {
         reply = `Comando "${val}" registrado localmente, ${operatorName} (backend offline).`;
       }

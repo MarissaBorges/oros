@@ -155,6 +155,7 @@ export function render(container, { store, lifeState, shell, esc }) {
                       </div>
                       <p style="margin:0;font-size:var(--text-sm);line-height:1.55;white-space:pre-wrap;">${esc(m.text)}</p>
                       ${m.researchSemantics === "unavailable" ? `<p class="badge" style="margin-top:8px;">FONTES INDISPONÍVEIS</p>` : ""}
+                      ${m.pendingApprovals?.length ? `<div class="panel-quiet" style="margin-top:8px;border-color:var(--state-warning);"><span class="kicker" style="color:var(--state-warning);">Aprovação pendente no módulo Tasks (${m.pendingApprovals.length})</span><div style="margin-top:4px;font-size:var(--text-xs);">${m.pendingApprovals.map((a) => esc(a.action || a.title || a.task_id || a.id)).join(" · ")} · <a href="#/tasks">Abrir Tasks</a></div></div>` : ""}
                       ${m.sources?.length ? `<div class="panel-quiet" style="margin-top:8px;"><span class="kicker">Referências consultadas</span>${m.sources.map((s, i) => /^https?:\/\//i.test(s.url || "") ? `<div><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">[${i + 1}] ${esc(s.title || s.url)}</a></div>` : "").join("")}</div>` : ""}
                     </div>`
                     )
@@ -280,6 +281,7 @@ export function render(container, { store, lifeState, shell, esc }) {
       abortController = new AbortController();
       let finalAnswer = "";
       let finalSources = [];
+      let pendingApprovals = [];
       let researchSemantics = "";
       let terminalReceived = false;
 
@@ -298,7 +300,7 @@ export function render(container, { store, lifeState, shell, esc }) {
 
         await streamPostSse(
           "/api/chat/stream",
-          { message: text, conversation_id: active.backendId || undefined },
+          { message: text, conversation_id: active.backendId || undefined, origin: "chat" },
           {
             signal: abortController.signal,
             onEvent: (eventName, payload) => {
@@ -318,6 +320,7 @@ export function render(container, { store, lifeState, shell, esc }) {
                 terminalReceived = true;
                 finalAnswer = payload?.answer || liveStreamText || "";
                 finalSources = payload?.sources || [];
+                pendingApprovals = Array.isArray(payload?.pending_approvals) ? payload.pending_approvals : [];
                 researchSemantics = payload?.research_semantics || "";
                 if (payload?.conversation_id) active.backendId = payload.conversation_id;
               } else if (type === "error" && payload?.error) {
@@ -333,9 +336,11 @@ export function render(container, { store, lifeState, shell, esc }) {
           const fallbackRes = await apiPost("/api/chat", {
             message: text,
             conversation_id: active.backendId || undefined,
+            origin: "chat",
           });
           finalAnswer = fallbackRes?.answer || generateOfflineFallback(text, store);
           finalSources = fallbackRes?.sources || [];
+          pendingApprovals = Array.isArray(fallbackRes?.pending_approvals) ? fallbackRes.pending_approvals : [];
           researchSemantics = fallbackRes?.research_semantics || "";
           if (fallbackRes?.conversation_id) active.backendId = fallbackRes.conversation_id;
         } catch {
@@ -348,7 +353,16 @@ export function render(container, { store, lifeState, shell, esc }) {
       liveStreamText = "";
       liveAckText = "";
       active.messages.push({ role: "oros", time: new Date().toTimeString().slice(0, 5), text: finalAnswer,
-        sources: finalSources, researchSemantics });
+        sources: finalSources, pendingApprovals, researchSemantics });
+      if (pendingApprovals.length) {
+        shell?.notifyUser?.({
+          title: "Aprovação Guardian pendente",
+          detail: "Abra o módulo Tasks para aprovar e executar a ação solicitada.",
+          module: "Tasks",
+          statusLabel: "Aguardando",
+          level: "warning",
+        });
+      }
       lifeState.set("communicating", { source: "ORCHESTRATOR", reason: "Resposta entregue", durationMs: 1200 });
       store.emitEvent("ORCHESTRATOR", "chat.turn_completed", { thread: active.id }, 142.0);
       store.save();
