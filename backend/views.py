@@ -131,6 +131,34 @@ def _guardian_allows(
     return guardian.authorize(action, resource)
 
 
+def _authorize_or_reject(
+    guardian: Guardian,
+    action: str,
+    resource: str,
+    approval_id: str,
+    *,
+    handler_name: str | None = None,
+    handler_args: dict | None = None,
+    origin: str = "api",
+    title: str = "",
+) -> tuple[dict, JsonResponse | None]:
+    auth = _guardian_allows(
+        guardian,
+        action,
+        resource,
+        approval_id,
+        handler_name=handler_name,
+        handler_args=handler_args,
+        origin=origin,
+        title=title,
+    )
+    if auth.get("blocked"):
+        return auth, JsonResponse({"ok": False, "blocked": True, "error": auth.get("reason")}, status=403)
+    if not auth["allowed"]:
+        return auth, JsonResponse({"ok": False, "requires_approval": True, "approval": auth}, status=202)
+    return auth, None
+
+
 def _complete_inline_task(task_id: str | None, *, source: str, outcome: dict) -> None:
     """When an inline retry consumes a Task-bound Guardian approval, record completion+evidence."""
     if not task_id:
@@ -627,7 +655,7 @@ def desktop_focus(request):
         address = win["address"] if win else ""
     if not address:
         return JsonResponse({"ok": False, "error": "Window address or match query is required."}, status=400)
-    authorization = _guardian_allows(
+    authorization, denied = _authorize_or_reject(
         Guardian(),
         f"focus window {query or address}",
         address,
@@ -636,10 +664,8 @@ def desktop_focus(request):
         handler_args={"op": "focus_window", "focus_window": query or address, "match": query},
         origin="desktop",
     )
-    if authorization.get("blocked"):
-        return JsonResponse({"ok": False, "blocked": True, "error": authorization.get("reason")}, status=403)
-    if not authorization["allowed"]:
-        return JsonResponse({"ok": False, "requires_approval": True, "approval": authorization}, status=202)
+    if denied is not None:
+        return denied
     res = focus_window(address)
     _complete_inline_task(authorization.get("task_id"), source="desktop_focus", outcome=res)
     return JsonResponse(res, status=200 if res.get("ok") else 400)
@@ -654,7 +680,7 @@ def desktop_open(request):
     if not url:
         return JsonResponse({"error": "URL is required."}, status=400)
     match = str(payload.get("match", "")).strip()
-    authorization = _guardian_allows(
+    authorization, denied = _authorize_or_reject(
         Guardian(),
         "open browser",
         url,
@@ -663,10 +689,8 @@ def desktop_open(request):
         handler_args={"op": "open_url", "url": url, "match": match},
         origin="desktop",
     )
-    if authorization.get("blocked"):
-        return JsonResponse({"ok": False, "blocked": True, "error": authorization.get("reason")}, status=403)
-    if not authorization["allowed"]:
-        return JsonResponse({"ok": False, "requires_approval": True, "approval": authorization}, status=202)
+    if denied is not None:
+        return denied
     existing = find_window(match) if match else None
     if existing:
         focus_result = focus_window(existing["address"])
@@ -693,7 +717,7 @@ def browser_navigate(request):
     port = payload.get("port")
     if not url:
         return JsonResponse({"error": "URL is required."}, status=400)
-    authorization = _guardian_allows(
+    authorization, denied = _authorize_or_reject(
         Guardian(),
         "open browser",
         url,
@@ -702,10 +726,8 @@ def browser_navigate(request):
         handler_args={"op": "open_url", "url": url},
         origin="browser",
     )
-    if authorization.get("blocked"):
-        return JsonResponse({"ok": False, "blocked": True, "error": authorization.get("reason")}, status=403)
-    if not authorization["allowed"]:
-        return JsonResponse({"ok": False, "requires_approval": True, "approval": authorization}, status=202)
+    if denied is not None:
+        return denied
     if port:
         result = navigate_existing_browser(int(port), url)
     else:
@@ -968,6 +990,37 @@ def vault_frontmatter(request):
         return JsonResponse({"ok": False, "error": str(exc)}, status=400)
 
 
+def _format_research_output(query: str, session, max_results: int, save_to_vault: bool) -> dict:
+    results = [
+        {
+            "title": src.title,
+            "url": src.url,
+            "snippet": src.snippet or src.text[:300],
+            "source": src.source,
+        }
+        for src in session.sources[:max_results]
+    ]
+    extracted = [
+        {
+            "ok": True,
+            "url": src.url,
+            "title": src.title,
+            "text": src.text,
+            "snippet": src.snippet,
+            "isolated_record": src.isolated_record,
+            "source": src.source,
+        }
+        for src in session.sources
+    ]
+    report = None
+    if save_to_vault:
+        try:
+            report = create_report(query, results, _vault().root)
+        except Exception:
+            report = None
+    return {"results": results, "extracted": extracted, "report": report}
+
+
 @csrf_exempt
 def research(request):
     if request.method != "POST":
@@ -985,42 +1038,14 @@ def research(request):
         session = runtime.execute(session_id)
         _save_research_session(session)
 
-        results = [
-            {
-                "title": src.title,
-                "url": src.url,
-                "snippet": src.snippet or src.text[:300],
-                "source": src.source,
-            }
-            for src in session.sources[:max_results]
-        ]
-        extracted = [
-            {
-                "ok": True,
-                "url": src.url,
-                "title": src.title,
-                "text": src.text,
-                "snippet": src.snippet,
-                "isolated_record": src.isolated_record,
-                "source": src.source,
-            }
-            for src in session.sources
-        ]
-        report = None
-        if save_to_vault:
-            try:
-                report = create_report(query, results, _vault().root)
-            except Exception:
-                report = None
+        formatted = _format_research_output(query, session, max_results, save_to_vault)
         return JsonResponse({
             "ok": True,
             "query": query,
             "session_id": session_id,
-            "results": results,
-            "extracted": extracted,
-            "report": report,
+            **formatted,
             "evidence_graph": session.evidence_graph,
-            "warning": "A fonte web não retornou resultados para essa consulta." if not results else "",
+            "warning": "A fonte web não retornou resultados para essa consulta." if not formatted["results"] else "",
             "runtime": "oros_research_runtime",
         })
     except Exception as exc:
@@ -1089,36 +1114,7 @@ def research_stream(request):
                     # Adiciona campos esperados pelo frontend (results/extracted/report)
                     session = runtime._sessions[session_id]
                     _save_research_session(session)
-                    results = [
-                        {
-                            "title": src.title,
-                            "url": src.url,
-                            "snippet": src.snippet or src.text[:300],
-                            "source": src.source,
-                        }
-                        for src in session.sources[:max_results]
-                    ]
-                    extracted = [
-                        {
-                            "ok": True,
-                            "url": src.url,
-                            "title": src.title,
-                            "text": src.text,
-                            "snippet": src.snippet,
-                            "isolated_record": src.isolated_record,
-                            "source": src.source,
-                        }
-                        for src in session.sources
-                    ]
-                    report = None
-                    if save_to_vault:
-                        try:
-                            report = create_report(query, results, _vault().root)
-                        except Exception:
-                            report = None
-                    payload_out["results"] = results
-                    payload_out["extracted"] = extracted
-                    payload_out["report"] = report
+                    payload_out.update(_format_research_output(query, session, max_results, save_to_vault))
                     payload_out["warning"] = (
                         "Nenhuma fonte disponível." if session.semantics == "unavailable"
                         else "Fontes consultadas sem resultados." if session.semantics == "empty"
@@ -1160,7 +1156,7 @@ def code_task(request):
         if not prompt:
             return JsonResponse({"error": "Task prompt is required for Antigravity CLI."}, status=400)
         mode = str(payload.get("mode", "accept-edits")).strip() or "accept-edits"
-        authorization = _guardian_allows(
+        authorization, denied = _authorize_or_reject(
             Guardian(), f"run agy {prompt}", project,
             str(payload.get("approval_id", "")).strip(),
             handler_name="antigravity_task",
@@ -1168,10 +1164,8 @@ def code_task(request):
             origin="projects",
             title=f"Antigravity: {prompt[:80]}",
         )
-        if authorization.get("blocked"):
-            return JsonResponse({"ok": False, "blocked": True, "error": authorization.get("reason")}, status=403)
-        if not authorization["allowed"]:
-            return JsonResponse({"ok": False, "requires_approval": True, "approval": authorization}, status=202)
+        if denied is not None:
+            return denied
         if payload.get("background"):
             res = submit_agy_job(prompt, project, mode=mode)
             _complete_inline_task(authorization.get("task_id"), source="code_task", outcome=res)
@@ -1205,9 +1199,8 @@ def code_task(request):
 
     tokens = split_command_tokens(command)
     head = tokens[0].rsplit("/", 1)[-1] if tokens and "/" in tokens[0] else (tokens[0] if tokens else "")
-    guardian = Guardian()
-    authorization = _guardian_allows(
-        guardian,
+    authorization, denied = _authorize_or_reject(
+        Guardian(),
         f"run {task or command}",
         str(project_path),
         str(payload.get("approval_id", "")).strip(),
@@ -1215,10 +1208,8 @@ def code_task(request):
         handler_args={"command": head, "args": tokens[1:], "working_dir": str(project_path), "timeout_seconds": float(payload.get("timeout", 300)), "max_output_bytes": 262144},
         origin="projects",
     )
-    if authorization.get("blocked"):
-        return JsonResponse({"ok": False, "blocked": True, "error": authorization.get("reason")}, status=403)
-    if not authorization["allowed"]:
-        return JsonResponse({"ok": False, "requires_approval": True, "approval": authorization}, status=202)
+    if denied is not None:
+        return denied
     res = {"ok": True, "project": str(project_path), "command": command, **run_command(command, str(project_path), int(payload.get("timeout", 300)))}
     _complete_inline_task(authorization.get("task_id"), source="code_task", outcome=res)
     return JsonResponse(res)
@@ -1243,7 +1234,7 @@ def code_agy(request):
 
     # AUD-01/03: agy writes code with accept-edits by default — same
     # pending-then-consume gate as terminal. GET stays a status probe.
-    authorization = _guardian_allows(
+    authorization, denied = _authorize_or_reject(
         Guardian(),
         f"run agy {prompt}",
         project,
@@ -1253,10 +1244,8 @@ def code_agy(request):
         origin="projects",
         title=f"Antigravity: {prompt[:80]}",
     )
-    if authorization.get("blocked"):
-        return JsonResponse({"ok": False, "blocked": True, "error": authorization.get("reason")}, status=403)
-    if not authorization["allowed"]:
-        return JsonResponse({"ok": False, "requires_approval": True, "approval": authorization}, status=202)
+    if denied is not None:
+        return denied
 
     if payload.get("background"):
         res = submit_agy_job(prompt, project, mode=mode, model=model, effort=effort, timeout=timeout)
@@ -1564,9 +1553,8 @@ def terminal_run(request):
         return JsonResponse({"ok": False, "error": blocked_err}, status=403)
     tokens = split_command_tokens(command)
     head = tokens[0].rsplit("/", 1)[-1] if tokens and "/" in tokens[0] else (tokens[0] if tokens else "")
-    guardian = Guardian()
-    authorization = _guardian_allows(
-        guardian,
+    authorization, denied = _authorize_or_reject(
+        Guardian(),
         action,
         working_dir,
         approval_id,
@@ -1574,10 +1562,8 @@ def terminal_run(request):
         handler_args={"command": head, "args": tokens[1:], "working_dir": working_dir, "timeout_seconds": float(timeout), "max_output_bytes": 262144},
         origin="terminal",
     )
-    if authorization.get("blocked"):
-        return JsonResponse({"ok": False, "blocked": True, "error": authorization.get("reason")}, status=403)
-    if not authorization["allowed"]:
-        return JsonResponse({"ok": False, "requires_approval": True, "approval": authorization}, status=202)
+    if denied is not None:
+        return denied
     res = run_command(command, working_dir, timeout)
     _complete_inline_task(authorization.get("task_id"), source="terminal_run", outcome=res)
     return JsonResponse(res)
@@ -1780,22 +1766,34 @@ def research_attach(request):
         connection.close()
 
 
-@csrf_exempt
-def chat(request):
+def _parse_chat_request(request) -> tuple[dict | None, JsonResponse | None]:
     if request.method != "POST":
-        return JsonResponse({"error": "Use POST."}, status=405)
+        return None, JsonResponse({"error": "Use POST."}, status=405)
     payload = _json(request)
     question = str(payload.get("message", "")).strip()
     if not question:
-        return JsonResponse({"error": "A mensagem é obrigatória."}, status=400)
+        return None, JsonResponse({"error": "A mensagem é obrigatória."}, status=400)
     conversation_id = payload.get("conversation_id")
-    history = payload.get("history") or _load_db_history(conversation_id)
-    voice_mode = bool(payload.get("voice_mode", False))
-    model = str(payload.get("model", "")).strip()
-    origin = str(payload.get("origin") or "chat").strip() or "chat"
+    return {
+        "question": question,
+        "conversation_id": conversation_id,
+        "history": payload.get("history") or _load_db_history(conversation_id),
+        "voice_mode": bool(payload.get("voice_mode", False)),
+        "model": str(payload.get("model", "")).strip(),
+        "origin": str(payload.get("origin") or "chat").strip() or "chat",
+    }, None
 
-    result = _run_chat_turn(question, conversation_id, history, voice_mode, model, origin=origin)
-    saved_id = _persist_chat_turn(result.get("conversation_id") or conversation_id, question, result)
+
+@csrf_exempt
+def chat(request):
+    parsed, err = _parse_chat_request(request)
+    if err is not None:
+        return err
+    result = _run_chat_turn(
+        parsed["question"], parsed["conversation_id"], parsed["history"],
+        parsed["voice_mode"], parsed["model"], origin=parsed["origin"],
+    )
+    saved_id = _persist_chat_turn(result.get("conversation_id") or parsed["conversation_id"], parsed["question"], result)
     if saved_id is not None:
         result["conversation_id"] = saved_id
     return JsonResponse(result)
@@ -1804,17 +1802,15 @@ def chat(request):
 @csrf_exempt
 def chat_stream(request):
     """Server-Sent Events endpoint streaming live orchestrator steps and final answer."""
-    if request.method != "POST":
-        return JsonResponse({"error": "Use POST."}, status=405)
-    payload = _json(request)
-    question = str(payload.get("message", "")).strip()
-    if not question:
-        return JsonResponse({"error": "A mensagem é obrigatória."}, status=400)
-    conversation_id = payload.get("conversation_id")
-    history = payload.get("history") or _load_db_history(conversation_id)
-    voice_mode = bool(payload.get("voice_mode", False))
-    model = str(payload.get("model", "")).strip()
-    origin = str(payload.get("origin") or "chat").strip() or "chat"
+    parsed, err = _parse_chat_request(request)
+    if err is not None:
+        return err
+    question = parsed["question"]
+    conversation_id = parsed["conversation_id"]
+    history = parsed["history"]
+    voice_mode = parsed["voice_mode"]
+    model = parsed["model"]
+    origin = parsed["origin"]
 
     events: queue.Queue[dict | None] = queue.Queue()
 

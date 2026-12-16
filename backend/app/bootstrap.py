@@ -630,6 +630,13 @@ def _register_lifecycle_actions_and_handlers(
     )
 
 
+def _resolve_session_dir(resolved_db: Path, explicit: Path | str | None, default_name: str) -> Path:
+    if explicit is not None:
+        return Path(explicit)
+    base = resolved_db.parent.parent if resolved_db.parent.name == "database" else resolved_db.parent
+    return base / default_name
+
+
 def create_application(
     *,
     db_path: Path | None = None,
@@ -650,19 +657,8 @@ def create_application(
     """Assemble and optionally start an isolated OrosApplication instance."""
     resolved_db = Path(db_path) if db_path is not None else DEFAULT_DB_PATH
     resolved_logs = Path(log_dir) if log_dir is not None else DEFAULT_LOG_DIR
-    if research_sessions_dir is not None:
-        resolved_research_dir = Path(research_sessions_dir)
-    elif resolved_db.parent.name == "database":
-        resolved_research_dir = resolved_db.parent.parent / "research_session"
-    else:
-        resolved_research_dir = resolved_db.parent / "research_session"
-
-    if antigravity_sessions_dir is not None:
-        resolved_agy_dir = Path(antigravity_sessions_dir)
-    elif resolved_db.parent.name == "database":
-        resolved_agy_dir = resolved_db.parent.parent / "antigravity_sessions"
-    else:
-        resolved_agy_dir = resolved_db.parent / "antigravity_sessions"
+    resolved_research_dir = _resolve_session_dir(resolved_db, research_sessions_dir, "research_session")
+    resolved_agy_dir = _resolve_session_dir(resolved_db, antigravity_sessions_dir, "antigravity_sessions")
 
     db = SQLiteDatabase(resolved_db)
     # Use the main SQLite database for Knowledge Core by default (tables are in the same file)
