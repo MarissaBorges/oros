@@ -909,7 +909,10 @@ class RunShellTool(_OrosTool):
         if blocked:
             return ToolResult(tool_name=self.tool_id, content=_dump({"ok": False, "error": blocked}), success=False)
         config = load_config()
-        if not is_allowed_directory(working_dir, config["allowed_shell_dirs"]):
+        if not is_allowed_directory(
+            working_dir,
+            config.get("allowed_shell_dirs") or ["/home/borges/dev", "/home/borges/minha-mente"],
+        ):
             return ToolResult(
                 tool_name=self.tool_id,
                 content=_dump({"ok": False, "error": "Working directory is outside the OROS allowlist"}),

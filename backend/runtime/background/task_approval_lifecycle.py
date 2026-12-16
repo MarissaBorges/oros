@@ -39,6 +39,7 @@ class SentinelMaintenanceArgs(BaseContract):
 
 _NOTIFIED_LOCK = threading.Lock()
 _NOTIFIED_TASK_IDS: set[str] = set()
+_REQUEST_LOCK = threading.Lock()
 
 
 def _resolve_app(app: Any | None = None) -> Any:
@@ -135,7 +136,7 @@ def request_task_approval(
         }
 
     normalized_args, args_sha256 = canonical_args_digest(handler_name, handler_args, resource)
-    dedup_key = f"{origin}:{handler_name}:{args_sha256}"
+    dedup_key = f"{handler_name}:{args_sha256}"
 
     if outcome.decision in {"allowed_default", "allowed_by_rule"} and not require_approval:
         auth = g.authorize(
@@ -151,79 +152,80 @@ def request_task_approval(
     application = _resolve_app(app)
     runtime = application.background_runtime
 
-    # Deduplicate against already-pending AWAITING_APPROVAL tasks with valid Guardian rows.
-    now = time.time()
-    for existing in runtime.list_tasks(state=TaskState.AWAITING_APPROVAL):
-        if existing.metadata.get("dedup_key") != dedup_key:
-            continue
-        gid = str(existing.metadata.get("guardian_id") or "").strip()
-        row = g.get(gid) if gid else None
-        if row and row["status"] == "pending" and (row.get("expires_at") is None or float(row["expires_at"]) > now):
-            return {
-                "id": row["id"],
-                "task_id": existing.id,
-                "risk_level": row["risk_level"],
-                "permission": outcome.permission.value,
-                "status": "pending",
-                "allowed": False,
-                "blocked": False,
-                "reason": row.get("reason") or outcome.reason,
-                "expires_at": row.get("expires_at"),
-                "origin": origin,
-                "tool_name": handler_name,
-                "handler_args": normalized_args,
-                "deduplicated": True,
-            }
+    # Serialize pending check+create across concurrent & cross-channel callers.
+    with _REQUEST_LOCK:
+        now = time.time()
+        for existing in runtime.list_tasks(state=TaskState.AWAITING_APPROVAL):
+            if existing.metadata.get("dedup_key") != dedup_key:
+                continue
+            gid = str(existing.metadata.get("guardian_id") or "").strip()
+            row = g.get(gid) if gid else None
+            if row and row["status"] == "pending" and (row.get("expires_at") is None or float(row["expires_at"]) > now):
+                return {
+                    "id": row["id"],
+                    "task_id": existing.id,
+                    "risk_level": row["risk_level"],
+                    "permission": outcome.permission.value,
+                    "status": "pending",
+                    "allowed": False,
+                    "blocked": False,
+                    "reason": row.get("reason") or outcome.reason,
+                    "expires_at": row.get("expires_at"),
+                    "origin": existing.origin or origin,
+                    "tool_name": handler_name,
+                    "handler_args": normalized_args,
+                    "deduplicated": True,
+                }
 
-    task = Task(
-        description=title or action,
-        origin=origin,
-        priority=priority,
-        required_permissions=[outcome.permission],
-        required_resources={"exclusive_keys": ["tasks-module-serial"], "cpu_slots": 1},
-        session_id=session_id,
-        metadata={
-            "title": title or action,
-            "project": resource or "oros",
-            "origin": origin,
-            "conversation_id": conversation_id,
-            "handler_permission": outcome.permission.value,
-            "args_sha256": args_sha256,
-        },
-    )
-    created_task, _ = runtime.create_awaiting_approval_task(
-        task,
-        handler_name=handler_name,
-        handler_args=normalized_args,
-        dedup_key=dedup_key,
-        recoverable=True,
-        idempotent=False,
-        pausable=True,
-    )
-    try:
-        auth = g.authorize(
-            action,
-            resource,
-            reason=f"{origin}:{outcome.permission.value}",
-            require_approval=True,
-            task_id=created_task.id,
-            tool_name=handler_name,
-            handler_args=normalized_args,
+        task = Task(
+            description=title or action,
             origin=origin,
-            conversation_id=conversation_id,
+            priority=priority,
+            required_permissions=[outcome.permission],
+            required_resources={"exclusive_keys": ["tasks-module-serial"], "cpu_slots": 1},
+            session_id=session_id,
+            metadata={
+                "title": title or action,
+                "project": resource or "oros",
+                "origin": origin,
+                "conversation_id": conversation_id,
+                "handler_permission": outcome.permission.value,
+                "args_sha256": args_sha256,
+            },
         )
-    except Exception:
+        created_task, _ = runtime.create_awaiting_approval_task(
+            task,
+            handler_name=handler_name,
+            handler_args=normalized_args,
+            dedup_key=dedup_key,
+            recoverable=True,
+            idempotent=False,
+            pausable=True,
+        )
         try:
-            runtime.cancel_task(created_task.id, reason="guardian_record_failed")
+            auth = g.authorize(
+                action,
+                resource,
+                reason=f"{origin}:{outcome.permission.value}",
+                require_approval=True,
+                task_id=created_task.id,
+                tool_name=handler_name,
+                handler_args=normalized_args,
+                origin=origin,
+                conversation_id=conversation_id,
+            )
         except Exception:
-            pass
-        raise
+            try:
+                runtime.cancel_task(created_task.id, reason="guardian_record_failed")
+            except Exception:
+                pass
+            raise
 
-    application.context.tasks.update_metadata(
-        created_task.id,
-        {"guardian_id": auth["id"], "expires_at": auth.get("expires_at")},
-    )
-    return {**auth, "task_id": created_task.id}
+        application.context.tasks.update_metadata(
+            created_task.id,
+            {"guardian_id": auth["id"], "expires_at": auth.get("expires_at")},
+        )
+        return {**auth, "task_id": created_task.id}
 
 
 def approve_and_enqueue_task(
@@ -308,6 +310,8 @@ def approve_and_enqueue_task(
         args_sha256=row.get("args_sha256") or None,
     )
     if not consumed:
+        if gateway_approval_id:
+            application.approval_manager.revoke(gateway_approval_id)
         return {"ok": False, "error": "Aprovação expirou, foi revogada ou já foi consumida"}, 409
 
     try:
@@ -318,6 +322,8 @@ def approve_and_enqueue_task(
         )
     except Exception as exc:
         g.refund_consumed(record_id, row["action"], row["resource"])
+        if gateway_approval_id:
+            application.approval_manager.revoke(gateway_approval_id)
         try:
             application.background_runtime.revert_to_awaiting_approval(task.id, reason=f"enqueue_error:{exc}")
         except Exception:
@@ -326,6 +332,8 @@ def approve_and_enqueue_task(
 
     if not enqueued:
         g.refund_consumed(record_id, row["action"], row["resource"])
+        if gateway_approval_id:
+            application.approval_manager.revoke(gateway_approval_id)
         try:
             application.background_runtime.revert_to_awaiting_approval(task.id, reason="enqueue_rejected")
         except Exception:
@@ -438,7 +446,12 @@ def record_task_outcome_to_origin(app: Any, task: Task) -> None:
         except (sqlite3.Error, ValueError, TypeError):
             pass
 
-    if task.session_id:
+    deliver_to_session = bool(
+        task.metadata.get("guardian_id")
+        or task.metadata.get("handler_name")
+        or task.origin in {"chat", "immersion", "immersion_voice", "remote_voice", "wake_daemon", "dashboard"}
+    )
+    if task.session_id and deliver_to_session:
         try:
             msgs = app.context.conversations.get_messages(task.session_id, limit=20)
             if not any((m.get("metadata") or {}).get("task_id") == task.id and (m.get("metadata") or {}).get("origin_task_completion") for m in msgs):

@@ -246,7 +246,21 @@ class BackgroundExecutionRuntime:
             from backend.guardian import Guardian
 
             guardian = Guardian()
-        guardian.expire_stale()
+        all_tasks = self.list_tasks()
+        existing_ids = {t.id for t in all_tasks}
+        terminal_ids = {t.id for t in all_tasks if t.state in _TERMINAL_STATES}
+        if hasattr(guardian, "reconcile"):
+            guardian.reconcile(existing_task_ids=existing_ids, terminal_task_ids=terminal_ids)
+        elif hasattr(guardian, "expire_stale"):
+            guardian.expire_stale()
+        db_obj = getattr(self.context.tasks, "db", None)
+        if db_obj is not None:
+            try:
+                from backend.autonomy.permissions.approval_manager import ApprovalManager
+
+                ApprovalManager(db_obj).reconcile_stale()
+            except Exception:
+                pass
         cancelled_ids: list[str] = []
         now = time.time()
         for task in self.list_tasks(state=TaskState.AWAITING_APPROVAL):
@@ -259,7 +273,13 @@ class BackgroundExecutionRuntime:
                 reason = "approval_missing"
             elif row["status"] in {"expired", "rejected", "revoked", "blocked"}:
                 reason = f"approval_{row['status']}"
-            elif row["status"] == "pending" and row.get("expires_at") is not None and float(row["expires_at"]) <= now:
+            elif row["status"] == "consumed":
+                # If Guardian was consumed but task never reached RUNNING, fail closed (do not auto-retry).
+                history = self.context.tasks.state_history(task.id)
+                entered_running = any(h.get("to_state") == TaskState.RUNNING.value for h in history)
+                if not entered_running:
+                    reason = "approval_consumed_before_enqueue"
+            elif row["status"] == "pending" and (row.get("expires_at") is None or float(row["expires_at"]) <= now):
                 reason = "approval_expired"
             if not reason:
                 continue

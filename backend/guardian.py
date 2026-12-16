@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import threading
 import time
 import uuid
 from typing import Any
@@ -61,34 +62,40 @@ def canonical_args_digest(
 
 
 class Guardian:
+    _schema_lock = threading.RLock()
+
     def __init__(self, db_path: Path | None = None) -> None:
         self.db_path = Path(db_path) if db_path is not None else AUDIT_DB
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        connection = self._connection()
-        connection.execute("""
-            CREATE TABLE IF NOT EXISTS guardian_audit (
-                id TEXT PRIMARY KEY,
-                risk_level INTEGER NOT NULL,
-                action TEXT NOT NULL,
-                resource TEXT NOT NULL,
-                status TEXT NOT NULL,
-                reason TEXT,
-                created_at REAL NOT NULL,
-                resolved_at REAL,
-                expires_at REAL,
-                approved_by TEXT,
-                revoked_by TEXT
-            )
-        """)
-        # Migration for pre-existing databases: additive columns only.
-        # Rows predating this migration keep expires_at NULL and are
-        # treated as expired at consume time (safe default).
-        for column, ddl in _ADDED_COLUMNS.items():
-            present = {row[1] for row in connection.execute("PRAGMA table_info(guardian_audit)")}
-            if column not in present:
-                connection.execute(ddl)
-        connection.commit()
-        connection.close()
+        with Guardian._schema_lock:
+            connection = self._connection()
+            try:
+                connection.execute("""
+                    CREATE TABLE IF NOT EXISTS guardian_audit (
+                        id TEXT PRIMARY KEY,
+                        risk_level INTEGER NOT NULL,
+                        action TEXT NOT NULL,
+                        resource TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        reason TEXT,
+                        created_at REAL NOT NULL,
+                        resolved_at REAL,
+                        expires_at REAL,
+                        approved_by TEXT,
+                        revoked_by TEXT
+                    )
+                """)
+                present = {row[1] for row in connection.execute("PRAGMA table_info(guardian_audit)")}
+                for column, ddl in _ADDED_COLUMNS.items():
+                    if column not in present:
+                        try:
+                            connection.execute(ddl)
+                        except sqlite3.OperationalError as exc:
+                            if "duplicate column name" not in str(exc).lower():
+                                raise
+                connection.commit()
+            finally:
+                connection.close()
 
     def _connection(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.db_path, timeout=15)
@@ -445,18 +452,57 @@ class Guardian:
             connection.close()
 
     def expire_stale(self) -> int:
-        """Mark pending/approved rows past their TTL as expired (idempotent)."""
+        """Mark pending/approved rows past their TTL (or legacy NULL expires_at) as expired (idempotent)."""
         now = time.time()
         connection = self._connection()
         cursor = connection.execute(
-            "UPDATE guardian_audit SET status='expired', resolved_at=? "
-            "WHERE status IN ('pending','approved') AND expires_at IS NOT NULL AND expires_at <= ?",
+            "UPDATE guardian_audit SET status='expired', resolved_at=COALESCE(resolved_at, ?) "
+            "WHERE status IN ('pending','approved') AND (expires_at IS NULL OR expires_at <= ?)",
             (now, now),
         )
         connection.commit()
         count = cursor.rowcount
         connection.close()
         return max(count, 0)
+
+    def reconcile(
+        self,
+        *,
+        existing_task_ids: set[str] | None = None,
+        terminal_task_ids: set[str] | None = None,
+    ) -> dict[str, int]:
+        """Idempotently expire stale/legacy approvals and orphan task links without deleting audit history."""
+        expired_stale = self.expire_stale()
+        reconciled_orphans = 0
+        if existing_task_ids is not None or terminal_task_ids is not None:
+            now = time.time()
+            terminal = terminal_task_ids or set()
+            connection = self._connection()
+            try:
+                rows = connection.execute(
+                    "SELECT id, task_id, reason FROM guardian_audit "
+                    "WHERE status IN ('pending','approved') AND task_id IS NOT NULL AND task_id != ''"
+                ).fetchall()
+                to_expire: list[tuple[float, str, str]] = []
+                for rid, tid, reason in rows:
+                    clean_tid = str(tid or "").strip()
+                    if not clean_tid:
+                        continue
+                    if (existing_task_ids is not None and clean_tid not in existing_task_ids) or clean_tid in terminal:
+                        note = str(reason or "").strip()
+                        new_reason = note if "reconciled:" in note else (f"{note} [reconciled:orphan_or_terminal_task]" if note else "reconciled:orphan_or_terminal_task")
+                        to_expire.append((now, new_reason, str(rid)))
+                for now_ts, new_reason, rid in to_expire:
+                    cur = connection.execute(
+                        "UPDATE guardian_audit SET status='expired', resolved_at=COALESCE(resolved_at, ?), reason=? "
+                        "WHERE id=? AND status IN ('pending','approved')",
+                        (now_ts, new_reason, rid),
+                    )
+                    reconciled_orphans += cur.rowcount
+                connection.commit()
+            finally:
+                connection.close()
+        return {"expired_stale": expired_stale, "reconciled_orphans": reconciled_orphans}
 
     def refund_consumed(self, record_id: str, action: str, resource: str = "") -> bool:
         """Return a consumed approval to 'approved' if still within TTL.

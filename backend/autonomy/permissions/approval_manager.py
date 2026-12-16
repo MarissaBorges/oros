@@ -61,6 +61,16 @@ class ApprovalManager:
             )
             return cursor.rowcount == 1
 
+    def revoke(self, approval_id: str) -> bool:
+        """Invalidate a pending or unused approved gateway token."""
+        with self._db.transaction() as conn:
+            cursor = conn.execute(
+                "UPDATE action_approvals SET status='rejected',resolved_at=COALESCE(resolved_at, ?) "
+                "WHERE id=? AND status IN ('pending','approved')",
+                (time.time(), approval_id),
+            )
+            return cursor.rowcount == 1
+
     def consume(self, approval_id: str, name: str, domain: str, level: PermissionLevel, args: dict[str, Any], task_id: str) -> bool:
         fingerprint = action_fingerprint(name, domain, level, args, task_id)
         with self._db.transaction() as conn:
@@ -77,3 +87,18 @@ class ApprovalManager:
                 (time.time(),),
             ).fetchall()
             return [{**dict(row), "arguments": json.loads(row["arguments_json"])} for row in rows]
+
+    def reconcile_stale(self) -> dict[str, int]:
+        """Idempotently reject TTL-elapsed or orphan/terminal-task gateway tokens preserving audit rows."""
+        now = time.time()
+        with self._db.transaction() as conn:
+            cursor = conn.execute(
+                "UPDATE action_approvals SET status='rejected', resolved_at=COALESCE(resolved_at, ?) "
+                "WHERE status IN ('pending','approved') AND ("
+                "expires_at IS NULL OR expires_at <= ? "
+                "OR NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = action_approvals.task_id) "
+                "OR EXISTS (SELECT 1 FROM tasks t WHERE t.id = action_approvals.task_id AND t.state IN ('completed','failed','cancelled'))"
+                ")",
+                (now, now),
+            )
+            return {"expired_tokens": cursor.rowcount}

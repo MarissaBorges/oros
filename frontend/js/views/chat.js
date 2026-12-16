@@ -155,7 +155,7 @@ export function render(container, { store, lifeState, shell, esc }) {
                       </div>
                       <p style="margin:0;font-size:var(--text-sm);line-height:1.55;white-space:pre-wrap;">${esc(m.text)}</p>
                       ${m.researchSemantics === "unavailable" ? `<p class="badge" style="margin-top:8px;">FONTES INDISPONÍVEIS</p>` : ""}
-                      ${m.pendingApprovals?.length ? `<div class="panel-quiet" style="margin-top:8px;border-color:var(--state-warning);"><span class="kicker" style="color:var(--state-warning);">Aprovação pendente no módulo Tasks (${m.pendingApprovals.length})</span><div style="margin-top:4px;font-size:var(--text-xs);">${m.pendingApprovals.map((a) => esc(a.action || a.title || a.task_id || a.id)).join(" · ")} · <a href="#/tasks">Abrir Tasks</a></div></div>` : ""}
+                      ${m.pendingApprovals?.length ? `<div class="panel-quiet" style="margin-top:8px;border-color:var(--state-warning);"><span class="kicker" style="color:var(--state-warning);">Aprovação pendente no módulo Tasks (${m.pendingApprovals.length})</span><div style="margin-top:4px;font-size:var(--text-xs);">${m.pendingApprovals.map((a) => esc(a.action || a.title || a.task_id || a.id)).join(" · ")} · <a href="#tasks">Abrir Tasks</a></div></div>` : ""}
                       ${m.sources?.length ? `<div class="panel-quiet" style="margin-top:8px;"><span class="kicker">Referências consultadas</span>${m.sources.map((s, i) => /^https?:\/\//i.test(s.url || "") ? `<div><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">[${i + 1}] ${esc(s.title || s.url)}</a></div>` : "").join("")}</div>` : ""}
                     </div>`
                     )
