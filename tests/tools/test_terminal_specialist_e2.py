@@ -349,12 +349,22 @@ def test_timeout_terminates_process_group_cleanly(tmp_path: Path):
             encoding="utf-8",
         )
         t0 = time.monotonic()
+        pending_rep = app.terminal_specialist.run(
+            "python3",
+            ["slow_task.py"],
+            working_dir=str(ws),
+            timeout_seconds=0.3,
+            task_id="tsk_timeout",
+        )
+        assert pending_rep.status == "awaiting_approval" and pending_rep.approval_id
+        app.approval_manager.approve(pending_rep.approval_id, approved_by="operator")
         rep = app.terminal_specialist.run(
             "python3",
             ["slow_task.py"],
             working_dir=str(ws),
             timeout_seconds=0.3,
             task_id="tsk_timeout",
+            approval_id=pending_rep.approval_id,
         )
         elapsed = time.monotonic() - t0
         assert elapsed < 2.5
@@ -377,12 +387,22 @@ def test_output_limits_truncate_stdout_and_stderr_safely(tmp_path: Path):
             "sys.stderr.write('B' * 120000)\n",
             encoding="utf-8",
         )
+        pending_rep = app.terminal_specialist.run(
+            "python3",
+            ["noisy.py"],
+            working_dir=str(ws),
+            max_output_bytes=4096,
+            task_id="tsk_output_cap",
+        )
+        assert pending_rep.status == "awaiting_approval" and pending_rep.approval_id
+        app.approval_manager.approve(pending_rep.approval_id, approved_by="operator")
         rep = app.terminal_specialist.run(
             "python3",
             ["noisy.py"],
             working_dir=str(ws),
             max_output_bytes=4096,
             task_id="tsk_output_cap",
+            approval_id=pending_rep.approval_id,
         )
         assert rep.ok is True
         assert rep.status == "completed"
@@ -404,6 +424,20 @@ def test_background_terminal_cancellation_kills_subprocess_without_blocking_conv
         long_script.write_text(
             "import time\nfor i in range(100):\n    time.sleep(0.1)\n",
             encoding="utf-8",
+        )
+        app.context.config_manager.update(
+            {
+                "permissions": {
+                    "command_rules": [
+                        {
+                            "mode": "trusted",
+                            "pattern": "python3 long_job.py",
+                            "match": "exact",
+                            "allowed_dirs": [str(ws)],
+                        }
+                    ]
+                }
+            }
         )
         task = app.terminal_specialist.submit_background_command(
             "python3",

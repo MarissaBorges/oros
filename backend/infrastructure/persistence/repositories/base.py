@@ -64,6 +64,7 @@ class TaskRepositoryProtocol(Protocol):
         *,
         reason: str = "",
         result: dict[str, Any] | None = None,
+        expected_from_state: TaskState | None = None,
     ) -> Task: ...
 
     def state_history(self, task_id: str) -> list[dict[str, Any]]: ...

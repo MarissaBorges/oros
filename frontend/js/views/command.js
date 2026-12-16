@@ -8,7 +8,7 @@ export function render(container, { store, lifeState, shell, esc }) {
   let running = false;
   let pendingCommand = null;
 
-  async function executeCommand(raw, { approved = false } = {}) {
+  async function executeCommand(raw, { approvalId = "" } = {}) {
     const cmd = raw.trim();
     if (!cmd || running) return;
     const low = cmd.toLowerCase();
@@ -53,7 +53,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         const res = await apiPost("/api/terminal/run", {
           command: cmd,
           working_dir: "/home/borges/dev/oros",
-          approved,
+          ...(approvalId ? { approval_id: approvalId } : {}),
         });
         if (res?.requires_approval) {
           ok = false;
@@ -154,8 +154,20 @@ export function render(container, { store, lifeState, shell, esc }) {
       executeCommand(inp.value);
     });
     container.querySelector("#cmd-clear-btn")?.addEventListener("click", () => executeCommand("clear"));
-    container.querySelector("#cmd-approve-exec")?.addEventListener("click", () => {
-      if (pendingCommand) executeCommand(pendingCommand.cmd, { approved: true });
+    container.querySelector("#cmd-approve-exec")?.addEventListener("click", async () => {
+      if (!pendingCommand?.approval?.id) return;
+      const { id } = pendingCommand.approval;
+      const cmd = pendingCommand.cmd;
+      try {
+        await apiPost(`/api/guardian/${encodeURIComponent(id)}/approve`, {});
+      } catch (err) {
+        const msg = `Falha ao aprovar: ${err.message}`;
+        shell?.notifyUser?.({ title: "Falha ao aprovar", detail: err.message, module: "Command", level: "danger" });
+        store.state.commandHistory.push({ cmd, out: msg, ok: false, ts: new Date().toTimeString().slice(0, 8) });
+        draw();
+        return;
+      }
+      executeCommand(cmd, { approvalId: id });
     });
     container.querySelector("#cmd-cancel-exec")?.addEventListener("click", () => {
       pendingCommand = null;

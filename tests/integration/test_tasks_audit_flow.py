@@ -17,8 +17,24 @@ from backend.contracts.policies import PermissionLevel
 
 def test_approved_task_receives_bound_gateway_approval(monkeypatch, tmp_path):
     class GuardianStub:
+        def __init__(self):
+            self.consumed = False
+
         def audit(self, limit=500):
-            return [{"id": "human-approval", "status": "approved", "action": "edit code", "resource": str(tmp_path)}]
+            status = "consumed" if self.consumed else "approved"
+            return [{"id": "human-approval", "status": status, "action": "edit code", "resource": str(tmp_path)}]
+
+        def consume_approved(self, record_id, action, resource=""):
+            if record_id == "human-approval" and action == "edit code" and resource == str(tmp_path) and not self.consumed:
+                self.consumed = True
+                return True
+            return False
+
+        def refund_consumed(self, record_id, action, resource=""):
+            if self.consumed and record_id == "human-approval":
+                self.consumed = False
+                return True
+            return False
 
     class ApprovalStub:
         def __init__(self):

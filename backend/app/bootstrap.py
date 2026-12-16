@@ -101,6 +101,12 @@ from backend.runtime.background import (
     TaskSupervisor,
     default_linux_probe,
 )
+from backend.runtime.background.task_approval_lifecycle import (
+    DesktopActionArgs,
+    SentinelMaintenanceArgs,
+    VaultOperationArgs,
+    record_task_outcome_to_origin,
+)
 from backend.runtime.conversation import (
     ConversationalRuntime,
     DirectResponder,
@@ -425,6 +431,205 @@ def _build_antigravity_task_handler(
     return _antigravity_task
 
 
+def _register_lifecycle_actions_and_handlers(
+    *,
+    config_manager: ConfigManager,
+    execution_gateway: ExecutionGateway,
+    background_runtime: BackgroundExecutionRuntime,
+) -> None:
+    """Register strictly typed Gateway actions and background handlers for approved operations."""
+    import re
+    import shutil
+    from backend.desktop import find_window, focus_window, open_url
+    from backend.live_terminal import can_launch_floating_terminal, run_in_floating_terminal
+    from backend.sentinel import _fix_command_for_error, diagnose_pacman_errors
+    from backend.vault import Vault
+    from backend.warroom import start_war_room
+
+    _vault_schema = {
+        "type": "object",
+        "properties": {
+            "op": {"type": "string", "enum": ["write", "append", "delete"]},
+            "path": {"type": "string", "minLength": 1, "maxLength": 500},
+            "content": {"type": "string"},
+        },
+        "required": ["op", "path"],
+        "additionalProperties": False,
+    }
+    _desktop_schema = {
+        "type": "object",
+        "properties": {
+            "op": {"type": "string", "enum": ["open_url", "focus_window", "war_room"]},
+            "url": {"type": "string"},
+            "focus_window": {"type": "string"},
+            "match": {"type": "string"},
+            "war_room_project": {"type": "string"},
+        },
+        "required": ["op"],
+        "additionalProperties": False,
+    }
+    _sentinel_schema = {
+        "type": "object",
+        "properties": {
+            "op": {"type": "string", "enum": ["system_update", "restart_service", "paccache", "fix_update"]},
+            "unit": {"type": "string"},
+            "code": {"type": "string"},
+        },
+        "required": ["op"],
+        "additionalProperties": False,
+    }
+
+    def _vault_exec(args: dict[str, Any]) -> ActionOutcome:
+        spec = VaultOperationArgs.model_validate(args)
+        vault_root = config_manager.get().knowledge.vault_path
+        if spec.op == "delete":
+            from backend.knowledge_core.api import get_vault_service
+
+            res = get_vault_service().trash_note(spec.path)
+            return ActionOutcome(success=bool(res.get("ok", True)), observed_result=json.dumps(res, ensure_ascii=False), goal_met=bool(res.get("ok", True)))
+        vault = Vault(vault_root)
+        res = vault.write(spec.path, spec.content, mode="append" if spec.op == "append" else "write")
+        return ActionOutcome(success=True, observed_result=json.dumps(res, ensure_ascii=False), goal_met=True)
+
+    def _desktop_exec(args: dict[str, Any]) -> ActionOutcome:
+        spec = DesktopActionArgs.model_validate(args)
+        if spec.op == "war_room":
+            allowed = config_manager.get().permissions.allowed_project_dirs
+            target = Path(spec.war_room_project).expanduser().resolve(strict=True)
+            if not any(target == Path(r).expanduser().resolve() or target.is_relative_to(Path(r).expanduser().resolve()) for r in allowed):
+                raise ValueError("war_room_project outside allowed_project_dirs")
+            res = start_war_room(str(target))
+        elif spec.op == "focus_window":
+            win = find_window(spec.focus_window or spec.match)
+            if not win:
+                return ActionOutcome(success=False, observed_result=json.dumps({"ok": False, "error": "Janela não encontrada"}), goal_met=False)
+            res = focus_window(win["address"])
+        else:
+            if spec.match:
+                win = find_window(spec.match)
+                if win:
+                    focus_window(win["address"])
+            res = open_url(spec.url)
+        ok = bool(res.get("ok"))
+        return ActionOutcome(success=ok, observed_result=json.dumps(res, ensure_ascii=False), goal_met=ok)
+
+    def _sentinel_exec(args: dict[str, Any]) -> ActionOutcome:
+        spec = SentinelMaintenanceArgs.model_validate(args)
+        if spec.op == "restart_service":
+            unit = spec.unit.strip()
+            if not unit or not re.fullmatch(r"[A-Za-z0-9@._-]+\.service", unit) or unit.startswith("oros-"):
+                raise ValueError("Invalid or protected systemd unit")
+            import subprocess
+            proc = subprocess.run(["systemctl", "--user", "restart", unit], capture_output=True, text=True, timeout=15)
+            payload = {"ok": proc.returncode == 0, "unit": unit, "stdout": proc.stdout[-1000:], "stderr": proc.stderr[-1000:]}
+            return ActionOutcome(success=proc.returncode == 0, observed_result=json.dumps(payload, ensure_ascii=False), goal_met=proc.returncode == 0)
+
+        if not can_launch_floating_terminal():
+            payload = {"ok": False, "requires_terminal": True, "error": "Sessão Hyprland indisponível para terminal flutuante."}
+            return ActionOutcome(success=False, observed_result=json.dumps(payload, ensure_ascii=False), goal_met=False)
+
+        if spec.op == "system_update":
+            pacman_bin = shutil.which("pacman") or ""
+            if not pacman_bin:
+                raise RuntimeError("pacman não encontrado")
+            cmd = ["sudo", pacman_bin, "-Syu"]
+            title = "OROS · Atualização do Sistema (pacman)"
+        elif spec.op == "paccache":
+            paccache_bin = shutil.which("paccache") or ""
+            if not paccache_bin:
+                raise RuntimeError("paccache não encontrado")
+            cmd = ["sudo", paccache_bin, "-rk2"]
+            title = "OROS · Limpeza de Cache (paccache)"
+        else:
+            cmd = _fix_command_for_error(spec.code) or []
+            if not cmd:
+                raise ValueError(f"Unknown fix_update code: {spec.code}")
+            title = f"OROS · Correção ({spec.code})"
+
+        term_res = run_in_floating_terminal(cmd, title=title, cwd="/home/borges", timeout=900)
+        ok = bool(term_res.get("ok"))
+        summary = {"ok": ok, "output": str(term_res.get("output") or "")[-2000:], "error": term_res.get("error")}
+        if not ok and spec.op == "system_update":
+            summary["diagnosis"] = diagnose_pacman_errors(str(term_res.get("output") or ""))
+        return ActionOutcome(success=ok, observed_result=json.dumps(summary, ensure_ascii=False), goal_met=ok)
+
+    for act_name, dom, perm, schema, fn in (
+        ("vault_write_note", "vault", PermissionLevel.P2, _vault_schema, _vault_exec),
+        ("vault_delete_note", "files_delete", PermissionLevel.P3, _vault_schema, _vault_exec),
+        ("desktop_execute", "desktop", PermissionLevel.P2, _desktop_schema, _desktop_exec),
+        ("sentinel_execute", "packages", PermissionLevel.P3, _sentinel_schema, _sentinel_exec),
+    ):
+        if not execution_gateway.has_action(act_name):
+            execution_gateway.register(
+                RegisteredAction(
+                    name=act_name,
+                    domain=dom,
+                    permission=perm,
+                    parameter_types={},
+                    parameter_schema=schema,
+                    handler=fn,
+                )
+            )
+
+    def _run_gateway_handler(action_picker, source_name: str):
+        def _handler(exec_ctx: TaskExecutionContext) -> dict[str, Any]:
+            raw = dict(exec_ctx.task.metadata.get("handler_args") or {})
+            approval_id = raw.pop("approval_id", None)
+            exec_ctx.check_cancelled()
+            gw_action, gw_args = action_picker(raw)
+            gw_res = execution_gateway.execute(
+                gw_action,
+                gw_args,
+                task_id=exec_ctx.task.id,
+                approval_id=approval_id,
+            )
+            if gw_res.status not in {"completed", "partially_completed"}:
+                raise RuntimeError(gw_res.reason or f"{source_name} failed ({gw_res.status})")
+            parsed = {}
+            if gw_res.observed_result:
+                try:
+                    parsed = json.loads(gw_res.observed_result)
+                except json.JSONDecodeError:
+                    parsed = {"output": gw_res.observed_result}
+            payload = {"ok": True, "action_ref": gw_res.action_ref, "evidence_id": gw_res.evidence_id, **parsed}
+            exec_ctx.add_evidence(
+                Evidence(
+                    task_id=exec_ctx.task.id,
+                    action_ref=gw_res.action_ref,
+                    evidence_type=EvidenceType.TOOL_OUTPUT,
+                    source=source_name,
+                    observed_result=json.dumps(payload, ensure_ascii=False),
+                )
+            )
+            return payload
+        return _handler
+
+    background_runtime.register_handler(
+        "vault_operation",
+        _run_gateway_handler(
+            lambda raw: (
+                "vault_delete_note" if VaultOperationArgs.model_validate(raw).op == "delete" else "vault_write_note",
+                VaultOperationArgs.model_validate(raw).model_dump(),
+            ),
+            "vault_operation",
+        ),
+    )
+    background_runtime.register_handler(
+        "desktop_action",
+        _run_gateway_handler(
+            lambda raw: ("desktop_execute", DesktopActionArgs.model_validate(raw).model_dump()),
+            "desktop_action",
+        ),
+    )
+    background_runtime.register_handler(
+        "sentinel_maintenance",
+        _run_gateway_handler(
+            lambda raw: ("sentinel_execute", SentinelMaintenanceArgs.model_validate(raw).model_dump()),
+            "sentinel_maintenance",
+        ),
+    )
+
+
 def create_application(
     *,
     db_path: Path | None = None,
@@ -460,10 +665,12 @@ def create_application(
         resolved_agy_dir = resolved_db.parent / "antigravity_sessions"
 
     db = SQLiteDatabase(resolved_db)
+    # Use the main SQLite database for Knowledge Core by default (tables are in the same file)
     core_dsn = knowledge_core_dsn if knowledge_core_dsn is not None else os.getenv("OROS_KNOWLEDGE_DATABASE_URL", "")
-    knowledge_core = KnowledgeCore(core_dsn) if core_dsn else None
-    if knowledge_core is not None:
-        knowledge_core.migrate()
+    if not core_dsn:
+        core_dsn = f"sqlite:///{resolved_db}"
+    knowledge_core = KnowledgeCore(core_dsn)
+    knowledge_core.migrate()
     migration_runner = MigrationRunner(db, ALL_MIGRATIONS)
     repos = create_sqlite_repositories(db)
 
@@ -712,6 +919,11 @@ def create_application(
         "antigravity_task",
         _build_antigravity_task_handler(antigravity_adapter),
     )
+    _register_lifecycle_actions_and_handlers(
+        config_manager=config_manager,
+        execution_gateway=execution_gateway,
+        background_runtime=background_runtime,
+    )
     spector_inference = SpectorInference(config_manager, inference_runtime)
     spector_agents = SpectorAgents(
         config_manager, spector_inference,
@@ -908,6 +1120,16 @@ def create_application(
         evidence_auditor=evidence_auditor,
         recover_on_start=recover_on_start,
     )
+
+    def _on_task_finished(ev: Any) -> None:
+        if ev.task_id:
+            t = context.tasks.get(ev.task_id)
+            if t is not None:
+                record_task_outcome_to_origin(app, t)
+
+    event_bus.subscribe("task.completed", _on_task_finished)
+    event_bus.subscribe("task.failed", _on_task_finished)
+
     if auto_start:
         app.start()
     return app

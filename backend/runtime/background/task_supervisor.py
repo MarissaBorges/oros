@@ -40,15 +40,24 @@ class TaskSupervisor:
                 self._task_locks[task_id] = lock
             return lock
 
-    def mark_queued(self, task_id: str, *, reason: str = "queued") -> Task:
+    def mark_queued(
+        self,
+        task_id: str,
+        *,
+        reason: str = "queued",
+        expected_from_state: TaskState | None = None,
+    ) -> Task:
         with self._lock_for(task_id):
             task = self.context.tasks.get(task_id)
             if task is None:
                 raise KeyError(f"Task '{task_id}' not found")
-            if task.state == TaskState.QUEUED:
+            if task.state == TaskState.QUEUED and expected_from_state is None:
                 return task
             return self.orchestrator.transition_task(
-                task_id, TaskState.QUEUED, reason=reason
+                task_id,
+                TaskState.QUEUED,
+                reason=reason,
+                expected_from_state=expected_from_state,
             )
 
     def mark_running(self, task_id: str) -> Task:

@@ -75,9 +75,14 @@ class CoreOrchestrator:
         *,
         reason: str = "",
         result: dict[str, Any] | None = None,
+        expected_from_state: TaskState | None = None,
     ) -> Task:
         updated = self.context.tasks.transition_state(
-            task_id, new_state, reason=reason, result=result
+            task_id,
+            new_state,
+            reason=reason,
+            result=result,
+            expected_from_state=expected_from_state,
         )
         event_type = _STATE_TO_EVENT.get(new_state, StandardEventType.TASK_PROGRESS)
         self.context.execution_logs.record(

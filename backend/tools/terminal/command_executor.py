@@ -22,67 +22,22 @@ from backend.config.config_manager import ConfigManager
 from backend.contracts.common import BaseContract
 from backend.contracts.policies import PermissionLevel
 from backend.runtime.background.cancellation_manager import CancellationManager, CancellationToken
+from backend.security.command_policy import (
+    FIND_BLOCKED_FLAGS as _FIND_BLOCKED_FLAGS,
+    GIT_BLOCKED_FLAGS as _GIT_BLOCKED_FLAGS,
+    GIT_READ_SUBCOMMANDS as _GIT_READ_SUBCOMMANDS,
+    GIT_WRITE_SUBCOMMANDS as _GIT_WRITE_SUBCOMMANDS,
+    P0_READ_COMMANDS as _P0_READ_COMMANDS,
+    P1_WORKSPACE_COMMANDS as _P1_WORKSPACE_COMMANDS,
+    P2_SHELL_COMMANDS as _P2_SHELL_COMMANDS,
+    P3_DELETE_COMMANDS as _P3_DELETE_COMMANDS,
+    PYTHON_ALLOWLISTED_MODULES as _PYTHON_SAFE_MODULES,
+    READ_EXEC_BLOCKED_FLAGS as _READ_EXEC_BLOCKED_FLAGS,
+    SHELL_METACHAR_TOKENS as _SHELL_METACHAR_TOKENS,
+    match_command_rule,
+)
 
 _CMD_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
-_SHELL_METACHAR_TOKENS = (";", "&&", "||", "|", "`", "$(", ">", "<")
-
-_P0_READ_COMMANDS = frozenset(
-    {
-        "pwd",
-        "ls",
-        "cat",
-        "head",
-        "tail",
-        "wc",
-        "find",
-        "rg",
-        "grep",
-        "stat",
-        "uname",
-        "df",
-        "free",
-        "whoami",
-        "date",
-        "echo",
-        "pytest",
-        "tree",
-    }
-)
-_P1_WORKSPACE_COMMANDS = frozenset({"mkdir", "touch", "cp"})
-_P2_SHELL_COMMANDS = frozenset({"mv"})
-_P3_DELETE_COMMANDS = frozenset({"rm"})
-
-_GIT_READ_SUBCOMMANDS = frozenset(
-    {"status", "log", "diff", "show", "branch", "rev-parse", "ls-files", "describe"}
-)
-_GIT_WRITE_SUBCOMMANDS = frozenset(
-    {"init", "add", "commit", "checkout", "switch", "stash", "tag"}
-)
-_GIT_BLOCKED_FLAGS = frozenset(
-    {
-        "-c",
-        "--config",
-        "--exec-path",
-        "--upload-pack",
-        "--receive-pack",
-        "--git-dir",
-        "--work-tree",
-    }
-)
-_FIND_BLOCKED_FLAGS = frozenset(
-    {
-        "-exec",
-        "-execdir",
-        "-ok",
-        "-okdir",
-        "-delete",
-        "-fls",
-        "-fprint",
-        "-fprintf",
-        "-fprint0",
-    }
-)
-_PYTHON_SAFE_MODULES = frozenset({"compileall", "pytest", "unittest"})
 _SAFE_ENV_KEYS = ("PATH", "HOME", "USER", "LANG", "LC_ALL", "TERM", "VIRTUAL_ENV")
 
 
@@ -397,6 +352,20 @@ class CommandExecutor:
                 if flag_head in _FIND_BLOCKED_FLAGS:
                     raise CommandValidationError(f"Blocked dangerous find flag: '{flag_head}'")
 
+        if cmd in _READ_EXEC_BLOCKED_FLAGS and _READ_EXEC_BLOCKED_FLAGS[cmd]:
+            blocked_flags = _READ_EXEC_BLOCKED_FLAGS[cmd]
+            for arg in args:
+                flag_head = arg.split("=", 1)[0].casefold()
+                if flag_head in blocked_flags:
+                    raise CommandValidationError(f"Blocked dangerous {cmd} flag: '{flag_head}'")
+
+        matched_rule, matched_mode = match_command_rule(
+            cmd, args, str(cwd), self._config.get().permissions.command_rules
+        )
+        if matched_mode == "blocked":
+            rule_id = getattr(matched_rule, "id", "blocked")
+            raise CommandValidationError(f"Command blocked by Guard rule '{rule_id}'")
+
         if cmd in _P0_READ_COMMANDS:
             return CommandClassification(
                 executable=cmd,
@@ -455,7 +424,7 @@ class CommandExecutor:
         subcommand: str | None = None
         for arg in args:
             flag_head = arg.split("=", 1)[0]
-            if flag_head in _GIT_BLOCKED_FLAGS:
+            if flag_head in _GIT_BLOCKED_FLAGS or (subcommand is None and arg.startswith("-c")):
                 raise CommandValidationError(f"Blocked dangerous git flag: '{flag_head}'")
             if subcommand is None and not arg.startswith("-"):
                 subcommand = arg
@@ -528,10 +497,10 @@ class CommandExecutor:
                 )
             return CommandClassification(
                 executable=cmd,
-                domain="diagnostics",
-                permission=PermissionLevel.P0,
-                tool_name="terminal_read",
-                reason=f"Allowlisted Python diagnostic module '-m {args[1]}'",
+                domain="shell",
+                permission=PermissionLevel.P2,
+                tool_name="terminal_execute",
+                reason=f"Python module '-m {args[1]}' requires P2 shell authorization",
                 resolved_working_dir=cwd,
             )
         script_arg = next((a for a in args if not a.startswith("-")), None)
@@ -542,10 +511,10 @@ class CommandExecutor:
         self._validate_path_token(script_arg, cwd=cwd, roots=roots)
         return CommandClassification(
             executable=cmd,
-            domain="terminal_workspace",
-            permission=PermissionLevel.P1,
-            tool_name="terminal_workspace",
-            reason=f"Workspace Python script '{script_arg}'",
+            domain="shell",
+            permission=PermissionLevel.P2,
+            tool_name="terminal_execute",
+            reason=f"Workspace Python script '{script_arg}' requires P2 shell authorization",
             resolved_working_dir=cwd,
         )
 
@@ -553,16 +522,16 @@ class CommandExecutor:
     def _classify_uv(args: list[str], cwd: Path) -> CommandClassification:
         if not args:
             raise CommandValidationError("uv requires a subcommand")
-        if args[0] in {"--version", "-V"} or args[:2] == ["pip", "list"]:
+        if args[0] in {"--version", "-V"} and len(args) == 1:
             return CommandClassification(
                 executable="uv",
                 domain="diagnostics",
                 permission=PermissionLevel.P0,
                 tool_name="terminal_read",
-                reason="Read-only uv inspection",
+                reason="uv version check",
                 resolved_working_dir=cwd,
             )
-        if args[0] in {"run", "sync"}:
+        if args[:2] == ["pip", "list"] or args[0] in {"run", "sync"}:
             return CommandClassification(
                 executable="uv",
                 domain="shell",

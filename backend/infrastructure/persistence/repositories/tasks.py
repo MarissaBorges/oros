@@ -174,12 +174,17 @@ class SQLiteTaskRepository:
         *,
         reason: str = "",
         result: dict[str, Any] | None = None,
+        expected_from_state: TaskState | None = None,
     ) -> Task:
         with self.db.transaction() as conn:
             row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
             if row is None:
                 raise KeyError(f"Task '{task_id}' not found")
             current = _row_to_task(conn, row)
+            if expected_from_state is not None and current.state != expected_from_state:
+                raise ValueError(
+                    f"Task '{task_id}' is in state '{current.state.value}', expected '{expected_from_state.value}'"
+                )
             now = utc_now()
             payload = current.model_dump(mode="python")
             payload["state"] = new_state
@@ -187,11 +192,11 @@ class SQLiteTaskRepository:
             if result is not None:
                 payload["result"] = result
             updated = Task.model_validate(payload)
-            conn.execute(
+            cursor = conn.execute(
                 """
                 UPDATE tasks
                 SET state = ?, result_json = ?, updated_at = ?
-                WHERE id = ?
+                WHERE id = ? AND state = ?
                 """,
                 (
                     updated.state.value,
@@ -200,8 +205,11 @@ class SQLiteTaskRepository:
                     else None,
                     updated.updated_at.isoformat(),
                     updated.id,
+                    current.state.value,
                 ),
             )
+            if cursor.rowcount != 1:
+                raise ValueError(f"Concurrent state transition conflict on task '{task_id}'")
             conn.execute(
                 """
                 INSERT INTO task_state_history (task_id, from_state, to_state, reason, changed_at)

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 from backend.config.config_manager import ConfigManager
 from backend.contracts.events import Event, StandardEventType
 from backend.contracts.policies import AutonomyLevel, ExecutionPolicy, PermissionLevel
+from backend.security.command_policy import bare_executable, match_command_rule, split_command_tokens
 
 from .event_bus import EventBus
 from .protocols import LoggerProtocol
@@ -143,8 +145,60 @@ class PolicyManager:
                 self._emit_decision(decision, action)
                 return decision
 
+        rule_mode = ""
+        rule_id = ""
+        cfg = self._config_manager.get()
+        if cfg.permissions.command_rules and " " in action:
+            action_name, raw_rest = action.split(" ", 1)
+            if action_name in {"terminal_read", "terminal_workspace", "terminal_execute", "terminal_sensitive"}:
+                try:
+                    parsed_args = json.loads(raw_rest)
+                except json.JSONDecodeError:
+                    parsed_args = None
+                if isinstance(parsed_args, dict) and parsed_args.get("command"):
+                    bare = bare_executable(str(parsed_args["command"]))
+                    cmd_args = [str(a) for a in (parsed_args.get("args") or ())]
+                    wd = parsed_args.get("working_dir")
+                    matched_rule, rule_mode = match_command_rule(
+                        bare, cmd_args, str(wd) if wd else None, cfg.permissions.command_rules
+                    )
+                    rule_id = str(getattr(matched_rule, "id", "") or "")
+            elif action_name == "run_shell":
+                tokens = split_command_tokens(raw_rest)
+                if tokens:
+                    matched_rule, rule_mode = match_command_rule(
+                        bare_executable(tokens[0]), tokens[1:], None, cfg.permissions.command_rules
+                    )
+                    rule_id = str(getattr(matched_rule, "id", "") or "")
+
+        if rule_mode == "blocked":
+            decision = PolicyDecision(
+                allowed=False,
+                requires_approval=False,
+                blocked=True,
+                domain=domain,
+                level=level,
+                reason=f"Blocked by Guard rule '{rule_id}'",
+            )
+            self._emit_decision(decision, action)
+            return decision
+
+        if rule_mode == "trusted" and level < PermissionLevel.P3 and domain != "files_delete":
+            decision = PolicyDecision(
+                allowed=True,
+                requires_approval=False,
+                blocked=False,
+                domain=domain,
+                level=level,
+                reason=f"Authorized by trusted Guard rule '{rule_id}'",
+            )
+            self._emit_decision(decision, action)
+            return decision
+
         needs_approval = (
-            level in policy.require_approval_levels or level > policy.max_auto_permission
+            rule_mode == "require_approval"
+            or level in policy.require_approval_levels
+            or level > policy.max_auto_permission
         )
         if needs_approval:
             if explicit_approval:

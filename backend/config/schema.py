@@ -7,10 +7,11 @@ from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 
-from backend.contracts.common import BaseContract
+from backend.contracts.common import BaseContract, make_id, utc_now
 from backend.contracts.models import ModelCatalogEntry, ModelProfile
 from backend.contracts.policies import AutonomyLevel, PermissionLevel
 from backend.intelligence.providers.catalog import SPECTOR_FREE_FALLBACK_CHAIN
+from backend.security.command_policy import validate_guard_rule_spec
 
 
 class SystemConfig(BaseContract):
@@ -64,6 +65,30 @@ class AutonomyConfig(BaseContract):
     domain_levels: dict[str, AutonomyLevel] = Field(default_factory=dict)
 
 
+class GuardCommandRule(BaseContract):
+    """Operator-defined command authorization rule (trusted / blocked / require_approval)."""
+
+    id: str = Field(default_factory=lambda: make_id("rule"), min_length=1, max_length=64)
+    mode: Literal["trusted", "blocked", "require_approval"]
+    pattern: str = Field(min_length=1, max_length=240)
+    match: Literal["executable", "prefix", "exact"] = "prefix"
+    allowed_dirs: list[str] = Field(default_factory=list)
+    note: str = Field(default="", max_length=240)
+    created_by: str = Field(default="operator", min_length=1, max_length=64)
+    created_at: str = Field(default_factory=lambda: utc_now().isoformat())
+
+    @model_validator(mode="after")
+    def _validate_rule_safety(self) -> "GuardCommandRule":
+        normalized = validate_guard_rule_spec(
+            mode=self.mode,
+            pattern=self.pattern,
+            match=self.match,
+            allowed_dirs=self.allowed_dirs,
+        )
+        object.__setattr__(self, "pattern", normalized)
+        return self
+
+
 class PermissionsConfig(BaseContract):
     default_max_auto: PermissionLevel = PermissionLevel.P1
     allowed_project_dirs: list[str] = Field(default_factory=lambda: ["/home/borges/dev"])
@@ -71,6 +96,7 @@ class PermissionsConfig(BaseContract):
         default_factory=lambda: ["/home/borges/dev", "/home/borges/minha-mente"]
     )
     blocked_shell_patterns: list[str] = Field(default_factory=list)
+    command_rules: list[GuardCommandRule] = Field(default_factory=list)
     allow_model_self_grant: Literal[False] = False
 
     @field_validator("default_max_auto")
@@ -79,6 +105,19 @@ class PermissionsConfig(BaseContract):
         if value in (PermissionLevel.P3, PermissionLevel.P4):
             raise ValueError("default_max_auto cannot be P3 or P4")
         return value
+
+    @model_validator(mode="after")
+    def _validate_rules_within_allowed_dirs(self) -> "PermissionsConfig":
+        for rule in self.command_rules:
+            if rule.allowed_dirs:
+                validate_guard_rule_spec(
+                    mode=rule.mode,
+                    pattern=rule.pattern,
+                    match=rule.match,
+                    allowed_dirs=rule.allowed_dirs,
+                    configured_allowed_dirs=self.allowed_shell_dirs,
+                )
+        return self
 
 
 class CommunicationConfig(BaseContract):
@@ -272,7 +311,7 @@ class VoiceAsrConfig(BaseContract):
     partial_interval_ms: int = Field(default=320, ge=80, le=2000)
     window_overlap_ms: int = Field(default=400, ge=0, le=2000)
     max_window_seconds: float = Field(default=12.0, ge=2.0, le=30.0)
-    engine: Literal["faster-whisper", "nemotron"] = "faster-whisper"
+    engine: Literal["faster-whisper", "nemotron"] = "nemotron"
     nemotron_python: str = Field(default=".venv-nemotron/bin/python", min_length=1)
 
 
@@ -358,6 +397,12 @@ class IntelligenceConfig(BaseContract):
     O usuário escolhe modelos e prioridades pela interface.
     """
 
+    execution_mode: Literal["local", "cloud"] = "cloud"
+    local_provider: Literal["local", "llama_cpp"] = "local"
+    local_model: str = Field(default="auto", min_length=1)
+    cloud_strategy: Literal["litellm_auto", "fixed"] = "litellm_auto"
+    cloud_provider: str = ""
+    cloud_model: str = ""
     routing_groups: dict[str, list[str]] = Field(
         default_factory=lambda: {
             "oros-primary": [],

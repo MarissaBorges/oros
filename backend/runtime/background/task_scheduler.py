@@ -146,6 +146,130 @@ class BackgroundExecutionRuntime:
         )
         return queued, enqueued
 
+    def create_awaiting_approval_task(
+        self,
+        task: Task,
+        *,
+        handler_name: str,
+        handler_args: dict[str, Any] | None = None,
+        dedup_key: str | None = None,
+        recoverable: bool = True,
+        idempotent: bool = False,
+        pausable: bool = True,
+    ) -> tuple[Task, bool]:
+        """Persist a Task in AWAITING_APPROVAL before human decision, deduplicated by dedup_key."""
+        if not self.has_handler(handler_name):
+            raise KeyError(f"Unknown background task handler: '{handler_name}'")
+        clean_dedup = dedup_key.strip() if dedup_key else None
+        if clean_dedup:
+            now_ts = time.time()
+            for existing in self.list_tasks(state=TaskState.AWAITING_APPROVAL):
+                if existing.metadata.get("dedup_key") != clean_dedup:
+                    continue
+                exp = existing.metadata.get("expires_at")
+                if exp is None or float(exp) > now_ts:
+                    return existing, False
+
+        meta = dict(task.metadata)
+        meta["handler_name"] = handler_name
+        meta["recoverable"] = recoverable
+        meta["idempotent"] = idempotent
+        meta["pausable"] = pausable
+        if handler_args is not None:
+            meta["handler_args"] = dict(handler_args)
+        if clean_dedup is not None:
+            meta["dedup_key"] = clean_dedup
+
+        enriched = task.model_copy(
+            update={"state": TaskState.AWAITING_APPROVAL, "metadata": meta}
+        )
+        created = self.supervisor.orchestrator.create_task(enriched)
+        self.progress_reporter.report(
+            created.id,
+            "approval_required",
+            f"Aguardando aprovação: {created.description}",
+            session_id=created.session_id,
+            correlation_id=created.correlation_id,
+            payload={"guardian_id": meta.get("guardian_id"), "origin": created.origin},
+        )
+        return created, True
+
+    def enqueue_approved_task(
+        self,
+        task_id: str,
+        *,
+        handler_args: dict[str, Any] | None = None,
+        metadata_patch: dict[str, Any] | None = None,
+        reason: str = "approved",
+    ) -> tuple[Task, bool]:
+        """Atomically move an AWAITING_APPROVAL task to QUEUED and submit to JobQueue."""
+        with self.supervisor._lock_for(task_id):
+            task = self.context.tasks.get(task_id)
+            if task is None:
+                raise KeyError(f"Task '{task_id}' not found")
+            handler_name = str(task.metadata.get("handler_name") or "").strip()
+            if not handler_name or not self.has_handler(handler_name):
+                raise KeyError(f"Unknown background task handler: '{handler_name}'")
+            patch: dict[str, Any] = dict(metadata_patch or {})
+            if handler_args is not None:
+                patch["handler_args"] = dict(handler_args)
+            if patch:
+                task = self.context.tasks.update_metadata(task_id, patch)
+            queued = self.supervisor.mark_queued(
+                task_id,
+                reason=reason,
+                expected_from_state=TaskState.AWAITING_APPROVAL,
+            )
+            dedup_key = queued.metadata.get("dedup_key")
+            enqueued = self.job_queue.enqueue(
+                queued.id,
+                priority=queued.priority,
+                handler_name=handler_name,
+                dedup_key=str(dedup_key) if dedup_key else None,
+            )
+            return queued, enqueued
+
+    def revert_to_awaiting_approval(self, task_id: str, *, reason: str = "enqueue_failed") -> Task:
+        """Compensate when enqueue fails before any worker started."""
+        with self.supervisor._lock_for(task_id):
+            self.job_queue.remove(task_id)
+            return self.supervisor.orchestrator.transition_task(
+                task_id,
+                TaskState.AWAITING_APPROVAL,
+                reason=reason,
+                expected_from_state=TaskState.QUEUED,
+            )
+
+    def reconcile_pending_approvals(self, guardian: Any | None = None) -> list[str]:
+        """Cancel AWAITING_APPROVAL tasks whose Guardian approval expired, rejected, or revoked."""
+        if guardian is None:
+            from backend.guardian import Guardian
+
+            guardian = Guardian()
+        guardian.expire_stale()
+        cancelled_ids: list[str] = []
+        now = time.time()
+        for task in self.list_tasks(state=TaskState.AWAITING_APPROVAL):
+            gid = str(task.metadata.get("guardian_id") or "").strip()
+            if not gid:
+                continue
+            row = guardian.get(gid)
+            reason = ""
+            if row is None:
+                reason = "approval_missing"
+            elif row["status"] in {"expired", "rejected", "revoked", "blocked"}:
+                reason = f"approval_{row['status']}"
+            elif row["status"] == "pending" and row.get("expires_at") is not None and float(row["expires_at"]) <= now:
+                reason = "approval_expired"
+            if not reason:
+                continue
+            try:
+                self.supervisor.cancel_task(task.id, reason=reason)
+                cancelled_ids.append(task.id)
+            except (KeyError, ValueError):
+                continue
+        return cancelled_ids
+
     def cancel_task(
         self, task_id: str, *, reason: str = "Cancelled by user"
     ) -> Task:
@@ -216,6 +340,11 @@ class BackgroundExecutionRuntime:
         requeued: list[str] = []
         requires_approval: list[str] = []
         manual_resume: list[str] = []
+
+        try:
+            self.reconcile_pending_approvals()
+        except Exception:
+            pass
 
         for task, action in self.supervisor.inspect_recoverable_tasks():
             if action == "requires_approval":
