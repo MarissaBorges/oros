@@ -14,7 +14,7 @@ from backend.contracts.models import ModelMessage, ModelProfile, ModelRequest
 from backend.contracts.voice import AsrEvent, AsrEventType, LlmStreamChunk, VoiceProfile
 from backend.infrastructure.models.inference_runtime import InferenceRuntime
 from backend.infrastructure.models.provider import CloudBudgetExceededError, ModelProviderError
-from backend.intelligence.routing import resolve_cloud_candidates
+from backend.intelligence.routing import resolve_cloud_candidates_from_config
 from backend.runtime.conversation.conversation_manager import ConversationalRuntime
 
 from .bus import VoiceEventDispatcher
@@ -116,6 +116,50 @@ class VoiceTurnManager:
         with self._lock:
             return (session_id, turn_id) in self._response_started_turns
 
+    def _record_turn_messages(
+        self,
+        sid: str,
+        turn_id: int,
+        user_msg: str,
+        assistant_msg: str,
+        *,
+        user_meta: dict[str, Any] | None = None,
+        assistant_meta: dict[str, Any] | None = None,
+    ) -> None:
+        self._conversation.context.conversations.add_message(
+            sid, "user", user_msg, metadata={"turn_id": turn_id, **(user_meta or {})},
+        )
+        self._conversation.context.conversations.add_message(
+            sid, "assistant", assistant_msg, metadata={"turn_id": turn_id, **(assistant_meta or {})},
+        )
+
+    @staticmethod
+    def _emit_terminal_chunk(
+        request_id: str,
+        provider: str,
+        model_name: str,
+        text: str,
+        *,
+        finish_reason: str = "stop",
+        ttft_ms: float = 0.0,
+        latency_ms: float = 0.0,
+        on_chunk: Callable[[LlmStreamChunk], None] | None = None,
+    ) -> LlmStreamChunk:
+        chunk = LlmStreamChunk(
+            request_id=request_id,
+            provider=provider,
+            model_name=model_name,
+            delta=text,
+            accumulated_text=text,
+            done=True,
+            finish_reason=finish_reason,
+            ttft_ms=ttft_ms,
+            latency_ms=latency_ms,
+        )
+        if on_chunk is not None:
+            on_chunk(chunk)
+        return chunk
+
     def stream_turn_response(
         self,
         final_event: AsrEvent,
@@ -140,24 +184,11 @@ class VoiceTurnManager:
 
         if final_event.requires_confirmation:
             prompt = final_event.confirmation_prompt or f'Você disse: "{clean_msg}"? Confirme antes de prosseguir.'
-            self._conversation.context.conversations.add_message(sid, "user", clean_msg, metadata={"turn_id": final_event.turn_id})
-            self._conversation.context.conversations.add_message(
-                sid, "assistant", prompt, metadata={"intent": "confirmation_gate", "turn_id": final_event.turn_id}
+            self._record_turn_messages(sid, final_event.turn_id, clean_msg, prompt, assistant_meta={"intent": "confirmation_gate"})
+            yield self._emit_terminal_chunk(
+                f"confirm_{final_event.turn_id}", "confidence_gate", "confidence_gate", prompt,
+                finish_reason="confirmation_required", on_chunk=on_chunk,
             )
-            chunk = LlmStreamChunk(
-                request_id=f"confirm_{final_event.turn_id}",
-                provider="confidence_gate",
-                model_name="confidence_gate",
-                delta=prompt,
-                accumulated_text=prompt,
-                done=True,
-                finish_reason="confirmation_required",
-                ttft_ms=0.0,
-                latency_ms=0.0,
-            )
-            if on_chunk is not None:
-                on_chunk(chunk)
-            yield chunk
             return
 
         # Route deterministic triggers / task controls / focus commitments via ConversationManager
@@ -172,20 +203,10 @@ class VoiceTurnManager:
                 turn_res = self._conversation.handle_message(clean_msg, session_id=sid)
             finally:
                 self._conversation.direct_responder = saved_direct
-            chunk = LlmStreamChunk(
-                request_id=f"det_{final_event.turn_id}",
-                provider="deterministic",
-                model_name="conversation_manager",
-                delta=turn_res.reply,
-                accumulated_text=turn_res.reply,
-                done=True,
-                finish_reason="stop",
-                ttft_ms=turn_res.ack_latency_ms,
-                latency_ms=turn_res.ack_latency_ms,
+            yield self._emit_terminal_chunk(
+                f"det_{final_event.turn_id}", "deterministic", "conversation_manager", turn_res.reply,
+                ttft_ms=turn_res.ack_latency_ms, latency_ms=turn_res.ack_latency_ms, on_chunk=on_chunk,
             )
-            if on_chunk is not None:
-                on_chunk(chunk)
-            yield chunk
             return
 
         # "Mostre as notícias na tela": real research -> cards, no LLM guesswork
@@ -204,17 +225,10 @@ class VoiceTurnManager:
                     )
             except Exception:
                 reply = "Não consegui pesquisar as notícias agora, Senhor. Nada foi exibido."
-            self._conversation.context.conversations.add_message(sid, "user", clean_msg, metadata={"turn_id": final_event.turn_id})
-            self._conversation.context.conversations.add_message(
-                sid, "assistant", reply, metadata={"intent": "screen_news", "turn_id": final_event.turn_id}
+            self._record_turn_messages(sid, final_event.turn_id, clean_msg, reply, assistant_meta={"intent": "screen_news"})
+            yield self._emit_terminal_chunk(
+                f"news_{final_event.turn_id}", "research_runtime", "research_runtime", reply, on_chunk=on_chunk,
             )
-            chunk = LlmStreamChunk(
-                request_id=f"news_{final_event.turn_id}", provider="research_runtime", model_name="research_runtime",
-                delta=reply, accumulated_text=reply, done=True, finish_reason="stop", ttft_ms=0.0, latency_ms=0.0,
-            )
-            if on_chunk is not None:
-                on_chunk(chunk)
-            yield chunk
             return
 
         # Option 3A aprimorada: check pending approvals / operational intents with context
@@ -245,24 +259,10 @@ class VoiceTurnManager:
                     )
             else:
                 reply = "Não há tarefas aguardando aprovação no momento."
-            self._conversation.context.conversations.add_message(sid, "user", clean_msg, metadata={"turn_id": final_event.turn_id})
-            self._conversation.context.conversations.add_message(
-                sid, "assistant", reply, metadata={"intent": "approval_status", "turn_id": final_event.turn_id}
+            self._record_turn_messages(sid, final_event.turn_id, clean_msg, reply, assistant_meta={"intent": "approval_status"})
+            yield self._emit_terminal_chunk(
+                f"apr_{final_event.turn_id}", "deterministic", "voice_approval_guard", reply, on_chunk=on_chunk,
             )
-            chunk = LlmStreamChunk(
-                request_id=f"apr_{final_event.turn_id}",
-                provider="deterministic",
-                model_name="voice_approval_guard",
-                delta=reply,
-                accumulated_text=reply,
-                done=True,
-                finish_reason="stop",
-                ttft_ms=0.0,
-                latency_ms=0.0,
-            )
-            if on_chunk is not None:
-                on_chunk(chunk)
-            yield chunk
             return
 
         history = self._conversation.context.conversations.get_messages(sid, limit=12)
@@ -286,12 +286,6 @@ class VoiceTurnManager:
         if is_operational:
             from backend.orchestrator import run_orchestrator
 
-            self._conversation.context.conversations.add_message(
-                sid,
-                "user",
-                clean_msg,
-                metadata={"turn_id": final_event.turn_id, "language": final_event.language},
-            )
             orch_hist = [
                 {"role": str(m.get("role", "user")), "content": str(m.get("content", ""))}
                 for m in history[-6:]
@@ -314,27 +308,22 @@ class VoiceTurnManager:
                     source="voice_turn_manager",
                     persistent=False,
                 )
-            self._conversation.context.conversations.add_message(
-                sid,
-                "assistant",
-                reply,
-                metadata={
-                    "turn_id": final_event.turn_id,
+            self._record_turn_messages(
+                sid, final_event.turn_id, clean_msg, reply,
+                user_meta={"language": final_event.language},
+                assistant_meta={
                     "response_mode": "orchestrator",
                     "tools_used": orch_res.get("tools_used", []),
                     "pending_approvals": pending,
                 },
             )
-            chunk = LlmStreamChunk(
-                request_id=f"orch_{final_event.turn_id}",
-                provider="orchestrator",
-                model_name=str(orch_res.get("model") or "orchestrator"),
-                delta=reply,
-                accumulated_text=reply,
-                done=True,
-                finish_reason="stop",
-                ttft_ms=0.0,
+            chunk = self._emit_terminal_chunk(
+                f"orch_{final_event.turn_id}",
+                "orchestrator",
+                str(orch_res.get("model") or "orchestrator"),
+                reply,
                 latency_ms=float(orch_res.get("latency_ms") or 0.0),
+                on_chunk=on_chunk,
             )
             if self._dispatcher is not None:
                 self._dispatcher.publish(
@@ -348,8 +337,6 @@ class VoiceTurnManager:
                         "model": chunk.model_name,
                     },
                 )
-            if on_chunk is not None:
-                on_chunk(chunk)
             yield chunk
             return
 
@@ -390,26 +377,14 @@ class VoiceTurnManager:
         fallback_runtime = cfg.voice.llm.fallback if cfg.voice.llm.fallback in ("local", "llama_cpp") else "local"
 
         if is_hybrid:
-            if cfg.intelligence.cloud_strategy == "fixed":
-                exp_p = cfg.intelligence.cloud_provider or cfg.voice.llm.api_provider
-                exp_m = cfg.intelligence.cloud_model or cfg.voice.llm.api_model
-                cloud_candidates = resolve_cloud_candidates(
-                    cfg,
-                    self._inference_runtime.providers.get("openai"),
-                    groups=("oros-fast", "oros-primary", "oros-backup"),
-                    explicit_provider=exp_p,
-                    explicit_model=exp_m,
-                )
-                if not cloud_candidates and exp_p and exp_m:
-                    cloud_candidates = [(exp_p, exp_m)]
-            else:
-                cloud_candidates = resolve_cloud_candidates(
-                    cfg,
-                    self._inference_runtime.providers.get("openai"),
-                    groups=("oros-fast", "oros-primary", "oros-backup"),
-                )
-                if not cloud_candidates:
-                    cloud_candidates = [(cfg.voice.llm.api_provider, cfg.voice.llm.api_model)]
+            cloud_candidates = resolve_cloud_candidates_from_config(
+                cfg,
+                self._inference_runtime.providers.get("openai"),
+                groups=("oros-fast", "oros-primary", "oros-backup"),
+                explicit_provider=cfg.intelligence.cloud_provider or cfg.voice.llm.api_provider,
+                explicit_model=cfg.intelligence.cloud_model or cfg.voice.llm.api_model,
+                fallback_explicit=True,
+            )
         else:
             cloud_candidates = []
 
