@@ -158,6 +158,7 @@ class IncrementalTtsPipeline:
             min_chunk_chars=self._min_chunk_chars,
             max_chunk_chars=self._max_chunk_chars,
             for_piper=voice.startswith("piper:"),
+            first_chunk_min_chars=min(16, self._min_chunk_chars),
         )
         submitted: list[TtsSegmentRequest] = []
         seq = 0

@@ -47,9 +47,11 @@ def test_orchestrator_tools_registered() -> None:
     assert "desktop_context" in names
     assert "code_with_antigravity" in names
     for tool in tools:
-        schema = tool.to_openai_function()
-        assert schema["type"] == "function"
-        assert schema["function"]["name"] == tool.spec.name
+        # OROS-LEAN-02: to_openai_function removido (sem chamador de produção).
+        # O contrato é ToolSpec{name, description, parameters, category}.
+        assert tool.spec.name
+        assert tool.spec.description
+        assert tool.spec.parameters["type"] == "object"
 
 
 def test_select_tools_for_query_routes_efficiently() -> None:
@@ -562,14 +564,8 @@ def test_no_instant_ack_proactive_maintenance_and_no_comma_senhor(monkeypatch) -
     from backend import voice as voice_mod
 
     # Commands and greetings wait for their actual answer instead of a stock acknowledgment.
-    ack_sys = orch_mod.build_instant_ack("analise como esta a saude do sistema")
-    assert ack_sys is None
-
-    ack_proj = orch_mod.build_instant_ack("quais projetos eu tenho no dev?")
-    assert ack_proj is None
-
-    assert orch_mod.build_instant_ack("Oi OROS") is None
-    assert orch_mod.build_instant_ack("Que horas são?") is None
+    # OROS-LEAN-02: build_instant_ack removido (stub sempre None, sem chamador de produção);
+    # o contrato vigente é payload["ack"] == "" + ausência de evento SSE "ack" (assertido abaixo).
 
     # 2. Removal of awkward comma/semicolon before Senhor in answers & TTS normalization
     polished = orch_mod.polish_oros_answer("Claro, Senhor. Tinham 19 atualizações pendentes que já foram resolvidas, Senhor.")
@@ -609,7 +605,16 @@ def test_no_instant_ack_proactive_maintenance_and_no_comma_senhor(monkeypatch) -
         m.setattr(sentinel_mod, "run_in_floating_terminal", fake_floating)
         m.setattr(sentinel_mod, "snapshot", lambda force=False, quick=False: fake_after if force else fake_before)
 
-        res_ok = sentinel_mod.run_proactive_maintenance(fake_before)
+        # V-03: privileged update now needs a consumed Guardian approval.
+        import tempfile as _tempfile
+        from backend.guardian import Guardian as _Guardian
+        _gdb = Path(_tempfile.mkdtemp()) / "g.sqlite3"
+        m.setattr(sentinel_mod, "Guardian", lambda: _Guardian(_gdb))
+        _g = _Guardian(_gdb)
+        _pend = _g.authorize("update system packages pacman -Syu", "pacman")
+        _g.approve(_pend["id"])
+
+        res_ok = sentinel_mod.run_proactive_maintenance(fake_before, approval_id=_pend["id"])
         assert len(res_ok["resolved_actions"]) == 1
         assert res_ok["resolved_actions"][0]["visible_terminal"] is True
         assert res_ok["resolved_actions"][0]["password_prompted"] is True
@@ -627,6 +632,7 @@ def test_no_instant_ack_proactive_maintenance_and_no_comma_senhor(monkeypatch) -
     with monkeypatch.context() as m:
         emitted: list[dict] = []
         m.setattr(orch_mod, "search_sources", lambda *_a, **_kw: [])
+        m.setattr(orch_mod, "resolve_cloud_candidates", lambda *_a, **_kw: [])
         m.setattr(orch_mod, "get_ollama_models", lambda: (False, []))
         m.setattr(orch_mod, "ask_huggingface", lambda *_a, **_kw: ("Disco saudável, Senhor.", None))
         orch_res = orch_mod.run_orchestrator("analise a saúde do sistema", on_event=emitted.append)
@@ -729,12 +735,32 @@ def test_visible_floating_terminal_updates_error_diagnosis_and_agy(monkeypatch) 
             }
 
         m.setattr(sentinel_mod, "run_in_floating_terminal", fake_floating_retry)
-        maint = sentinel_mod.run_proactive_maintenance(fake_before, on_event=prompt_events.append)
-        assert len(calls) == 2
+        # V-03: update consumes one approval; the fix retry now needs its
+        # own and must NOT run on the same approval (no bash -lc either).
+        import tempfile as _tempfile2
+        from backend.guardian import Guardian as _Guardian2
+        _gdb2 = Path(_tempfile2.mkdtemp()) / "g.sqlite3"
+        m.setattr(sentinel_mod, "Guardian", lambda: _Guardian2(_gdb2))
+        _g2 = _Guardian2(_gdb2)
+        _pend2 = _g2.authorize("update system packages pacman -Syu", "pacman")
+        _g2.approve(_pend2["id"])
+        maint = sentinel_mod.run_proactive_maintenance(
+            fake_before, on_event=prompt_events.append, approval_id=_pend2["id"],
+        )
+        assert len(calls) == 1
         assert calls[0] == ["sudo", "/usr/bin/pacman", "-Syu"]
-        assert "archlinux-keyring" in " ".join(calls[1])
+        assert all("bash" not in str(c) for c in calls)
         assert any(ev.get("type") == "prompt" for ev in prompt_events)
-        assert maint["resolved_actions"] and maint["resolved_actions"][0]["retried"] is True
+        # D2 (REPAIR-04): unauthorized retry is a PENDING action, never resolved.
+        assert maint["resolved_actions"] == []
+        assert len(maint["pending_actions"]) == 1
+        _pending = maint["pending_actions"][0]
+        assert _pending["requires_approval"] is True
+        assert _pending["requires_terminal"] is False
+        assert _pending["pending_retry"]["code"] == "pgp_keyring"
+        assert "archlinux-keyring" in " ".join(_pending["pending_retry"]["command"])
+        assert _pending["pending_retry"]["approval"]["status"] == "pending"
+        assert _pending["diagnosis"]["code"] == "pgp_keyring"
 
     # 5. Antigravity CLI defaults to visible floating terminal and never falls back to hidden execution
     with monkeypatch.context() as m:
@@ -773,8 +799,7 @@ def test_visible_floating_terminal_updates_error_diagnosis_and_agy(monkeypatch) 
         assert blocked_agy["visible_terminal"] is False
 
     # 6. Coding also waits for the real result; frontend prompt queue remains available.
-    coding_ack = orch_mod.build_instant_ack("Edite o código com o Antigravity")
-    assert coding_ack is None
+    # (OROS-LEAN-02: build_instant_ack removido — ver nota em test_no_instant_ack_*)
 
     root = Path(__file__).resolve().parent.parent
     js = (root / "frontend" / "js" / "realtime-voice.js").read_text(encoding="utf-8")
@@ -820,6 +845,14 @@ def test_stt_spelling_dotfiles_and_model_switch(monkeypatch, tmp_path: Path) -> 
     assert voice_mod.clean_transcript("Eu quero pagar a conta de luz.") == "Eu quero pagar a conta de luz."
     assert voice_mod.clean_transcript("E a pasta de hoje é o sistema.") == "E a pasta de hoje é o sistema."
     assert voice_mod.clean_transcript("Que horas são agora?") == "Que horas são agora?"
+    # STT-FIX-01: glued "passaponto-cache" and spaced variants, context-bound.
+    assert voice_mod.clean_transcript("quero apagar a passaponto-cache agora.") == "quero apagar a pasta .cache agora."
+    assert voice_mod.clean_transcript("Quero apagar a pasta ponto cache agora.") == "Quero apagar a pasta .cache agora."
+    assert voice_mod.clean_transcript("Quero apagar a pasta ponto-cache agora.") == "Quero apagar a pasta .cache agora."
+    assert voice_mod.clean_transcript("Abra a pasta .cache.") == "Abra a pasta .cache."
+    # Legitimate prose: "ponto" + "cache" without a directory noun stays put.
+    assert voice_mod.clean_transcript("O ponto de cache da rede ficou lento.") == "O ponto de cache da rede ficou lento."
+    assert voice_mod.clean_transcript("Chegamos ao ponto, o cache esvaziou.") == "Chegamos ao ponto, o cache esvaziou."
 
     # 2. Dotfiles, extensions, Unix paths & phonetic tech terms
     assert ".env" in voice_mod.clean_transcript("Abra o arquivo ponto em no projeto OROS")

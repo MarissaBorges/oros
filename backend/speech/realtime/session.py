@@ -17,11 +17,13 @@ from backend.contracts.voice import (
     VoiceSessionState,
     VoiceSessionStatus,
 )
+from backend.voice import set_ui_voice_active
 from backend.voice_manager import get_voice_configuration_manager
 
 from .aec import ResidualTextEchoGuard, SoftwareEchoCanceller, probe_system_aec
 from .barge_in import BargeInController
 from .bus import VoiceEventDispatcher
+from .capture import SimulatedAudioCapture
 from .profile_manager import VoiceProfileManager
 from .protocols import (
     AudioCaptureProtocol,
@@ -99,6 +101,19 @@ class RealtimeVoiceSession:
         self._turn_done_event.set()
         self._metrics = VoiceSessionMetricsSnapshot()
         self._last_audio_level_emit_at = 0.0
+        self._last_ui_lock_at = 0.0
+
+    def _sync_ui_voice_lock(self, active: bool, *, force: bool = False) -> None:
+        if isinstance(self._capture, SimulatedAudioCapture):
+            return
+        now = time.monotonic()
+        if active and not force and (now - self._last_ui_lock_at) < 6.0:
+            return
+        try:
+            set_ui_voice_active(active, ttl_seconds=18.0, source="realtime")
+        except Exception:
+            pass
+        self._last_ui_lock_at = now if active else 0.0
 
     def _set_state(self, new_state: VoiceSessionState, *, reason: str = "") -> None:
         with self._lock:
@@ -143,6 +158,7 @@ class RealtimeVoiceSession:
             if hasattr(self._playback, "start"):
                 self._playback.start(device_id=output_device or self._config.get().voice.audio.output_device)
             self._active = True
+            self._sync_ui_voice_lock(True, force=True)
             self._set_state(VoiceSessionState.LISTENING, reason="session_started")
             self._loop_thread = threading.Thread(
                 target=self._capture_loop,
@@ -165,6 +181,7 @@ class RealtimeVoiceSession:
     def pause(self) -> VoiceSessionStatus:
         with self._lock:
             self._paused = True
+        self._sync_ui_voice_lock(False, force=True)
         self.interrupt(reason="session_paused", resume_listening=False)
         self._set_state(VoiceSessionState.IDLE, reason="paused")
         return self.status()
@@ -176,6 +193,7 @@ class RealtimeVoiceSession:
             self._paused = False
             self._vad.reset()
             self._barge_in.reset()
+        self._sync_ui_voice_lock(True, force=True)
         self._set_state(VoiceSessionState.LISTENING, reason="resumed")
         return self.status()
 
@@ -206,6 +224,7 @@ class RealtimeVoiceSession:
         if resp_t is not None and resp_t.is_alive():
             resp_t.join(timeout=1.5)
         self._tts_pipeline.stop()
+        self._sync_ui_voice_lock(False, force=True)
         self._set_state(VoiceSessionState.STOPPED, reason="session_stopped")
         if self._dispatcher is not None:
             self._dispatcher.publish(
@@ -260,6 +279,8 @@ class RealtimeVoiceSession:
 
     def _capture_loop(self) -> None:
         while not self._stop_event.is_set():
+            if self._active and not self._paused:
+                self._sync_ui_voice_lock(True)
             t_cap = time.perf_counter()
             frame = self._capture.read_frame(timeout=0.05)
             if frame is None:
@@ -287,10 +308,16 @@ class RealtimeVoiceSession:
         num_samples = max(1, len(frame.pcm_s16le) // 2)
         ref_pcm = self._playback.get_reference_frame(num_samples, sample_rate=frame.sample_rate)
         cleaned_frame, aec_tel = self._aec.process_frame(frame, ref_pcm)
+        self._publish_audio_level(aec_tel.cleaned_rms)
 
         # 2. During THINKING or SPEAKING, monitor for user barge-in while keeping mic active
         if current_state in (VoiceSessionState.THINKING, VoiceSessionState.SPEAKING):
-            decision = self._barge_in.evaluate_frame(cleaned_frame, aec_tel)
+            decision = self._barge_in.evaluate_frame(
+                cleaned_frame,
+                aec_tel,
+                noise_floor=self._vad.noise_floor,
+                state=current_state,
+            )
             if decision.triggered:
                 self.interrupt(reason="user_speech_barge_in", resume_listening=True)
                 self._vad.reset()
@@ -367,6 +394,9 @@ class RealtimeVoiceSession:
                 else:
                     self._launch_turn_response(final_ev)
             else:
+                max_turn_ms = self._vad._settings()[4]
+                if vad_out.speech_ms >= max_turn_ms:
+                    self._vad.adapt_noise_floor()
                 if self._turn_timeline is not None:
                     self._turn_timeline.finish(self.session_id, self._turn_id, self._generation_id, "empty")
                 self._set_state(VoiceSessionState.LISTENING, reason="empty_utterance")
@@ -428,6 +458,7 @@ class RealtimeVoiceSession:
                         payload={
                             "turn_id": ev.turn_id,
                             "text": ev.text,
+                            "raw_text": getattr(ev, "raw_text", None),
                             "language": ev.language,
                             "confidence": ev.confidence,
                         },
@@ -457,78 +488,211 @@ class RealtimeVoiceSession:
             self._turn_done_event.clear()
             self._assistant_reply = ""
             self._metrics = self._metrics.model_copy(update={"llm_turns": self._metrics.llm_turns + 1})
+        self._barge_in.reset()
         self._set_state(VoiceSessionState.THINKING, reason="asr_final_confirmed")
         voice_snapshot = get_voice_configuration_manager().snapshot(f"{self.session_id}:{final_ev.turn_id}:{gen_id}")
+        from contextlib import nullcontext
+        from backend.observability.tracing import get_active_tracer, trace_scope
+
+        tracer = get_active_tracer()
+        trace_id: str | None = None
+        if tracer is not None:
+            trace_id = tracer.start_trace(
+                channel="immersion_voice",
+                origin="realtime_voice",
+                title=(final_ev.text or "")[:140],
+                input_summary=final_ev.text,
+                session_id=self.session_id,
+                metadata={
+                    "turn_id": final_ev.turn_id,
+                    "generation_id": gen_id,
+                    "voice_id": voice_snapshot.config.voice_id,
+                    "language": final_ev.language,
+                },
+            )
+            with trace_scope(trace_id=trace_id, channel="immersion_voice", origin="realtime_voice", session_id=self.session_id):
+                with tracer.span(
+                    "voice.stt",
+                    component="speech.realtime.asr",
+                    session_id=self.session_id,
+                    attributes={
+                        "turn_id": final_ev.turn_id,
+                        "raw_text": getattr(final_ev, "raw_text", None),
+                        "normalized_text": final_ev.text,
+                        "confidence": final_ev.confidence,
+                        "language": final_ev.language,
+                        "requires_confirmation": final_ev.requires_confirmation,
+                        "latency_ms": final_ev.latency_ms,
+                        "segments": [
+                            s.model_dump(mode="json") if hasattr(s, "model_dump") else str(s)
+                            for s in (getattr(final_ev, "segments", None) or [])
+                        ],
+                    },
+                ):
+                    pass
 
         def _worker() -> None:
             active_voice = voice_snapshot.config
-            try:
-                def _llm_gen():
-                    first_tok = True
-                    if self._turn_timeline is not None:
-                        self._turn_timeline.mark(self.session_id, final_ev.turn_id, gen_id, "llm_stream_start")
-                    for chunk in self._turn_manager.stream_turn_response(final_ev, cancel_token=tok):
-                        with self._lock:
-                            if gen_id != self._generation_id or tok.is_cancelled:
-                                break
-                        if first_tok and chunk.delta:
-                            first_tok = False
+            had_error = False
+            received_text = False
+            scope_cm = (
+                trace_scope(
+                    trace_id=trace_id,
+                    channel="immersion_voice",
+                    origin="realtime_voice",
+                    session_id=self.session_id,
+                )
+                if tracer is not None and trace_id
+                else nullcontext()
+            )
+            with scope_cm:
+                turn_span_cm = (
+                    tracer.span(
+                        "voice.turn",
+                        component="speech.realtime.session",
+                        session_id=self.session_id,
+                        attributes={"turn_id": final_ev.turn_id, "generation_id": gen_id},
+                    )
+                    if tracer is not None and trace_id
+                    else nullcontext(None)
+                )
+                try:
+                    with turn_span_cm as turn_sp:
+                        def _llm_gen():
+                            nonlocal received_text
+                            first_tok = True
                             if self._turn_timeline is not None:
-                                self._turn_timeline.mark(self.session_id, final_ev.turn_id, gen_id, "llm_first_text")
-                            self._set_state(VoiceSessionState.SPEAKING, reason="tts_streaming")
+                                self._turn_timeline.mark(self.session_id, final_ev.turn_id, gen_id, "llm_stream_start")
+                            for chunk in self._turn_manager.stream_turn_response(final_ev, cancel_token=tok):
+                                with self._lock:
+                                    if gen_id != self._generation_id or tok.is_cancelled:
+                                        break
+                                if chunk.delta:
+                                    received_text = True
+                                if first_tok and chunk.delta:
+                                    first_tok = False
+                                    if self._turn_timeline is not None:
+                                        self._turn_timeline.mark(self.session_id, final_ev.turn_id, gen_id, "llm_first_text")
+                                    self._set_state(VoiceSessionState.SPEAKING, reason="tts_streaming")
+                                    with self._lock:
+                                        self._metrics = self._metrics.model_copy(
+                                            update={"last_ttft_ms": chunk.ttft_ms}
+                                        )
+                                if chunk.accumulated_text:
+                                    with self._lock:
+                                        self._assistant_reply = chunk.accumulated_text
+                                yield chunk
+
+                        tts_span_cm = (
+                            tracer.span(
+                                "voice.tts",
+                                component="speech.realtime.tts",
+                                session_id=self.session_id,
+                                attributes={"voice_id": active_voice.voice_id, "language": active_voice.language},
+                            )
+                            if tracer is not None and trace_id
+                            else nullcontext(None)
+                        )
+                        with tts_span_cm as tts_sp:
+                            submitted = self._tts_pipeline.speak_llm_stream(
+                                _llm_gen(),
+                                session_id=self.session_id,
+                                turn_id=final_ev.turn_id,
+                                generation_id=gen_id,
+                                voice=active_voice.voice_id,
+                                language=active_voice.language,
+                                rate=active_voice.rate_percent,
+                                voice_config_json=voice_snapshot._config_json,
+                                cancel_token=tok,
+                            )
                             with self._lock:
                                 self._metrics = self._metrics.model_copy(
-                                    update={"last_ttft_ms": chunk.ttft_ms}
+                                    update={"tts_segments": self._metrics.tts_segments + len(submitted)}
                                 )
-                        if chunk.accumulated_text:
-                            with self._lock:
-                                self._assistant_reply = chunk.accumulated_text
-                        yield chunk
-
-                submitted = self._tts_pipeline.speak_llm_stream(
-                    _llm_gen(),
-                    session_id=self.session_id,
-                    turn_id=final_ev.turn_id,
-                    generation_id=gen_id,
-                    voice=active_voice.voice_id,
-                    language=active_voice.language,
-                    rate=active_voice.rate_percent,
-                    voice_config_json=voice_snapshot._config_json,
-                    cancel_token=tok,
-                )
-                with self._lock:
-                    self._metrics = self._metrics.model_copy(
-                        update={"tts_segments": self._metrics.tts_segments + len(submitted)}
-                    )
-                if not tok.is_cancelled:
-                    self._tts_pipeline.wait_idle(timeout=15.0)
-                    # Record spoken reply for residual echo guard
+                            if not tok.is_cancelled:
+                                if not received_text:
+                                    had_error = True
+                                    err_msg = "O modelo não retornou texto para esta fala."
+                                    with self._lock:
+                                        self._last_error = err_msg
+                                    self._set_state(VoiceSessionState.ERROR, reason=err_msg)
+                                    if self._dispatcher is not None:
+                                        self._dispatcher.publish(
+                                            StandardEventType.VOICE_ERROR,
+                                            session_id=self.session_id,
+                                            payload={"component": "turn_response", "error": err_msg},
+                                        )
+                                else:
+                                    self._tts_pipeline.wait_idle(timeout=15.0)
+                                    # Record spoken reply for residual echo guard
+                                    with self._lock:
+                                        reply_txt = self._assistant_reply
+                                    if reply_txt:
+                                        self._echo_guard.record_assistant_utterance(reply_txt)
+                            if isinstance(tts_sp, dict):
+                                tts_sp["status"] = "cancelled" if tok.is_cancelled else ("error" if had_error else "ok")
+                                tts_sp["attributes"].update({
+                                    "segments_submitted": len(submitted),
+                                    "cancelled": tok.is_cancelled,
+                                    "last_ttfa_ms": self._metrics.last_ttfa_ms,
+                                    "last_ttft_ms": self._metrics.last_ttft_ms,
+                                })
+                        if isinstance(turn_sp, dict):
+                            turn_sp["status"] = "cancelled" if tok.is_cancelled else ("error" if had_error else "ok")
+                            turn_sp["attributes"]["reply"] = self._assistant_reply
+                except Exception as exc:
+                    had_error = True
                     with self._lock:
-                        reply_txt = self._assistant_reply
-                    if reply_txt:
-                        self._echo_guard.record_assistant_utterance(reply_txt)
-            except Exception as exc:
-                with self._lock:
-                    self._last_error = str(exc)
-                    self._metrics = self._metrics.model_copy(
-                        update={"provider_failures": self._metrics.provider_failures + 1}
-                    )
-                self._set_state(VoiceSessionState.ERROR, reason=str(exc))
-                if self._dispatcher is not None:
-                    self._dispatcher.publish(
-                        StandardEventType.VOICE_ERROR,
-                        session_id=self.session_id,
-                        payload={"component": "turn_response", "error": str(exc)},
-                    )
-            finally:
-                if self._turn_timeline is not None:
-                    self._turn_timeline.finish(self.session_id, final_ev.turn_id, gen_id,
-                                               "cancelled" if tok.is_cancelled else "error" if self._state == VoiceSessionState.ERROR else "completed")
-                with self._lock:
-                    still_same_gen = (gen_id == self._generation_id)
-                    if still_same_gen and self._active and not self._paused and not tok.is_cancelled:
-                        self._set_state(VoiceSessionState.LISTENING, reason="turn_completed")
-                    self._turn_done_event.set()
+                        self._last_error = str(exc)
+                        self._metrics = self._metrics.model_copy(
+                            update={"provider_failures": self._metrics.provider_failures + 1}
+                        )
+                    self._set_state(VoiceSessionState.ERROR, reason=str(exc))
+                    if self._dispatcher is not None:
+                        self._dispatcher.publish(
+                            StandardEventType.VOICE_ERROR,
+                            session_id=self.session_id,
+                            payload={"component": "turn_response", "error": str(exc)},
+                        )
+                finally:
+                    if self._turn_timeline is not None:
+                        self._turn_timeline.finish(
+                            self.session_id,
+                            final_ev.turn_id,
+                            gen_id,
+                            "cancelled" if tok.is_cancelled else "error" if had_error or self._state == VoiceSessionState.ERROR else "completed",
+                        )
+                    if tracer is not None and trace_id:
+                        current_tr = tracer.get_trace(trace_id)
+                        if tok.is_cancelled:
+                            tracer.finish_trace(
+                                trace_id,
+                                status="cancelled",
+                                output_summary=self._assistant_reply or "Interrompido por barge-in",
+                            )
+                        elif had_error or self._state == VoiceSessionState.ERROR:
+                            tracer.finish_trace(
+                                trace_id,
+                                status="failed",
+                                output_summary=self._assistant_reply,
+                                error=self._last_error,
+                            )
+                        elif current_tr and current_tr.get("status") == "awaiting_approval":
+                            tracer.update_trace(trace_id, output_summary=self._assistant_reply)
+                        else:
+                            tracer.finish_trace(
+                                trace_id,
+                                status="completed",
+                                output_summary=self._assistant_reply,
+                            )
+                    with self._lock:
+                        still_same_gen = (gen_id == self._generation_id)
+                        if still_same_gen and self._active and not self._paused and not tok.is_cancelled:
+                            self._set_state(
+                                VoiceSessionState.LISTENING,
+                                reason="recovered_from_error" if had_error else "turn_completed",
+                            )
+                        self._turn_done_event.set()
 
         t = threading.Thread(target=_worker, name=f"oros-voice-turn-{final_ev.turn_id}", daemon=True)
         with self._lock:

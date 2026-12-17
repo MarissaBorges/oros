@@ -224,3 +224,16 @@ def test_each_wake_word_opens_a_new_chat_thread(tmp_path, monkeypatch) -> None:
     assert seen_history[0][1] == []
     assert len(seen_history[1][1]) == 2
     assert seen_history[2][1] == []
+
+
+def test_winget_in_vocabulary_and_phonetic_correction() -> None:
+    from backend.speech.asr.correction import load_vocabulary
+
+    vocab = load_vocabulary()
+    assert "winget" in vocab.all_key_terms()
+    assert "winget" in vocab.build_hotwords().split()
+
+    corrector = ConservativePostCorrector(vocab)
+    assert corrector.process("Eu quero instalar via o inguete.").corrected_text == "Eu quero instalar via o winget."
+    assert corrector.process("Instala via uingete.").corrected_text == "Instala via winget."
+    assert corrector.process("Instala via win get.").corrected_text == "Instala via winget."

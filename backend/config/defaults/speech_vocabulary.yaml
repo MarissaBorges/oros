@@ -25,6 +25,7 @@ tools_and_libraries:
   - llama.cpp
   - pytest
   - pacman
+  - winget
   - systemd
   - Sentinel
   - Guardian
@@ -82,3 +83,14 @@ phonetic_aliases:
   pacman:
     - pac-man
     - pac man
+  winget:
+    - inguete
+    - ingueti
+    - uingete
+    - uingeti
+    - uinget
+    - uinguit
+    - winguete
+    - wingueti
+    - win get
+    - win-get

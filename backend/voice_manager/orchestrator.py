@@ -82,10 +82,13 @@ class VoiceManager:
                                 status="error", error=str(exc))
             raise
 
-    def stream(self, text: str, *, execution_id: str | None = None) -> Iterator[bytes]:
+    def stream(
+        self, text: str, *, execution_id: str | None = None,
+        snapshot: VoiceConfigSnapshot | None = None,
+    ) -> Iterator[bytes]:
         """Stream when supported, otherwise yield the complete encoded audio."""
-        execution_id = execution_id or uuid.uuid4().hex
-        snapshot = self.config.snapshot(execution_id)
+        execution_id = snapshot.execution_id if snapshot is not None else (execution_id or uuid.uuid4().hex)
+        snapshot = snapshot or self.config.snapshot(execution_id)
         return self._stream_snapshot(text, snapshot)
 
     def _stream_snapshot(self, text: str, snapshot: VoiceConfigSnapshot) -> Iterator[bytes]:

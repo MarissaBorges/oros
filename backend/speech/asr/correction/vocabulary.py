@@ -39,6 +39,7 @@ class SpeechVocabulary:
         "llama.cpp",
         "pytest",
         "pacman",
+        "winget",
         "systemd",
         "Sentinel",
         "Guardian",

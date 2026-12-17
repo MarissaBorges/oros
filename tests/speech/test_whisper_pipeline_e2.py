@@ -364,6 +364,7 @@ def test_legacy_transcription_uses_modular_pipeline(monkeypatch):
         lambda _a, _k: ([_FakeSeg(text="apagar pasta .cache", avg_logprob=-1.05, no_speech_prob=0.55)], _FakeInfo())
     )
     pipeline = SpeechPipeline(cfg, engine=FasterWhisperEngine(cfg, model_factory=lambda *_: model))
+    monkeypatch.setattr(voice_mod, "load_voice_config", lambda: {"asr_engine": "faster-whisper", "stt_model": "base"})
     monkeypatch.setattr(voice_mod, "_get_speech_pipeline", lambda: pipeline)
     result = voice_mod.transcribe_audio(_tone_wav(), mime_type="audio/wav")
     assert result["ok"] is True

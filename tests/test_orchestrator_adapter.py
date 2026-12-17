@@ -153,8 +153,8 @@ def test_cognitive_adapter_runs_multiple_tool_calls(monkeypatch):
     result = _run_with_tool_calls(monkeypatch, calls)
     assert result["answer"] == "Resposta final."
     assert result["tools_used"] == [
-        {"name": "get_current_time", "ok": True},
-        {"name": "get_current_time", "ok": True},
+        {"name": "get_current_time", "ok": True, "status": "completed", "error": None},
+        {"name": "get_current_time", "ok": True, "status": "completed", "error": None},
     ]
     assert result["error"] is None
 
@@ -162,7 +162,10 @@ def test_cognitive_adapter_runs_multiple_tool_calls(monkeypatch):
 def test_cognitive_adapter_reports_tool_failure(monkeypatch):
     calls = [{"function": {"name": "get_current_time", "arguments": "{}"}}]
     result = _run_with_tool_calls(monkeypatch, calls, failing_tool=True)
-    assert result["tools_used"] == [{"name": "get_current_time", "ok": False}]
+    assert result["tools_used"] == [{
+        "name": "get_current_time", "ok": False, "status": "failed",
+        "error": "Execution failed without a verifiable result",
+    }]
     assert "get_current_time falhou" in result["answer"]
 
 
@@ -191,4 +194,7 @@ def test_cognitive_adapter_returns_pending_guardian_approval(monkeypatch):
     ))
     result = orchestrator.run_orchestrator("Execute uma ação", on_event=lambda _event: None)
     assert result["pending_approvals"][0]["id"] == "guardian-test"
-    assert result["tools_used"] == [{"name": "run_shell", "ok": False}]
+    assert result["tools_used"] == [{
+        "name": "run_shell", "ok": False, "status": "awaiting_approval",
+        "error": "Guardian approval required",
+    }]

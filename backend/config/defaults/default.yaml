@@ -193,6 +193,7 @@ voice:
   profile: local
   asr:
     provider: local
+    engine: nemotron
     model: auto
     language: auto
     partial_interval_ms: 320

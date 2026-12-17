@@ -29,12 +29,14 @@ class VoiceProfileManager:
         logger: Any | None = None,
         has_api_client: bool = False,
         api_key_check: Callable[[], bool] | None = None,
+        resolve_default_cloud_target: Callable[[], tuple[str, str] | None] | None = None,
     ) -> None:
         self._config = config_manager
         self._dispatcher = dispatcher
         self._logger = logger
         self._has_api_client = has_api_client
         self._api_key_check = api_key_check
+        self._resolve_default_cloud_target = resolve_default_cloud_target
         self._lock = threading.RLock()
         cfg = self._config.get().voice
         self._configured_profile = VoiceProfile(cfg.profile)
@@ -42,6 +44,18 @@ class VoiceProfileManager:
         self._fallback_active = False
         self._fallback_reason: str | None = None
         self._profile_switches = 0
+
+    def sync_from_config(self) -> VoiceProfileStatus:
+        """Align in-memory profile state with ConfigManager after overrides reload."""
+        configured = VoiceProfile(self._config.get().voice.profile)
+        with self._lock:
+            changed = configured != self._configured_profile or configured != self._active_profile
+            self._configured_profile = configured
+            self._active_profile = configured
+            if changed:
+                self._fallback_active = False
+                self._fallback_reason = None
+            return self._snapshot_locked()
 
     def _api_key_available(self) -> bool:
         if self._api_key_check is not None:
@@ -174,13 +188,22 @@ class VoiceProfileManager:
                 else "local"
             )
 
+        llm_patch: dict[str, Any] = {"provider": llm_provider}
+        if desired == VoiceProfile.HYBRID and self._resolve_default_cloud_target is not None:
+            cloud_target = self._resolve_default_cloud_target()
+            if cloud_target is not None:
+                llm_patch["api_provider"] = cloud_target[0]
+                llm_patch["api_model"] = cloud_target[1]
+
         self._config.update(
             {
                 "voice": {
                     "profile": desired.value,
-                    "llm": {"provider": llm_provider},
+                    "llm": llm_patch,
                 }
-            }
+            },
+            persist=getattr(self._config, "_repository", None) is not None,
+            updated_by="voice_profile",
         )
         with self._lock:
             previous = self._active_profile

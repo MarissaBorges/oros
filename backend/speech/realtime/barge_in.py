@@ -6,7 +6,7 @@ from collections import deque
 from dataclasses import dataclass, field
 
 from backend.config.config_manager import ConfigManager
-from backend.contracts.voice import AudioFrame
+from backend.contracts.voice import AudioFrame, VoiceSessionState
 
 from .aec import AecTelemetry
 from .streaming_vad import StreamingVad
@@ -67,6 +67,9 @@ class BargeInController:
         self,
         cleaned_frame: AudioFrame,
         aec_telemetry: AecTelemetry | None = None,
+        *,
+        noise_floor: float = 0.0,
+        state: VoiceSessionState | None = None,
     ) -> BargeInDecision:
         """Inspect an echo-cleaned frame during THINKING/SPEAKING."""
         enabled, min_ms, rms_thresh = self._thresholds()
@@ -77,13 +80,24 @@ class BargeInController:
         self._pre_roll.append(cleaned_frame)
         frame_dur = max(1, int(round(cleaned_frame.duration_ms)))
 
-        # When speaker reference is active, require either strong residual or double-talk
+        # Adapt threshold to the measured room noise floor so ambient noise never self-cancels a turn.
+        base_thresh = max(rms_thresh, float(noise_floor) * 2.8)
+        min_ms_eff = min_ms
         ref_active = aec_telemetry is not None and aec_telemetry.ref_rms > 0.005
-        effective_thresh = rms_thresh * (1.2 if (ref_active and not (aec_telemetry and aec_telemetry.double_talk)) else 1.0)
+
+        if state == VoiceSessionState.THINKING:
+            # Before audio even begins playing, require stronger sustained speech to cancel LLM thinking.
+            min_ms_eff = max(min_ms, 260)
+            effective_thresh = max(base_thresh, rms_thresh * 1.35)
+        else:
+            # When speaker reference is active, require either strong residual or double-talk
+            effective_thresh = base_thresh * (
+                1.2 if (ref_active and not (aec_telemetry and aec_telemetry.double_talk)) else 1.0
+            )
 
         if rms >= effective_thresh and zcr <= 0.65:
             self._voiced_ms += frame_dur
-            if self._voiced_ms >= min_ms:
+            if self._voiced_ms >= min_ms_eff:
                 frames = tuple(self._pre_roll)
                 speech_ms = self._voiced_ms
                 self.reset()

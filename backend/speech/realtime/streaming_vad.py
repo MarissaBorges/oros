@@ -52,6 +52,7 @@ class StreamingVad:
         self._speech_ms = 0
         self._silence_ms = 0
         self._noise_floor = 0.004
+        self._utterance_rms_samples: list[float] = []
 
     def _settings(self) -> tuple[float, int, int, int, int]:
         if self._config is not None:
@@ -82,6 +83,16 @@ class StreamingVad:
         self._voiced_streak_ms = 0
         self._speech_ms = 0
         self._silence_ms = 0
+        self._utterance_rms_samples.clear()
+
+    def adapt_noise_floor(self, rms: float | None = None) -> None:
+        """Raise noise floor estimate from a recent empty max-turn segment."""
+        sample = rms
+        if sample is None and self._utterance_rms_samples:
+            sample = float(np.median(np.asarray(self._utterance_rms_samples, dtype=np.float32)))
+        if sample is not None and sample > 0.0:
+            self._noise_floor = min(0.20, max(self._noise_floor, float(sample) * 1.05))
+        self._utterance_rms_samples.clear()
 
     @property
     def in_speech(self) -> bool:
@@ -128,6 +139,7 @@ class StreamingVad:
                     self._speech_ms = sum(int(round(f.duration_ms)) for f in pre)
                     self._silence_ms = 0
                     self._voiced_streak_ms = 0
+                    self._utterance_rms_samples = [rms]
                     return StreamingVadOutcome(
                         event="speech_started",
                         frame=frame,
@@ -139,8 +151,8 @@ class StreamingVad:
                     )
             else:
                 self._voiced_streak_ms = 0
-                # Adapt ambient noise floor only when below speech threshold
-                self._noise_floor = self._noise_floor * 0.94 + min(rms, rms_thresh) * 0.06
+                # Adapt ambient noise floor whenever below speech start threshold
+                self._noise_floor = min(0.20, self._noise_floor * 0.94 + rms * 0.06)
             return StreamingVadOutcome(
                 event="silence",
                 frame=frame,
@@ -150,6 +162,8 @@ class StreamingVad:
 
         # Active utterance state: short pauses below eot_silence_ms stay inside the turn
         self._speech_ms += frame_dur
+        if len(self._utterance_rms_samples) < 400:
+            self._utterance_rms_samples.append(rms)
         if rms >= keep_thresh and zcr_ok:
             self._silence_ms = 0
         else:

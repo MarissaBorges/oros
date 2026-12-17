@@ -250,6 +250,21 @@ def normalize_spoken_tech_text(text: str) -> str:
         out,
         flags=re.IGNORECASE,
     )
+    # Contextual dotfile: only after a directory noun (pasta/diretório/
+    # arquivo) does "ponto cache" / glued "passaponto-cache" mean ".cache".
+    # Elsewhere "ponto" + "cache" stays literal (no global phonetic swap).
+    out = re.sub(
+        r"\b(?:(pasta|diret[óo]rio|arquivo)\s+)?passaponto[\s\-]*cache\b",
+        lambda m: f"{m.group(1)} .cache" if m.group(1) else "pasta .cache",
+        out,
+        flags=re.IGNORECASE,
+    )
+    out = re.sub(
+        r"\b(pasta|diret[óo]rio|arquivo)\s+ponto[\s\-]+cache\b",
+        r"\1 .cache",
+        out,
+        flags=re.IGNORECASE,
+    )
 
     out = re.sub(
         r"\b(pasta|diret[óo]rio|arquivo)\s*,?\s*\.([A-Za-z0-9_-]+)\b",
@@ -296,6 +311,12 @@ def normalize_spoken_tech_text(text: str) -> str:
         flags=re.IGNORECASE,
     )
     out = re.sub(r"\bpac[\s\-]?m[ae]n\b", "pacman", out, flags=re.IGNORECASE)
+    out = re.sub(
+        r"\b(?:win[\s\-]?get|u?inguet[ei]|winguet[ei]|uinget|uinguit)\b",
+        "winget",
+        out,
+        flags=re.IGNORECASE,
+    )
     out = re.sub(
         r"\b(?:apelende|applende|app\s+lente|hiperland|haiperland|hyperland|iperl[âa]ndia)\b",
         "Hyprland",

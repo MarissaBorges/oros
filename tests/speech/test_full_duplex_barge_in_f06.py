@@ -312,3 +312,102 @@ def test_full_duplex_barge_in_cancels_playback_and_preserves_context(tmp_path: P
         assert session.status().state == VoiceSessionState.STOPPED
     finally:
         app.stop()
+
+
+def test_barge_in_adapts_to_noise_floor_during_thinking() -> None:
+    barge_in = BargeInController(min_speech_ms=140, rms_threshold=0.015, frame_ms=20)
+    # 0.025 RMS ambient noise (amp ~ 1160 -> rms ~ 0.025) must NOT trigger THINKING barge-in when noise_floor=0.02
+    noise_pcm = _sine_pcm(20, amp=1160, freq=180.0)
+    for i in range(15):  # 300ms
+        dec = barge_in.evaluate_frame(
+            AudioFrame(sequence=i, pcm_s16le=noise_pcm, sample_rate=16000, timestamp_ms=float(i * 20), duration_ms=20.0),
+            noise_floor=0.02,
+            state=VoiceSessionState.THINKING,
+        )
+        assert dec.triggered is False
+
+    # Clear strong user speech (amp=12000 -> rms ~ 0.26) sustained >= 260ms MUST trigger barge-in
+    speech_pcm = _sine_pcm(20, amp=12000, freq=260.0)
+    triggered = False
+    for i in range(20):
+        dec = barge_in.evaluate_frame(
+            AudioFrame(sequence=100 + i, pcm_s16le=speech_pcm, sample_rate=16000, timestamp_ms=float(i * 20), duration_ms=20.0),
+            noise_floor=0.02,
+            state=VoiceSessionState.THINKING,
+        )
+        if dec.triggered:
+            triggered = True
+            break
+    assert triggered is True
+
+
+def test_realtime_session_publishes_voice_error_and_marks_recovery(tmp_path: Path) -> None:
+    class _FailingProvider:
+        def capabilities(self, model_name: str = "qwen2.5:3b"):
+            from backend.contracts.models import ModelCapabilities
+
+            return ModelCapabilities(provider="local", model_name=model_name)
+
+        def stream_infer(self, request: ModelRequest, *, cancel_event: threading.Event | None = None):
+            raise RuntimeError("falha simulada de provedor")
+            yield  # pragma: no cover
+
+        def infer(self, request: ModelRequest):
+            raise NotImplementedError
+
+        def unload(self, model_name: str | None = None) -> bool:
+            return True
+
+    app = create_application(
+        db_path=tmp_path / "oros.sqlite3",
+        log_dir=tmp_path / "logs",
+        legacy_json_path=None,
+        auto_start=True,
+        recover_on_start=False,
+    )
+    try:
+        cfg = app.context.config_manager
+        cfg.update({"voice": {"profile": "local", "realtime": {"end_of_turn_silence_ms": 200, "short_pause_tolerance_ms": 100}}})
+        failing = _FailingProvider()
+        app.inference_runtime.provider = failing
+        app.inference_runtime.providers["local"] = failing
+
+        dispatcher = VoiceEventDispatcher(app.context.event_bus)
+        pm = VoiceProfileManager(cfg, dispatcher=dispatcher)
+        pm.validate_startup(session_id="err_1")
+        capture = SimulatedAudioCapture(sample_rate=16000, frame_ms=20)
+        playback = SimulatedAudioPlayback()
+        tts_engine = SimulatedIncrementalTtsEngine()
+        tts_pipeline = IncrementalTtsPipeline(tts_engine, playback, dispatcher=dispatcher)
+        asr = _ScriptedStreamingAsr(lambda _tid, partial: "teste" if partial else "Teste erro.")
+        turn_mgr = VoiceTurnManager(app.conversational_runtime, app.inference_runtime, pm, dispatcher=dispatcher)
+
+        session = RealtimeVoiceSession(
+            cfg,
+            capture=capture,
+            asr=asr,
+            turn_manager=turn_mgr,
+            tts_pipeline=tts_pipeline,
+            playback=playback,
+            profile_manager=pm,
+            dispatcher=dispatcher,
+            session_id="err_1",
+        )
+        session.start()
+        capture.push_pcm(_sine_pcm(240, amp=9000))
+        capture.push_silence_ms(260)
+        deadline = time.monotonic() + 3.0
+        while session.status().metrics.llm_turns < 1 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert session.wait_turn_complete(timeout=4.0) is True
+        st = session.status()
+        assert st.last_error is not None and "falha simulada" in st.last_error
+        err_events = app.context.event_bus.replay(event_type=StandardEventType.VOICE_ERROR.value)
+        assert len(err_events) >= 1
+        state_events = app.context.event_bus.replay(event_type=StandardEventType.VOICE_STATE_CHANGED.value)
+        reasons = [e.payload.get("reason") for e in state_events]
+        assert "recovered_from_error" in reasons
+        assert "turn_completed" not in reasons
+        session.stop()
+    finally:
+        app.stop()

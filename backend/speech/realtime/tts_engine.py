@@ -206,6 +206,90 @@ class EdgeIncrementalTtsEngine:
             raise RuntimeError(f"ffmpeg decode failed: {proc.stderr[-200:]!r}")
         return proc.stdout
 
+    @staticmethod
+    def _stream_mp3_to_pcm(
+        mp3_chunks: Iterator[bytes],
+        sample_rate: int,
+        *,
+        step_bytes: int,
+        cancel_token: VoiceCancellationToken | None = None,
+        on_cancel: Callable[[], None] | None = None,
+    ) -> Iterator[bytes]:
+        import subprocess
+
+        proc = subprocess.Popen(
+            ["ffmpeg", "-v", "error", "-f", "mp3", "-i", "pipe:0", "-f", "s16le", "-ar", str(sample_rate), "-ac", "1", "pipe:1"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        stream_errors: list[BaseException] = []
+
+        def _feed() -> None:
+            try:
+                assert proc.stdin is not None
+                for chunk in mp3_chunks:
+                    if cancel_token is not None and cancel_token.is_cancelled:
+                        break
+                    if not chunk:
+                        continue
+                    proc.stdin.write(chunk)
+                    proc.stdin.flush()
+            except BaseException as exc:
+                if cancel_token is None or not cancel_token.is_cancelled:
+                    stream_errors.append(exc)
+            finally:
+                try:
+                    if proc.stdin is not None:
+                        proc.stdin.close()
+                except OSError:
+                    pass
+
+        feeder = threading.Thread(target=_feed, name="oros-ffmpeg-mp3-feed", daemon=True)
+        feeder.start()
+        emitted_any = False
+        try:
+            assert proc.stdout is not None
+            while True:
+                if cancel_token is not None and cancel_token.is_cancelled:
+                    if on_cancel is not None:
+                        on_cancel()
+                    return
+                pcm = proc.stdout.read(step_bytes)
+                if not pcm:
+                    break
+                emitted_any = True
+                yield pcm
+            rc = proc.wait(timeout=5)
+            feeder.join(timeout=1.0)
+            if stream_errors and not emitted_any:
+                raise stream_errors[0]
+            if rc != 0 and not emitted_any:
+                err_out = proc.stderr.read() if proc.stderr is not None else b""
+                raise RuntimeError(f"ffmpeg stream decode failed: {err_out[-200:]!r}")
+        finally:
+            if cancel_token is not None and cancel_token.is_cancelled and on_cancel is not None:
+                try:
+                    on_cancel()
+                except Exception:
+                    pass
+            for pipe in (proc.stdout, proc.stderr):
+                if pipe is not None:
+                    try:
+                        pipe.close()
+                    except OSError:
+                        pass
+            if proc.poll() is None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=0.5)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+            feeder.join(timeout=0.5)
+
     def _synthesize_mp3(self, text: str, request: TtsSegmentRequest) -> bytes:
         from backend.voice import _run_edge_tts_sync
 
@@ -339,7 +423,39 @@ class RoutingIncrementalTtsEngine:
         if request.rate and request.rate != selected.rate_percent:
             raise ValueError("TTS segment rate differs from its configuration snapshot")
         started = time.perf_counter()
-        result = get_voice_manager().synthesize(request.text, snapshot=snapshot)
+        manager = get_voice_manager()
+        if selected.provider_id == "edge":
+            sample_rate, channels = EdgeIncrementalTtsEngine.SAMPLE_RATE, 1
+            step = max(2, (sample_rate * 40 // 1000) * channels * 2)
+            pcm_iter = EdgeIncrementalTtsEngine._stream_mp3_to_pcm(
+                manager.stream(request.text, snapshot=snapshot),
+                sample_rate,
+                step_bytes=step,
+                cancel_token=cancel_token,
+                on_cancel=lambda: manager.cancel(execution_id),
+            )
+            pending = next(pcm_iter, None)
+            index = 0
+            while pending is not None:
+                if cancel_token is not None and cancel_token.is_cancelled:
+                    return
+                following = next(pcm_iter, None)
+                synth_ms = round((time.perf_counter() - started) * 1000, 2) if index == 0 else 0.0
+                yield TtsAudioChunk(
+                    event_type=TtsEventType.AUDIO_CHUNK,
+                    segment_id=request.segment_id, turn_id=request.turn_id,
+                    generation_id=request.generation_id, sequence=request.sequence,
+                    chunk_index=index, pcm_s16le=pending, sample_rate=sample_rate,
+                    channels=channels, duration_ms=len(pending) / (sample_rate * channels * 2) * 1000,
+                    synthesis_ms=synth_ms,
+                    is_last_chunk=(following is None),
+                    is_final_segment=request.is_final_segment,
+                )
+                index += 1
+                pending = following
+            return
+
+        result = manager.synthesize(request.text, snapshot=snapshot)
         if result.mime_type == "audio/wav":
             with wave.open(io.BytesIO(result.audio), "rb") as reader:
                 if reader.getsampwidth() != 2:

@@ -232,11 +232,13 @@ class ContinuousAudioPlayback:
 
     def cancel_and_flush(self, new_generation_id: int) -> int:
         with self._lock:
+            was_playing = self._playing
             self._generation_id = int(new_generation_id)
             self._playing = False
             dropped = self._queue.clear()
             self._ref_ring.clear()
-            self._kill_proc_locked()
+            if was_playing or dropped > 0:
+                self._kill_proc_locked()
             return dropped
 
     def get_reference_frame(self, num_samples: int, sample_rate: int = 16000) -> bytes:

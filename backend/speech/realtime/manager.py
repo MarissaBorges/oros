@@ -10,6 +10,7 @@ from backend.contracts.voice import AudioDeviceInfo, AudioFrame, VoiceProfile, V
 from backend.contracts.events import StandardEventType
 from backend.core.event_bus import EventBus
 from backend.infrastructure.models.inference_runtime import InferenceRuntime
+from backend.intelligence.routing import has_any_cloud_api_key, resolve_cloud_candidates
 from backend.runtime.conversation.conversation_manager import ConversationalRuntime
 from backend.speech.asr.whisper import FasterWhisperEngine
 
@@ -57,15 +58,24 @@ class VoiceRuntimeManager:
         self._playback_factory = playback_factory
 
         self.dispatcher = VoiceEventDispatcher(event_bus=event_bus)
+        openai_provider = inference_runtime.providers.get("openai")
+
+        def _resolve_default_cloud_target() -> tuple[str, str] | None:
+            cfg = config_manager.get()
+            has_key_fn = getattr(openai_provider, "has_api_key", None)
+            if callable(has_key_fn) and has_key_fn(cfg.voice.llm.api_provider):
+                return None
+            cands = resolve_cloud_candidates(
+                cfg, openai_provider, groups=("oros-fast", "oros-primary", "oros-backup")
+            )
+            return cands[0] if cands else None
+
         self.profile_manager = VoiceProfileManager(
             config_manager,
             dispatcher=self.dispatcher,
             logger=logger,
-            api_key_check=lambda: bool(
-                inference_runtime.providers["openai"].has_api_key(config_manager.get().voice.llm.api_provider)
-                if hasattr(inference_runtime.providers.get("openai"), "has_api_key")
-                else getattr(inference_runtime.providers.get("openai"), "_client", None) is not None
-            ),
+            api_key_check=lambda: has_any_cloud_api_key(config_manager.get(), openai_provider),
+            resolve_default_cloud_target=_resolve_default_cloud_target,
         )
         self._lock = threading.RLock()
         self._session: RealtimeVoiceSession | None = None
@@ -105,7 +115,7 @@ class VoiceRuntimeManager:
                     self._asr = self._asr_factory()
                 else:
                     _asr_cls = WindowedStreamingAsrEngine
-                    if _engine == "nemotron":
+                    if _engine == "nemotron" and not simulate:
                         from .nemotron_asr import NemotronWindowedAsrEngine as _asr_cls
                     self._asr = _asr_cls(
                         self._config,

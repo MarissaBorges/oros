@@ -137,8 +137,10 @@ class EdgeTtsAdapter(TtsProviderAdapter):
             finally:
                 put(None)
 
-        thread = threading.Thread(target=lambda: asyncio.run(produce()), daemon=True)
-        thread.start()
+        from backend.voice import _get_tts_loop
+
+        loop = _get_tts_loop()
+        future = asyncio.run_coroutine_threadsafe(produce(), loop)
         try:
             last_chunk_at = time.monotonic()
             while True:
@@ -158,6 +160,8 @@ class EdgeTtsAdapter(TtsProviderAdapter):
                 yield item
         finally:
             cancelled.set()
+            if not future.done():
+                loop.call_soon_threadsafe(future.cancel)
             if execution_id:
                 with self._lock:
                     self._active.pop(execution_id, None)

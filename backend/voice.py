@@ -342,7 +342,7 @@ def load_voice_config() -> dict[str, Any]:
         "rate": "+2%",
         "elevenlabs_voice_id": "JBFqnCBsd6RMkjVDRZzb",
         "stt_model": "base",
-        "asr_engine": "faster-whisper",
+        "asr_engine": "nemotron",
     }
     if VOICE_SETTINGS_FILE.is_file():
         try:
@@ -371,6 +371,7 @@ def save_voice_config(
     cfg.pop("elevenlabs_configured", None)
     voice_or_rate_changed = False
     stt_changed = False
+    asr_engine_changed = False
     if voice is not None and voice.strip():
         new_voice = voice.strip()
         cfg["voice"] = new_voice
@@ -389,7 +390,10 @@ def save_voice_config(
         cfg["stt_model"] = normalized_stt
 
     if asr_engine is not None and asr_engine.strip().lower() in {"faster-whisper", "nemotron"}:
-        cfg["asr_engine"] = asr_engine.strip().lower()
+        normalized_engine = asr_engine.strip().lower()
+        if cfg.get("asr_engine") != normalized_engine:
+            asr_engine_changed = True
+        cfg["asr_engine"] = normalized_engine
 
     if voice_or_rate_changed:
         from .voice_manager.config import get_voice_configuration_manager
@@ -421,7 +425,7 @@ def save_voice_config(
         with _TTS_CACHE_LOCK:
             _TTS_CACHE.clear()
 
-    if _sync_user and (voice_or_rate_changed or stt_changed):
+    if _sync_user and (voice_or_rate_changed or stt_changed or asr_engine_changed or asr_engine is not None):
         try:
             from .user_prefs import save_user_preferences
 
@@ -430,13 +434,14 @@ def save_voice_config(
                     "voice": cfg["voice"],
                     "rate": cfg["rate"],
                     "sttModel": cfg["stt_model"],
+                    "asrEngine": cfg["asr_engine"],
                 },
                 sync_voice=False,
             )
         except Exception:
             pass
 
-    if stt_changed:
+    if stt_changed or asr_engine_changed:
         warmup_stt_async()
 
     return load_voice_config()
@@ -557,6 +562,13 @@ def _get_stt_backend() -> Any:
 
 def warmup_stt_async() -> bool:
     warmup_tts_async()
+    if str(load_voice_config().get("asr_engine") or "nemotron") == "nemotron":
+        try:
+            from .speech.realtime.nemotron_asr import get_nemotron_worker_client
+
+            return get_nemotron_worker_client().warmup_async()
+        except Exception:
+            return False
     if _SPEECH_PIPELINE is not None and _SPEECH_PIPELINE.status()["loaded"]:
         return True
     if _STT_LOADING:
@@ -727,9 +739,25 @@ def voice_status() -> dict[str, Any]:
     speech_info = _SPEECH_PIPELINE.status() if _SPEECH_PIPELINE is not None else None
     model_loaded = bool(speech_info and speech_info["loaded"])
     active_stt_model = _resolve_default_whisper_model()
-    return {
-        "ok": True,
-        "stt": {
+    asr_engine = str(cfg.get("asr_engine") or "nemotron")
+    if asr_engine == "nemotron":
+        from .speech.realtime.nemotron_asr import get_nemotron_worker_client
+
+        nemo_client = get_nemotron_worker_client()
+        stt_info = {
+            "available": nemo_client._python_path.exists(),
+            "engine": "nemotron",
+            "model": "nemotron-0.6b",
+            "stt_model": cfg.get("stt_model", active_stt_model),
+            "available_models": ["small", "base"],
+            "device": "cpu",
+            "compute_type": "fp32",
+            "loaded": nemo_client.is_ready,
+            "loading": nemo_client.is_loading,
+            "error": nemo_client.last_error,
+        }
+    else:
+        stt_info = {
             "available": stt_installed,
             "engine": "faster-whisper",
             "model": _STT_ACTIVE_MODEL if model_loaded else active_stt_model,
@@ -740,7 +768,10 @@ def voice_status() -> dict[str, Any]:
             "loaded": model_loaded,
             "loading": _STT_LOADING,
             "error": _STT_ERROR,
-        },
+        }
+    return {
+        "ok": True,
+        "stt": stt_info,
         "tts": {
             "available": edge_installed or (piper_installed and bool(local_piper)),
             "engines": {
@@ -834,6 +865,50 @@ def transcribe_audio(
         "mp3" if "mpeg" in folded_mime or "mp3" in folded_mime else "webm"
     )
     started = time.perf_counter()
+    asr_engine = str(load_voice_config().get("asr_engine") or "nemotron")
+    if asr_engine == "nemotron":
+        try:
+            from .speech.realtime.nemotron_asr import get_nemotron_worker_client
+
+            wav_payload = audio_bytes if ext == "wav" else _convert_to_wav_16k(audio_bytes, ext)
+            with wave.open(io.BytesIO(wav_payload), "rb") as wf:
+                sr = wf.getframerate()
+                ch = wf.getnchannels()
+                sw = wf.getsampwidth()
+                pcm_bytes = wf.readframes(wf.getnframes())
+            if sr != 16000 or ch != 1 or sw != 2:
+                wav_16k = _convert_to_wav_16k(wav_payload, "wav")
+                with wave.open(io.BytesIO(wav_16k), "rb") as wf:
+                    sr = wf.getframerate()
+                    pcm_bytes = wf.readframes(wf.getnframes())
+            duration_s = round(len(pcm_bytes) / max(1, sr * 2), 2)
+            if not pcm_bytes or len(pcm_bytes) < 640:
+                return {"ok": True, "text": "", "empty": True, "duration_s": 0.0, "engine": "nemotron"}
+            lang_code = "pt-BR" if language in ("auto", "pt", "") else "en-US"
+            reply = get_nemotron_worker_client().transcribe_pcm(pcm_bytes, lang=lang_code)
+            raw_text = str(reply.get("text") or "").strip()
+            correction = _DEFAULT_POST_CORRECTOR.process(raw_text)
+            final_text = correction.corrected_text
+            return {
+                "ok": True,
+                "text": final_text,
+                "raw_text": raw_text,
+                "empty": not bool(final_text),
+                "language": "pt" if lang_code == "pt-BR" else "en",
+                "duration_s": duration_s,
+                "processing_ms": int((time.perf_counter() - started) * 1000),
+                "confidence": 0.94 if final_text else 0.0,
+                "requires_confirmation": False,
+                "confirmation_prompt": None,
+                "edits_count": len(correction.edits),
+                "engine": "nemotron",
+                "model": "nemotron-0.6b",
+                "device": "cpu",
+                "compute_type": "fp32",
+            }
+        except Exception as exc:
+            print(f"[OROS Nemotron] erro, usando fallback: {exc}", flush=True)
+
     try:
         result = _get_speech_pipeline().transcribe(
             audio_bytes,
