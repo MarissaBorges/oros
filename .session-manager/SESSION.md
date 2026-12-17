@@ -1,12 +1,10 @@
-# Session Handoff — OROS-LEAN-02 (2026-12-16)
+# Session Handoff — OROS-OBS-01 (2026-12-17)
 
-- Projeto O.R.O.S.; branch `main`. Execução incremental de **OROS-LEAN-02 — Redução efetiva de complexidade** sobre o baseline `41511f9` (`OROS-TASK-LIFECYCLE-01` + `VAL-01`).
-- Commits desta entrega (preservando alterações concorrentes em `knowledge_core/`, `spector/`, `speech/`, `frontend/`):
-  - `3ce8d3e`: `refactor(lean-02): deduplicate orchestrator runtime, cloud routing and cognitive loop`
-  - `69c6a0f`: `refactor(lean-02): simplify VoiceTurnManager stream_turn_response via shared helpers`
-  - `cd8e82b`: `refactor(lean-02): deduplicate views auth/research/chat helpers and bootstrap session dirs`
-- Reduções efetivas aplicadas:
-  - **Núcleo cognitivo (`backend/orchestrator.py`, `backend/intelligence/routing.py`)**: `_ensure_oros_components()` passou a reutilizar `ctx.model_router` e `app.local_model_provider` do `bootstrap` (eliminando 2ª instância redundante de `DefaultModelRouter` e `LocalModelProvider`); consolidado `_run_cognitive_answer()` (eliminando loop duplicado de observações/falhas entre cloud e local), reutilizado `citations` sem reconstrução, e unificada a resolução de `cloud_candidates` via `resolve_cloud_candidates_from_config`. `run_orchestrator`: `408 -> 376` LOC; `orchestrator.py`: `2016 -> 1980` LOC, `185 -> 182` branches.
-  - **Runtime conversacional (`backend/speech/realtime/turn_manager.py`)**: extraídos `_record_turn_messages` e `_emit_terminal_chunk` e unificada a resolução de `cloud_candidates`. `stream_turn_response`: `417 -> 348` LOC; `turn_manager.py`: `536 -> 511` LOC, `57 -> 50` branches.
-  - **Bootstrap e interfaces (`backend/views.py`, `backend/app/bootstrap.py`)**: extraídos `_authorize_or_reject` (6 endpoints), `_format_research_output` (`research` + `research_stream`) e `_parse_chat_request` (`chat` + `chat_stream`) em `views.py` (`296 -> 289` branches); extraído `_resolve_session_dir` em `bootstrap.py` (`56 -> 53` branches). Confirmado que `KnowledgeCore` mantém consumidores/testes ativos em SQLite e PostgreSQL (`tests/knowledge_core/test_sqlite_core.py` e `test_postgres_core.py`).
-- Próximos passos (OROS 3.0): migrar `_LegacyContextEngine` para overrides por chamada em `CognitiveEngine.answer()` antes de remover `_LegacyComponents`.
+- Projeto O.R.O.S.; branch `main` (baseline `5f5a1f6`, trabalho OBS-01 não commitado preservando alterações concorrentes em `knowledge_core/`, `spector/`, `speech/`, `frontend/`).
+- Concluído **OROS-OBS-01 (F0–F4 + Complemento F4)**:
+  - **F1**: `ExecutionTracer` (`ContextVar`, SQLite `v027` `traces`/`trace_spans`, redação de segredos preservando contagens de tokens, truncamento, `pid` + `pid_started_at` contra reuso de PID, `traced_endpoint`).
+  - **F2/F3**: Fluxos A (Chat), B (Browser/Hyprland com `before_windows` e `UNVERIFIED`), C (Guardian/Tasks → `BackgroundWorker` → retorno à conversa), correção de inconsistência cognitiva em `awaiting_approval`, instrumentação de `RealtimeVoiceSession`, `VoiceTurnManager`, `WakeDaemon` e fix de `vault-client.js:deleteNote` (`202` -> aprovação inline).
+  - **F4**: Herança automática no `ExecutionGateway.execute()`, cobertura transversal (`BackgroundRuntime`, `Research`/`research_stream`, `VaultBridge`, `KnowledgeCore`, `Sentinel`, `Terminal`, `Code/Agy`, `RAG`, `Memory`), `derive_trace_semantics` com estado `indeterminate` e `execution_config` dinâmico via `config_provider`, e evolução da aba `Activity` (`activity.js`: árvore estilo GitHub, waterfall, 6 estados independentes, `Logs brutos` em tabela, exportação JSON, SSE ao vivo).
+- Evidências: `84 passed, 3 skipped` na suíte consolidada (`3` skips de PostgreSQL isolado em `tests/knowledge_core/test_api.py`); benchmark pós-F4 `11.65 ms` P50 (`~5 KB/trace`); porta `8000` ativa com `v027` (`154` traces, `302` spans); `val_f4_activity.png` validada em Chromium `1440×900`.
+- Pendente de aceite presencial: captura de voz humana no microfone PipeWire (`WakeDaemon`/`Immersion`), reprodução TTS física e barge-in ao vivo.
+- Próxima atividade: **OROS-VAL-01** (auditoria funcional fluxo a fluxo usando a observabilidade construída), após reiniciar o servidor da porta `8000` para carregar os últimos ajustes de `tracer.py`/`views.py`.

@@ -1031,52 +1031,70 @@ def research(request):
         return JsonResponse({"error": "Research query is required."}, status=400)
     max_results = int(payload.get("max_results", 8))
     save_to_vault = bool(payload.get("save_to_vault", True))
-    try:
-        # Caminho primário: O.R.O.S. Research Runtime (busca paralela + extração seletiva + Evidence Graph)
-        runtime = _get_research_runtime()
-        session_id = runtime.start(query)
-        session = runtime.execute(session_id)
-        _save_research_session(session)
+    from .observability.tracing import traced_endpoint
 
-        formatted = _format_research_output(query, session, max_results, save_to_vault)
-        return JsonResponse({
-            "ok": True,
-            "query": query,
-            "session_id": session_id,
-            **formatted,
-            "evidence_graph": session.evidence_graph,
-            "warning": "A fonte web não retornou resultados para essa consulta." if not formatted["results"] else "",
-            "runtime": "oros_research_runtime",
-        })
-    except Exception as exc:
-        # Fallback legado (scraping direto DuckDuckGo) se o runtime estiver indisponível
+    with traced_endpoint(
+        "research",
+        "research.run",
+        component="api.views",
+        input_summary=query,
+        attributes={"max_results": max_results, "save_to_vault": save_to_vault},
+    ) as sp:
         try:
-            results = research_search(query, max_results)
-            extracted = []
-            for result in results[: min(5, len(results))]:
-                try:
-                    item = research_extract(result["url"])
-                    if item["ok"]:
-                        extracted.append(item)
-                except Exception:
-                    continue
-            report = None
-            if save_to_vault:
-                try:
-                    report = create_report(query, results, _vault().root)
-                except Exception:
-                    report = None
+            # Caminho primário: O.R.O.S. Research Runtime (busca paralela + extração seletiva + Evidence Graph)
+            runtime = _get_research_runtime()
+            session_id = runtime.start(query)
+            session = runtime.execute(session_id)
+            _save_research_session(session)
+
+            formatted = _format_research_output(query, session, max_results, save_to_vault)
+            if isinstance(sp, dict):
+                sp["attributes"]["runtime"] = "oros_research_runtime"
+                sp["attributes"]["results_count"] = len(formatted.get("results") or [])
+                sp["attributes"]["output_summary"] = f"{len(formatted.get('results') or [])} resultados"
             return JsonResponse({
                 "ok": True,
                 "query": query,
-                "results": results,
-                "extracted": extracted,
-                "report": report,
-                "warning": "A fonte web não retornou resultados para essa consulta." if not results else "",
-                "runtime": "legacy_duckduckgo_fallback",
+                "session_id": session_id,
+                **formatted,
+                "evidence_graph": session.evidence_graph,
+                "warning": "A fonte web não retornou resultados para essa consulta." if not formatted["results"] else "",
+                "runtime": "oros_research_runtime",
             })
-        except Exception as exc2:
-            return JsonResponse({"ok": False, "error": str(exc2)}, status=502)
+        except Exception as exc:
+            # Fallback legado (scraping direto DuckDuckGo) se o runtime estiver indisponível
+            try:
+                results = research_search(query, max_results)
+                extracted = []
+                for result in results[: min(5, len(results))]:
+                    try:
+                        item = research_extract(result["url"])
+                        if item["ok"]:
+                            extracted.append(item)
+                    except Exception:
+                        continue
+                report = None
+                if save_to_vault:
+                    try:
+                        report = create_report(query, results, _vault().root)
+                    except Exception:
+                        report = None
+                if isinstance(sp, dict):
+                    sp["attributes"]["runtime"] = "legacy_duckduckgo_fallback"
+                    sp["attributes"]["results_count"] = len(results)
+                return JsonResponse({
+                    "ok": True,
+                    "query": query,
+                    "results": results,
+                    "extracted": extracted,
+                    "report": report,
+                    "warning": "A fonte web não retornou resultados para essa consulta." if not results else "",
+                    "runtime": "legacy_duckduckgo_fallback",
+                })
+            except Exception as exc2:
+                if isinstance(sp, dict):
+                    sp["status"] = "error"
+                return JsonResponse({"ok": False, "error": str(exc2)}, status=502)
 
 
 @csrf_exempt
@@ -1097,40 +1115,53 @@ def research_stream(request):
     save_to_vault = bool(payload.get("save_to_vault", True))
 
     def event_stream():
+        from .observability.tracing import traced_endpoint
+
         runtime = None
         session_id = None
         terminal = False
-        try:
-            runtime = _get_research_runtime()
-            session_id = runtime.start(query)
-            yield f"data: {json.dumps({'event': 'started', 'session_id': session_id, 'query': query}, ensure_ascii=False)}\n\n"
-            for event_name, data in runtime._execute_stream(
-                runtime._sessions[session_id]
-            ):
-                payload_out = {"event": event_name, **data}
-                if event_name in ("completed", "error"):
-                    terminal = True
-                if event_name == "completed":
-                    # Adiciona campos esperados pelo frontend (results/extracted/report)
+        with traced_endpoint(
+            "research",
+            "research.stream",
+            component="api.views",
+            input_summary=query,
+            attributes={"max_results": max_results, "save_to_vault": save_to_vault},
+        ) as sp:
+            try:
+                runtime = _get_research_runtime()
+                session_id = runtime.start(query)
+                yield f"data: {json.dumps({'event': 'started', 'session_id': session_id, 'query': query}, ensure_ascii=False)}\n\n"
+                for event_name, data in runtime._execute_stream(
+                    runtime._sessions[session_id]
+                ):
+                    payload_out = {"event": event_name, **data}
+                    if event_name in ("completed", "error"):
+                        terminal = True
+                    if event_name == "completed":
+                        # Adiciona campos esperados pelo frontend (results/extracted/report)
+                        session = runtime._sessions[session_id]
+                        _save_research_session(session)
+                        payload_out.update(_format_research_output(query, session, max_results, save_to_vault))
+                        payload_out["warning"] = (
+                            "Nenhuma fonte disponível." if session.semantics == "unavailable"
+                            else "Fontes consultadas sem resultados." if session.semantics == "empty"
+                            else ""
+                        )
+                        payload_out["runtime"] = "oros_research_runtime"
+                        if isinstance(sp, dict):
+                            sp["attributes"]["output_summary"] = f"session={session_id}"
+                    yield f"data: {json.dumps(payload_out, ensure_ascii=False)}\n\n"
+                if not terminal:
+                    raise RuntimeError("Pesquisa encerrada sem evento terminal")
+            except Exception:
+                research_logger.exception("Falha no stream de pesquisa %s", session_id)
+                if isinstance(sp, dict):
+                    sp["status"] = "error"
+                if runtime is not None and session_id in runtime._sessions:
                     session = runtime._sessions[session_id]
-                    _save_research_session(session)
-                    payload_out.update(_format_research_output(query, session, max_results, save_to_vault))
-                    payload_out["warning"] = (
-                        "Nenhuma fonte disponível." if session.semantics == "unavailable"
-                        else "Fontes consultadas sem resultados." if session.semantics == "empty"
-                        else ""
-                    )
-                    payload_out["runtime"] = "oros_research_runtime"
-                yield f"data: {json.dumps(payload_out, ensure_ascii=False)}\n\n"
-            if not terminal:
-                raise RuntimeError("Pesquisa encerrada sem evento terminal")
-        except Exception:
-            research_logger.exception("Falha no stream de pesquisa %s", session_id)
-            if runtime is not None and session_id in runtime._sessions:
-                session = runtime._sessions[session_id]
-                session.status = "failed"
-                session.semantics = "error"
-            yield f"data: {json.dumps({'event': 'error', 'session_id': session_id, 'semantics': 'error', 'status': 'failed', 'error': 'Falha interna ao executar a pesquisa.'}, ensure_ascii=False)}\n\n"
+                    session.status = "failed"
+                    session.semantics = "error"
+                yield f"data: {json.dumps({'event': 'error', 'session_id': session_id, 'semantics': 'error', 'status': 'failed', 'error': 'Falha interna ao executar a pesquisa.'}, ensure_ascii=False)}\n\n"
 
     return StreamingHttpResponse(
         event_stream(),
@@ -1232,28 +1263,41 @@ def code_agy(request):
     if not prompt:
         return JsonResponse({"ok": False, "error": "prompt is required."}, status=400)
 
-    # AUD-01/03: agy writes code with accept-edits by default — same
-    # pending-then-consume gate as terminal. GET stays a status probe.
-    authorization, denied = _authorize_or_reject(
-        Guardian(),
-        f"run agy {prompt}",
-        project,
-        str(payload.get("approval_id", "")).strip(),
-        handler_name="antigravity_task",
-        handler_args={"request": {"prompt": prompt, "project_dir": project, "mode": mode, "sandbox": True, "timeout_seconds": timeout}},
-        origin="projects",
-        title=f"Antigravity: {prompt[:80]}",
-    )
-    if denied is not None:
-        return denied
+    from .observability.tracing import traced_endpoint
 
-    if payload.get("background"):
-        res = submit_agy_job(prompt, project, mode=mode, model=model, effort=effort, timeout=timeout)
+    with traced_endpoint(
+        "coding",
+        "coding.antigravity",
+        component="api.views",
+        input_summary=prompt,
+        attributes={"project": project, "mode": mode},
+    ) as csp:
+        # AUD-01/03: agy writes code with accept-edits by default — same
+        # pending-then-consume gate as terminal. GET stays a status probe.
+        authorization, denied = _authorize_or_reject(
+            Guardian(),
+            f"run agy {prompt}",
+            project,
+            str(payload.get("approval_id", "")).strip(),
+            handler_name="antigravity_task",
+            handler_args={"request": {"prompt": prompt, "project_dir": project, "mode": mode, "sandbox": True, "timeout_seconds": timeout}},
+            origin="projects",
+            title=f"Antigravity: {prompt[:80]}",
+        )
+        if denied is not None:
+            if isinstance(csp, dict):
+                csp["status"] = "awaiting_approval"
+                csp["approval_id"] = authorization.get("id")
+                csp["task_id"] = authorization.get("task_id")
+            return denied
+
+        if payload.get("background"):
+            res = submit_agy_job(prompt, project, mode=mode, model=model, effort=effort, timeout=timeout)
+            _complete_inline_task(authorization.get("task_id"), source="code_agy", outcome=res)
+            return JsonResponse(res, status=202 if res.get("ok") else 400)
+        res = run_antigravity_task(prompt, project, mode=mode, model=model, effort=effort, timeout=timeout)
         _complete_inline_task(authorization.get("task_id"), source="code_agy", outcome=res)
-        return JsonResponse(res, status=202 if res.get("ok") else 400)
-    res = run_antigravity_task(prompt, project, mode=mode, model=model, effort=effort, timeout=timeout)
-    _complete_inline_task(authorization.get("task_id"), source="code_agy", outcome=res)
-    return JsonResponse(res, status=200 if res.get("ok") else 400)
+        return JsonResponse(res, status=200 if res.get("ok") else 400)
 
 
 def code_jobs(request):
@@ -1553,20 +1597,36 @@ def terminal_run(request):
         return JsonResponse({"ok": False, "error": blocked_err}, status=403)
     tokens = split_command_tokens(command)
     head = tokens[0].rsplit("/", 1)[-1] if tokens and "/" in tokens[0] else (tokens[0] if tokens else "")
-    authorization, denied = _authorize_or_reject(
-        Guardian(),
-        action,
-        working_dir,
-        approval_id,
-        handler_name="terminal_command",
-        handler_args={"command": head, "args": tokens[1:], "working_dir": working_dir, "timeout_seconds": float(timeout), "max_output_bytes": 262144},
-        origin="terminal",
-    )
-    if denied is not None:
-        return denied
-    res = run_command(command, working_dir, timeout)
-    _complete_inline_task(authorization.get("task_id"), source="terminal_run", outcome=res)
-    return JsonResponse(res)
+    from .observability.tracing import traced_endpoint
+
+    with traced_endpoint(
+        "terminal",
+        "terminal.run",
+        component="api.views",
+        input_summary=command,
+        attributes={"working_dir": working_dir},
+    ) as tsp:
+        authorization, denied = _authorize_or_reject(
+            Guardian(),
+            action,
+            working_dir,
+            approval_id,
+            handler_name="terminal_command",
+            handler_args={"command": head, "args": tokens[1:], "working_dir": working_dir, "timeout_seconds": float(timeout), "max_output_bytes": 262144},
+            origin="terminal",
+        )
+        if denied is not None:
+            if isinstance(tsp, dict):
+                tsp["status"] = "awaiting_approval"
+                tsp["approval_id"] = authorization.get("id")
+                tsp["task_id"] = authorization.get("task_id")
+            return denied
+        res = run_command(command, working_dir, timeout)
+        _complete_inline_task(authorization.get("task_id"), source="terminal_run", outcome=res)
+        if isinstance(tsp, dict):
+            tsp["attributes"]["returncode"] = res.get("returncode")
+            tsp["attributes"]["output_summary"] = f"rc={res.get('returncode')}"
+        return JsonResponse(res)
 
 
 @csrf_exempt
@@ -1784,18 +1844,144 @@ def _parse_chat_request(request) -> tuple[dict | None, JsonResponse | None]:
     }, None
 
 
+def _run_traced_chat_turn(parsed: dict, *, on_event=None) -> dict:
+    from contextlib import nullcontext
+    from backend.app.bootstrap import get_application
+    from backend.observability.tracing import get_active_tracer, trace_scope
+
+    tracer = get_active_tracer()
+    if tracer is None:
+        try:
+            tracer = get_application().tracer
+        except Exception:
+            tracer = None
+
+    question = parsed["question"]
+    cid_raw = parsed["conversation_id"]
+    cid = int(cid_raw) if cid_raw else None
+    trace_id: str | None = None
+    if tracer is not None:
+        trace_id = tracer.start_trace(
+            channel="web_chat",
+            origin=parsed["origin"],
+            title=question[:140],
+            input_summary=question,
+            conversation_id=cid,
+            metadata={"voice_mode": parsed["voice_mode"], "requested_model": parsed["model"]},
+        )
+    scope_cm = (
+        trace_scope(
+            trace_id=trace_id,
+            channel="web_chat",
+            origin=parsed["origin"],
+            conversation_id=cid,
+        )
+        if tracer is not None and trace_id
+        else nullcontext()
+    )
+    with scope_cm:
+        span_cm = (
+            tracer.span(
+                "chat.turn",
+                component="api.views",
+                attributes={
+                    "question": question,
+                    "voice_mode": parsed["voice_mode"],
+                    "requested_model": parsed["model"],
+                },
+            )
+            if tracer is not None and trace_id
+            else nullcontext(None)
+        )
+        try:
+            with span_cm as turn_span:
+                result = _run_chat_turn(
+                    question,
+                    cid_raw,
+                    parsed["history"],
+                    parsed["voice_mode"],
+                    parsed["model"],
+                    on_event=on_event,
+                    origin=parsed["origin"],
+                )
+                if trace_id:
+                    result["trace_id"] = trace_id
+                persist_span_cm = (
+                    tracer.span(
+                        "chat.persist",
+                        component="api.views",
+                        attributes={"conversation_id": result.get("conversation_id") or cid_raw},
+                    )
+                    if tracer is not None and trace_id
+                    else nullcontext(None)
+                )
+                with persist_span_cm:
+                    saved_id = _persist_chat_turn(
+                        result.get("conversation_id") or cid_raw, question, result
+                    )
+                if saved_id is not None:
+                    result["conversation_id"] = saved_id
+                if isinstance(turn_span, dict):
+                    turn_span["conversation_id"] = result.get("conversation_id") or cid
+                    turn_span["attributes"].update({
+                        "model": result.get("model"),
+                        "runtime": result.get("runtime"),
+                        "usage": result.get("usage"),
+                        "tools_used": result.get("tools_used"),
+                        "pending_approvals_count": len(result.get("pending_approvals") or []),
+                        "answer": result.get("answer"),
+                        "error": result.get("error"),
+                    })
+        except Exception as exc:
+            if tracer is not None and trace_id:
+                tracer.finish_trace(trace_id, status="failed", error=str(exc))
+            raise
+
+    if tracer is not None and trace_id:
+        pending = result.get("pending_approvals") or []
+        tools_used = result.get("tools_used") or []
+        final_conv = result.get("conversation_id") or cid
+        if final_conv is not None:
+            tracer.update_trace(trace_id, conversation_id=int(final_conv))
+        if pending:
+            tracer.update_trace(
+                trace_id,
+                status="awaiting_approval",
+                task_id=pending[0].get("task_id"),
+                approval_id=pending[0].get("id"),
+                output_summary=result.get("answer"),
+            )
+        elif result.get("error"):
+            tracer.finish_trace(
+                trace_id,
+                status="failed",
+                output_summary=result.get("answer"),
+                error=str(result.get("error")),
+            )
+        elif any(t.get("verification_status") == "unverified" for t in tools_used):
+            tracer.finish_trace(
+                trace_id,
+                status="unverified",
+                verification_status="unverified",
+                output_summary=result.get("answer"),
+            )
+        else:
+            has_verified = any(t.get("verification_status") == "verified" for t in tools_used)
+            tracer.finish_trace(
+                trace_id,
+                status="completed",
+                verification_status="verified" if has_verified else "not_applicable",
+                output_summary=result.get("answer"),
+            )
+    return result
+
+
 @csrf_exempt
 def chat(request):
     parsed, err = _parse_chat_request(request)
     if err is not None:
         return err
-    result = _run_chat_turn(
-        parsed["question"], parsed["conversation_id"], parsed["history"],
-        parsed["voice_mode"], parsed["model"], origin=parsed["origin"],
-    )
-    saved_id = _persist_chat_turn(result.get("conversation_id") or parsed["conversation_id"], parsed["question"], result)
-    if saved_id is not None:
-        result["conversation_id"] = saved_id
+    result = _run_traced_chat_turn(parsed)
     return JsonResponse(result)
 
 
@@ -1805,25 +1991,15 @@ def chat_stream(request):
     parsed, err = _parse_chat_request(request)
     if err is not None:
         return err
-    question = parsed["question"]
-    conversation_id = parsed["conversation_id"]
-    history = parsed["history"]
-    voice_mode = parsed["voice_mode"]
-    model = parsed["model"]
-    origin = parsed["origin"]
 
     events: queue.Queue[dict | None] = queue.Queue()
 
     def _worker() -> None:
         try:
-            result = _run_chat_turn(
-                question, conversation_id, history, voice_mode, model,
+            result = _run_traced_chat_turn(
+                parsed,
                 on_event=lambda ev: events.put(ev) if ev.get("type") != "done" else None,
-                origin=origin,
             )
-            saved_id = _persist_chat_turn(result.get("conversation_id") or conversation_id, question, result)
-            if saved_id is not None:
-                result["conversation_id"] = saved_id
             events.put({"type": "done", **result})
         except Exception as exc:
             events.put({"type": "error", "error": str(exc)})
@@ -2434,3 +2610,154 @@ def voice_realtime_frame_view(request):
             "status": mgr.status().model_dump(mode="json"),
         }
     )
+
+
+def observability_traces(request):
+    from .app.bootstrap import get_application
+    from .observability.tracing import get_active_tracer
+
+    tracer = get_active_tracer() or get_application().tracer
+    if tracer is None:
+        return JsonResponse({"ok": False, "error": "Tracer indisponível"}, status=503)
+    try:
+        limit = max(1, min(int(request.GET.get("limit", "100")), 500))
+    except ValueError:
+        limit = 100
+    status_filter = (request.GET.get("status") or "").strip() or None
+    channel_filter = (request.GET.get("channel") or "").strip() or None
+    query = (request.GET.get("q") or "").strip() or None
+    exclude_tests = request.GET.get("exclude_tests") == "1"
+    all_traces = tracer.list_traces(
+        limit=limit,
+        status=status_filter,
+        channel=channel_filter,
+        query=query,
+    )
+    test_count = sum(1 for t in all_traces if (t.get("semantics") or {}).get("is_test"))
+    real_count = len(all_traces) - test_count
+    traces = [t for t in all_traces if not (exclude_tests and (t.get("semantics") or {}).get("is_test"))]
+    metrics = {
+        "total_loaded": len(traces),
+        "real_count": real_count,
+        "test_count": test_count,
+        "failed_count": sum(1 for t in traces if t.get("status") == "failed"),
+        "unverified_count": sum(1 for t in traces if (t.get("semantics") or {}).get("verification_state") == "unverified"),
+        "not_executed_count": sum(
+            1 for t in traces
+            if (t.get("semantics") or {}).get("execution_state") in ("not_executed", "not_executed_no_tool_call", "not_executed_llm_refusal")
+        ),
+        "blocked_count": sum(1 for t in traces if (t.get("semantics") or {}).get("execution_state") == "blocked"),
+        "incomplete_count": sum(1 for t in traces if t.get("status") == "incomplete"),
+        "awaiting_approval_count": sum(1 for t in traces if t.get("status") == "awaiting_approval"),
+    }
+    summary = tracer.summary()
+    metrics_scope = {
+        "limit": limit,
+        "returned": len(traces),
+        "total_in_db": summary.get("total_traces"),
+        "filtered": bool(status_filter or channel_filter or query or exclude_tests),
+        "exclude_tests": exclude_tests,
+    }
+    return JsonResponse({
+        "ok": True,
+        "traces": traces,
+        "summary": summary,
+        "metrics": metrics,
+        "metrics_scope": metrics_scope,
+    })
+
+
+def observability_trace_detail(request, trace_id: str):
+    from django.http import HttpResponse
+    from .app.bootstrap import get_application
+    from .observability.tracing import get_active_tracer
+
+    tracer = get_active_tracer() or get_application().tracer
+    if tracer is None:
+        return JsonResponse({"ok": False, "error": "Tracer indisponível"}, status=503)
+    trace = tracer.get_trace(trace_id)
+    if trace is None:
+        return JsonResponse({"ok": False, "error": "Trace não encontrado"}, status=404)
+    if request.GET.get("download") == "1":
+        payload = json.dumps(trace, ensure_ascii=False, indent=2, default=str)
+        resp = HttpResponse(payload, content_type="application/json; charset=utf-8")
+        resp["Content-Disposition"] = f'attachment; filename="trace-{trace_id[:16]}.json"'
+        return resp
+    return JsonResponse({"ok": True, "trace": trace})
+
+
+def observability_events_stream(request):
+    """SSE stream backed by EventBus with persisted replay on reconnect."""
+    from .app.bootstrap import get_application
+
+    app = get_application()
+    bus = app.context.event_bus
+    events_q: queue.Queue[dict | None] = queue.Queue(maxsize=256)
+    last_event_id = (
+        request.headers.get("Last-Event-ID") or request.GET.get("last_event_id") or ""
+    ).strip()
+
+    def _on_bus_event(ev) -> None:
+        data = {
+            "id": ev.id,
+            "event_type": ev.event_type,
+            "source": ev.source,
+            "task_id": ev.task_id,
+            "session_id": ev.session_id,
+            "correlation_id": ev.correlation_id,
+            "payload": ev.payload,
+            "timestamp": ev.timestamp.isoformat() if hasattr(ev.timestamp, "isoformat") else str(ev.timestamp),
+        }
+        try:
+            events_q.put_nowait(data)
+        except queue.Full:
+            pass
+
+    sub_id = bus.subscribe("*", _on_bus_event)
+
+    def _generator():
+        try:
+            replayed_from = None
+            resync_required = False
+            if last_event_id:
+                try:
+                    replayed = app.context.events.list_recent(limit=50)
+                    seen_anchor = False
+                    for ev in reversed(replayed):
+                        if ev.id == last_event_id:
+                            seen_anchor = True
+                            replayed_from = last_event_id
+                            continue
+                        if seen_anchor:
+                            item = {
+                                "id": ev.id,
+                                "event_type": ev.event_type,
+                                "source": ev.source,
+                                "task_id": ev.task_id,
+                                "session_id": ev.session_id,
+                                "correlation_id": ev.correlation_id,
+                                "payload": ev.payload,
+                                "timestamp": ev.timestamp.isoformat() if hasattr(ev.timestamp, "isoformat") else str(ev.timestamp),
+                                "replayed": True,
+                            }
+                            yield f"id: {ev.id}\ndata: {json.dumps(item, ensure_ascii=False, default=str)}\n\n"
+                    if not seen_anchor:
+                        resync_required = True
+                except Exception:
+                    resync_required = True
+            yield f"data: {json.dumps({'type': 'connected', 'replayed_from': replayed_from, 'resync_required': resync_required})}\n\n"
+            while True:
+                try:
+                    item = events_q.get(timeout=15.0)
+                    if item is None:
+                        break
+                    yield f"id: {item['id']}\ndata: {json.dumps(item, ensure_ascii=False, default=str)}\n\n"
+                except queue.Empty:
+                    yield ": ping\n\n"
+        finally:
+            bus.unsubscribe(sub_id)
+
+    response = StreamingHttpResponse(_generator(), content_type="text/event-stream")
+    response["Cache-Control"] = "no-cache"
+    response["X-Accel-Buffering"] = "no"
+    return response

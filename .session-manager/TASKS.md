@@ -4,6 +4,22 @@
 
 ## Active
 
+### OROS-OBS-01 — Full Runtime Observability (F0–F4)
+- Status: in_progress (infraestrutura F1–F4 concluída; aceite presencial de voz pendente)
+- Created: 2026-12-16
+- Updated: 2026-12-17
+- Objective: Rastreamento unificado ponta a ponta (`traces` / `trace_spans`, `v027`), correção de falsos sucessos, herança automática no `ExecutionGateway`, cobertura transversal e evolução da aba Atividades (`activity.js`).
+- Acceptance criteria:
+  - [x] F0 auditoria e backlog de 11 achados (`notes/obs-01-f0-backlog.md`)
+  - [x] F1 contexto unificado (`TraceContext`), persistência SQLite (`v027`), redação de segredos e guarda contra reuso de PID
+  - [x] F2 fluxos verticais (Chat, Browser Hyprland com `before_windows`, Aprovação posterior em Tasks) + correção de falsos sucessos (`UNVERIFIED`, `EvidenceTracker`, `orchestrator.py`)
+  - [x] F3/F4 cobertura transversal (`ExecutionGateway`, `BackgroundRuntime`, `VoiceTurnManager`, `RealtimeVoiceSession`, `WakeDaemon`, `Research` + `research_stream`, `VaultBridge`, `KnowledgeCore`, `Sentinel`, `Terminal`, `Code/Agy`, `RAG`, `Memory`) e fidelidade semântica (`derive_trace_semantics` com `indeterminate`)
+  - [x] Validação visual em Chromium real (`val_f4_activity.png`) e instalação principal na porta `8000` (`v027`, `/api/observability/traces`, export JSON, SSE)
+  - [ ] Validação presencial humana de voz (microfone PipeWire, `WakeDaemon`, `Immersion`, TTS físico e barge-in)
+- Target files: `backend/observability/tracing/tracer.py`, `backend/infrastructure/persistence/migrations/v027_observability_traces.py`, `backend/security/execution_gateway.py`, `backend/cognition/{engine,tool_use}.py`, `backend/orchestrator.py`, `backend/views.py`, `backend/speech/realtime/{session,turn_manager}.py`, `backend/wake_daemon.py`, `frontend/js/views/{activity,vault-client}.js`
+- Evidence: `test_observability_obs01.py` (`9 passed`), suíte consolidada (`84 passed, 3 skipped`), benchmark pós-F4 (`overhead_p50=11.65ms`, `p95=12.33ms`, `~5KB/trace`), porta `8000` (`154` traces, `302` spans).
+- Next action: Reiniciar porta `8000` para carregar o ajuste final `indeterminate`/`research_stream` e executar **OROS-VAL-01** + rodada presencial de voz.
+
 - Nenhuma tarefa SPECTOR-BI ativa em código offline; resta apenas validação manual em execução real com internet/browser e instalação opcional de dependências (`duckdb`, `pyarrow`, `rapidfuzz`, `selectolax`, `playwright`, `lighthouse`).
 
 ### VOICE-VAL-01 — Validação real e visual do Voice Manager
