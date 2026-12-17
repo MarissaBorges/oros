@@ -12,3 +12,4 @@ captures/
 node_modules/
 dist/
 config/defaults/searxng/settings.yml.generated
+.codegraph/

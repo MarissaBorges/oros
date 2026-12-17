@@ -1,0 +1,37 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: oros_oke_f1
+          POSTGRES_USER: oros_test
+          POSTGRES_PASSWORD: oros_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U oros_test -d oros_oke_f1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # AUD-07: PostgreSQL is mandatory in CI — knowledge_core fixtures fail
+      # (not skip) when this is unset/mispointed.
+      OROS_TEST_PG_DSN: "dbname=oros_oke_f1 host=127.0.0.1 port=5432 user=oros_test password=oros_test"
+      DJANGO_SECRET_KEY: "ci-only-not-a-real-secret"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --extra dev
+      - name: Run test suite
+        run: uv run pytest -q
