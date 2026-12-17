@@ -81,7 +81,7 @@ export function initRemoteVoiceController({ lifeState } = {}) {
         emit({ type: "audio_level", level });
         const now = performance.now();
         if (rms > 0.035) { heardSpeech = true; lastSpeechAt = now; }
-        if (heardSpeech && now - recordStartedAt > 1200 && now - lastSpeechAt > 1500) { stop(); return; }
+        if (heardSpeech && now - recordStartedAt > 800 && now - lastSpeechAt > 900) { stop(); return; }
         levelFrame = requestAnimationFrame(sample);
       };
       levelFrame = requestAnimationFrame(sample);
@@ -163,9 +163,26 @@ export function initRemoteVoiceController({ lifeState } = {}) {
       if (turnGeneration !== generation) return;
       emit({ type: "reply", transcript: result.transcript, answer: result.answer, conversationId });
       if (!result.answer) { setPhase("idle"); return; }
+      const answerText = result.answer.slice(0, 2500);
+      if (answerText.length <= 1200) {
+        stopAudio();
+        const streamAudio = new Audio(`/api/voice/speak/stream?text=${encodeURIComponent(answerText)}`);
+        audio = streamAudio;
+        let startedPlaying = false;
+        let streamFailed = false;
+        const streamDone = await new Promise((resolve) => {
+          streamAudio.onplaying = () => { startedPlaying = true; setPhase("speaking"); };
+          streamAudio.onended = () => { stopAudio(); setPhase("idle"); resolve(true); };
+          streamAudio.onerror = () => { streamFailed = !startedPlaying; resolve(startedPlaying); };
+          streamAudio.play().catch(() => { streamFailed = !startedPlaying; resolve(startedPlaying); });
+        });
+        if (streamDone) return;
+        stopAudio();
+        if (!streamFailed || turnGeneration !== generation) return;
+      }
       const spoken = await fetchWithTimeout("/api/voice/remote/speak", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: result.answer.slice(0, 2500) }), credentials: "same-origin",
+        body: JSON.stringify({ text: answerText }), credentials: "same-origin",
       }, 45000);
       if (!spoken.ok) return readError(spoken);
       if (turnGeneration !== generation) return;

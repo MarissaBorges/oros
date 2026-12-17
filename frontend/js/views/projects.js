@@ -287,15 +287,48 @@ export function render(container, { store, lifeState, shell, esc }) {
       if (!prompt) return;
       lifeState.set("executing", { source: "ANTIGRAVITY", reason: `agy em ${selected.name}`, durationMs: 1200 });
       try {
-        const res = await apiPost("/api/code/agy", {
+        let res = await apiPost("/api/code/agy", {
           project: selected.path,
           prompt,
           background: true,
         });
-        store.emitEvent("ANTIGRAVITY", "agy.job.queued", { workspace: selected.name, job: res?.job_id }, 12.1);
+        // V-06: HTTP 202 = Guardian pending, NOT enqueued. Approve the
+        // pending record, then retry once with approval_id; only a real
+        // job response may be reported as queued.
+        if (res?.requires_approval && res?.approval?.id) {
+          const approvalId = res.approval.id;
+          if (!window.confirm(`Aprovar "${prompt}" no Antigravity CLI (${selected.name})?`)) {
+            shell.notifyUser({
+              title: "Aprovação Guardian necessária",
+              detail: `A tarefa aguarda aprovação (${approvalId.slice(0, 8)}); nada foi iniciado.`,
+              module: "Projects",
+              statusLabel: "Pendente",
+              level: "warning",
+            });
+            return;
+          }
+          await apiPost(`/api/guardian/${encodeURIComponent(approvalId)}/approve`, {});
+          res = await apiPost("/api/code/agy", {
+            project: selected.path,
+            prompt,
+            background: true,
+            approval_id: approvalId,
+          });
+        }
+        if (res?.requires_approval || !res?.job?.id) {
+          shell.notifyUser({
+            title: "Aprovação Guardian necessária",
+            detail: "A tarefa não foi iniciada; aprovação pendente no Guardian.",
+            module: "Projects",
+            statusLabel: "Pendente",
+            level: "warning",
+          });
+          return;
+        }
+        store.emitEvent("ANTIGRAVITY", "agy.job.queued", { workspace: selected.name, job: res?.job?.id }, 12.1);
         shell.notifyUser({
           title: "Delegado ao Antigravity CLI",
-          detail: `Job ${res?.job_id || ""} enfileirado para ${selected.name}.`,
+          detail: `Job ${res.job.id} enfileirado para ${selected.name}.`,
           module: "Projects",
           statusLabel: "Em andamento",
           level: "info",

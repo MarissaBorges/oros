@@ -151,3 +151,42 @@ def test_explicit_chat_research_creates_persistent_conversation(tmp_path, monkey
     assert result["research_semantics"] == "success"
     assert result["research_session_ids"] == [session.id]
     assert len(client.get(f"/api/chat/history/{result['conversation_id']}").json()["messages"]) == 2
+
+
+def test_research_attach_hydrates_missing_session_from_payload(tmp_path, monkeypatch):
+    from backend import views
+
+    monkeypatch.setattr(views, "CHAT_DB", tmp_path / "chat.sqlite3")
+    client = Client()
+
+    missing = client.post(
+        "/api/research/attach",
+        data=json.dumps({"session_id": "missing-no-sources"}),
+        content_type="application/json",
+    )
+    assert missing.status_code == 404
+
+    hydrated = client.post(
+        "/api/research/attach",
+        data=json.dumps({
+            "session_id": "hydrated-1",
+            "query": "Computação quântica",
+            "semantics": "success",
+            "sources": [
+                {
+                    "title": "Artigo Qubit",
+                    "url": "https://example.org/qubit",
+                    "source": "openalex",
+                    "snippet": "Correção de erros quânticos.",
+                    "text": "Correção de erros quânticos reduz decoerência em qubits supercondutores.",
+                }
+            ],
+        }),
+        content_type="application/json",
+    )
+    assert hydrated.status_code == 200, hydrated.content
+    cid = hydrated.json()["conversation_id"]
+    with sqlite3.connect(views.CHAT_DB) as conn:
+        assert chat_bridge.session_ids(conn, cid) == ["hydrated-1"]
+        retrieved = chat_bridge.retrieve(conn, cid, "decoerência qubits")
+    assert retrieved and retrieved[0]["url"] == "https://example.org/qubit"

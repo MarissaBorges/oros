@@ -160,6 +160,7 @@ export function render(container, { store, lifeState, shell, esc }) {
                 title: r.title || r.url || `Fonte ${idx + 1}`,
                 kind: (r.source || "WEB").toUpperCase(),
                 excerpt: r.snippet || r.text?.slice(0, 300) || r.url || "",
+                text: r.text || r.snippet || "",
                 url: r.url || "",
               }));
               let statusText = "CONCLUÍDA";
@@ -281,14 +282,26 @@ export function render(container, { store, lifeState, shell, esc }) {
       store.emitEvent("VAULT", "research.promoted_to_vault", { title: active.title }, 5.5);
     });
     container.querySelector("#res-ask-oros")?.addEventListener("click", async () => {
-      if (!active?.sessionId) return;
+      const sid = active?.sessionId || active?.id;
+      if (!sid) return;
       try {
-        const attached = await apiPost("/api/research/attach", { session_id: active.sessionId });
+        const attached = await apiPost("/api/research/attach", {
+          session_id: sid,
+          query: active.title || "",
+          semantics: active.semantics || "success",
+          sources: (active.sources || []).map((s) => ({
+            title: s.title || "",
+            url: s.url || "",
+            source: (s.kind || "web").toLowerCase(),
+            snippet: s.excerpt || "",
+            text: s.text || s.excerpt || "",
+          })),
+        });
         const backendId = attached?.conversation_id;
         if (!backendId) throw new Error("Não foi possível criar a conversa.");
         const id = `db-${backendId}`;
         store.state.threads.unshift({ id, backendId, project: "research", updated: "agora",
-          title: `Pesquisa: ${active.title}`, researchSessionId: active.sessionId,
+          title: `Pesquisa: ${active.title}`, researchSessionId: sid,
           vaultNoteId: "etapa-1-arquitetura", messages: [] });
         store.state.activeChatThreadId = id;
         store.save();

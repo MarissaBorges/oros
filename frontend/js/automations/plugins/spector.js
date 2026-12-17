@@ -49,6 +49,7 @@ const COMPANY_TYPES = ["MEI", "EI", "SLU", "LTDA", "S/A"];
 const COMPANY_SIZES = ["MEI", "ME", "EPP", "Médio/Grande Porte"];
 const MACRO_REGIONS = ["", "Sudeste", "Sul", "Nordeste", "Centro-Oeste", "Norte"];
 const FAVORITES_STORAGE_KEY = "oros.spector.favorites";
+const FAVORITES_DATA_STORAGE_KEY = "oros.spector.favorites.items";
 
 const FIELD_STATUS_LABELS = {
   VERIFIED: { label: "Site identificado", cls: "is-ok" },
@@ -123,23 +124,91 @@ export function createSpectorPlugin({ store, lifeState, shell } = {}) {
   let activeEventSource = null;
   let biDossiers = [];
   let favoriteIds = new Set();
+  let favoriteSnapshots = {};
+  let resolvedFavorites = [];
   try {
     if (typeof localStorage !== "undefined") {
       const savedFavs = JSON.parse(localStorage.getItem(FAVORITES_STORAGE_KEY) || "[]");
-      if (Array.isArray(savedFavs)) favoriteIds = new Set(savedFavs.map(String));
+      if (Array.isArray(savedFavs)) favoriteIds = new Set(savedFavs.map(String).filter(Boolean));
+      const savedSnaps = JSON.parse(localStorage.getItem(FAVORITES_DATA_STORAGE_KEY) || "{}");
+      if (savedSnaps && typeof savedSnaps === "object" && !Array.isArray(savedSnaps)) {
+        favoriteSnapshots = savedSnaps;
+      }
     }
   } catch {
     favoriteIds = new Set();
+    favoriteSnapshots = {};
+  }
+
+  function getLeadKey(lead) {
+    return String(
+      lead?.company_id ||
+        lead?.entity_id ||
+        lead?.maps_url ||
+        lead?.trade_name ||
+        lead?.company_name ||
+        lead?.legal_name ||
+        ""
+    ).trim();
+  }
+
+  function getLeadCandidateKeys(lead) {
+    const out = [];
+    for (const raw of [
+      lead?.company_id,
+      lead?.entity_id,
+      lead?.maps_url,
+      lead?.trade_name,
+      lead?.company_name,
+      lead?.legal_name,
+    ]) {
+      const clean = String(raw || "").trim();
+      if (clean && !out.includes(clean)) out.push(clean);
+    }
+    return out;
+  }
+
+  function isLeadFavorite(lead) {
+    return getLeadCandidateKeys(lead).some((k) => favoriteIds.has(k));
   }
 
   function saveFavorites() {
     try {
       if (typeof localStorage !== "undefined") {
         localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(Array.from(favoriteIds)));
+        localStorage.setItem(FAVORITES_DATA_STORAGE_KEY, JSON.stringify(favoriteSnapshots));
       }
     } catch {
       // ignore storage failure
     }
+  }
+
+  async function hydrateFavoriteCompanies() {
+    if (favoriteIds.size === 0) {
+      resolvedFavorites = [];
+      return [];
+    }
+    try {
+      const res = await jsonReq("/api/spector/companies/lookup", {
+        method: "POST",
+        body: JSON.stringify({ ids: Array.from(favoriteIds) }),
+      });
+      if (Array.isArray(res?.companies)) {
+        resolvedFavorites = res.companies;
+        res.companies.forEach((c) => {
+          const k = getLeadKey(c);
+          if (k && isLeadFavorite(c)) {
+            favoriteSnapshots[k] = c;
+          }
+        });
+        saveFavorites();
+        notifyPanels();
+        return res.companies;
+      }
+    } catch {
+      // keep cached snapshots if offline
+    }
+    return resolvedFavorites;
   }
 
   const configForm = {
@@ -252,6 +321,7 @@ export function createSpectorPlugin({ store, lifeState, shell } = {}) {
       const data = await jsonReq("/api/spector/overview");
       overview = data;
       syncDefaultsFromOverview(data);
+      hydrateFavoriteCompanies();
       return data;
     } catch (err) {
       lastError = err.message || "Falha ao consultar Spector";
@@ -832,8 +902,8 @@ export function createSpectorPlugin({ store, lifeState, shell } = {}) {
               : ws === "has_website"
                 ? { label: "SITE ATIVO", cls: "is-ok" }
                 : { label: "SITE N/D", cls: "" };
-      const leadKey = String(lead.company_id || lead.entity_id || lead.maps_url || displayName);
-      const isFav = favoriteIds.has(leadKey);
+      const leadKey = getLeadKey(lead);
+      const isFav = isLeadFavorite(lead);
       const isDeepScanning = Boolean(deepScanningId && deepScanningId === leadKey);
       const hasWa = hasVerifiedWhatsApp(lead);
       const scoreObj = lead.score && typeof lead.score === "object" ? lead.score : null;
@@ -1311,7 +1381,7 @@ export function createSpectorPlugin({ store, lifeState, shell } = {}) {
               <button type="button" data-spector-lead-tab="all" class="spector-filter-chip ${searchForm.leadListTab === "all" ? "is-active" : ""}">Todas (${leads.length})</button>
               <button type="button" data-spector-lead-tab="without_website" class="spector-filter-chip ${searchForm.leadListTab === "without_website" ? "is-active" : ""}">Sem Site (${withoutSiteCount})</button>
               <button type="button" data-spector-lead-tab="with_website" class="spector-filter-chip ${searchForm.leadListTab === "with_website" ? "is-active" : ""}">Com Site (${withSiteCount})</button>
-              <button type="button" id="spector-toggle-fav-btn" class="spector-filter-chip ${searchForm.favoritesOnly ? "is-active" : ""}">Favoritos</button>
+              <button type="button" id="spector-toggle-fav-btn" class="spector-filter-chip ${searchForm.favoritesOnly ? "is-active" : ""}">★ Favoritos (${favoriteIds.size})</button>
               <select id="spector-opp-filter" class="field" style="width:auto;min-width:170px;height:30px;padding:2px 8px;font-size:12px;">
                 <option value="all" ${searchForm.opportunityFilter === "all" ? "selected" : ""}>Todas oportunidades</option>
                 <option value="CREATE_WEBSITE" ${searchForm.opportunityFilter === "CREATE_WEBSITE" ? "selected" : ""}>Criar site</option>
@@ -1543,10 +1613,31 @@ export function createSpectorPlugin({ store, lifeState, shell } = {}) {
         recent_opportunities: [],
         recent_runs: [],
       };
-      const leads = biDossiers.length && !searchForm.showHistoryLeads ? biDossiers : mergeLeads(ov);
+      const baseLeads = biDossiers.length && !searchForm.showHistoryLeads ? biDossiers : mergeLeads(ov);
+      let leads = baseLeads;
+      if (searchForm.favoritesOnly) {
+        const prevHistoryFlag = searchForm.showHistoryLeads;
+        searchForm.showHistoryLeads = true;
+        const historyAndCurrent = mergeLeads(ov);
+        searchForm.showHistoryLeads = prevHistoryFlag;
+        const combinedPool = [
+          ...biDossiers,
+          ...historyAndCurrent,
+          ...resolvedFavorites,
+          ...Object.values(favoriteSnapshots || {}),
+        ];
+        const seenPool = new Set();
+        leads = [];
+        for (const item of combinedPool) {
+          if (!item || !isLeadFavorite(item)) continue;
+          const k = getLeadKey(item);
+          if (!k || seenPool.has(k)) continue;
+          seenPool.add(k);
+          leads.push(item);
+        }
+      }
       const visibleLeads = leads.filter((lead) => {
-        const key = String(lead.company_id || lead.entity_id || lead.maps_url || lead.trade_name || lead.legal_name || "");
-        if (searchForm.favoritesOnly && !favoriteIds.has(key)) return false;
+        if (searchForm.favoritesOnly && !isLeadFavorite(lead)) return false;
         if (searchForm.opportunityFilter && searchForm.opportunityFilter !== "all") {
           const opps = Array.isArray(lead.opportunities) ? lead.opportunities.map((o) => o.opportunity_type) : [];
           if (lead.primary_opportunity !== searchForm.opportunityFilter && !opps.includes(searchForm.opportunityFilter)) {
@@ -1696,6 +1787,11 @@ export function createSpectorPlugin({ store, lifeState, shell } = {}) {
       container.querySelector("#spector-toggle-fav-btn")?.addEventListener("click", () => {
         captureInputs();
         searchForm.favoritesOnly = !searchForm.favoritesOnly;
+        if (searchForm.favoritesOnly) {
+          searchForm.leadListTab = "all";
+          searchForm.opportunityFilter = "all";
+          hydrateFavoriteCompanies().then(() => draw());
+        }
         draw();
       });
 
@@ -1722,9 +1818,18 @@ export function createSpectorPlugin({ store, lifeState, shell } = {}) {
           const idx = Number(btn.getAttribute("data-spector-fav-lead"));
           const lead = visibleLeads[idx];
           if (!lead) return;
-          const key = String(lead.company_id || lead.entity_id || lead.maps_url || lead.trade_name || lead.legal_name || "");
-          if (favoriteIds.has(key)) favoriteIds.delete(key);
-          else favoriteIds.add(key);
+          const key = getLeadKey(lead);
+          if (!key) return;
+          if (isLeadFavorite(lead)) {
+            getLeadCandidateKeys(lead).forEach((cand) => {
+              favoriteIds.delete(cand);
+              delete favoriteSnapshots[cand];
+            });
+            resolvedFavorites = resolvedFavorites.filter((item) => getLeadKey(item) !== key);
+          } else {
+            favoriteIds.add(key);
+            favoriteSnapshots[key] = lead;
+          }
           saveFavorites();
           draw();
         });

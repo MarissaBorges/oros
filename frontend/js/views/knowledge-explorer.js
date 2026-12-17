@@ -39,6 +39,10 @@ export function render(container, { esc }) {
             <div class="module-toolbar"><span class="mono">Tags: ${context.tags.map((tag) => esc(tag.name)).join(", ") || "nenhuma"}</span><button id="oke-tag" class="btn btn-sm" type="button">Adicionar tag</button></div>
             <div class="panel-head"><h3 class="panel-title">Relações</h3><button id="oke-link" class="btn btn-sm" type="button">Relacionar</button></div>
             ${context.relations.map((relation) => `<button class="vault-tree-item" type="button" data-entity="${esc(relation.related_id)}">${esc(relation.related_title)} · ${esc(relation.relation_type)} · ${esc(relation.related_type)}</button>`).join("") || `<p class="panel-quiet">Nenhuma relação.</p>`}
+            ${(context.attachments || []).length ? `<div class="panel-head"><h3 class="panel-title">Anexos</h3></div>${context.attachments.map((item) => item.target_entity_id
+              ? `<button class="vault-tree-item" type="button" data-entity="${esc(item.target_entity_id)}">${esc(item.target_title || item.raw_ref)} · ${esc(item.status)}</button>`
+              : `<p class="panel-quiet">${esc(item.raw_ref)} · ${esc(item.status)}</p>`).join("")}` : ""}
+            ${(context.attachment_backlinks || []).length ? `<p class="panel-quiet">Usado por: ${context.attachment_backlinks.map((item) => esc(item.source_title)).join(", ")}</p>` : ""}
             ${context.backlinks.length ? `<p class="panel-quiet">Backlinks: ${context.backlinks.map((link) => esc(link.title)).join(", ")}</p>` : ""}`
             : `<p class="panel-quiet">Selecione um resultado.</p>`}
         </section>

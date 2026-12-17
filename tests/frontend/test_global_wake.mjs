@@ -27,6 +27,9 @@ test("global wake status follows the daemon and recovers from an idle UI update"
   try {
     await flush();
     assert.equal(current, "listening");
+    wake = { running: true, state: "recognizing" };
+    await tick();
+    assert.equal(current, "listening");
     wake = { running: true, state: "processing" };
     await tick();
     assert.equal(current, "thinking");
@@ -49,7 +52,7 @@ test("global wake status follows the daemon and recovers from an idle UI update"
     wake = { running: false, state: "stopped" };
     await tick();
     assert.equal(current, "idle");
-    assert.deepEqual(transitions, ["listening", "thinking", "communicating", "listening", "listening", "listening", "idle"]);
+    assert.deepEqual(transitions, ["listening", "listening", "thinking", "communicating", "listening", "listening", "listening", "idle"]);
   } finally {
     controller.destroy();
     globalThis.fetch = originalFetch;

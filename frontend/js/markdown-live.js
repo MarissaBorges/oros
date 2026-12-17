@@ -277,13 +277,15 @@ export function parseMarkdownBlocks(bodyText) {
       const start = i;
       const fence = fenceMatch[2];
       const lang = (fenceMatch[3] || "").toLowerCase();
+      const closeFenceRe = new RegExp(`^${fence[0]}{${fence.length},}\\s*$`);
       i++;
-      while (i < lines.length && !lines[i].trim().startsWith(fence)) {
+      while (i < lines.length && !closeFenceRe.test(lines[i].trim())) {
         i++;
       }
       if (i < lines.length) i++;
       const raw = lines.slice(start, i).join("\n");
-      const inner = lines.slice(start + 1, i - (lines[i - 1]?.trim().startsWith(fence) ? 1 : 0)).join("\n");
+      const hasClosingFence = i > start + 1 && closeFenceRe.test(lines[i - 1]?.trim() || "");
+      const inner = lines.slice(start + 1, i - (hasClosingFence ? 1 : 0)).join("\n");
       if (lang === "tabs") {
         blocks.push({ type: "tabs", raw, inner, multiLine: true });
       } else if (PLUGIN_FENCE_LANGS.has(lang)) {
@@ -436,22 +438,62 @@ function renderCalloutBlock(raw, ctx) {
     </div>`;
 }
 
-function renderTabsBlock(inner, ctx, activeTabIdx = 0) {
-  const parts = String(inner || "").split(/^tab:\s*(.+)$/gim);
+function splitTopLevelTabs(inner) {
+  const lines = String(inner || "").replace(/\r\n/g, "\n").split("\n");
   const tabs = [];
-  for (let i = 1; i < parts.length; i += 2) {
-    tabs.push({
-      label: parts[i].trim() || `Aba ${tabs.length + 1}`,
-      content: (parts[i + 1] || "").trim(),
-    });
+  let current = null;
+  let tabsDepth = 0;
+  let otherFenceDepth = 0;
+  for (let idx = 0; idx < lines.length; idx++) {
+    const ln = lines[idx];
+    const trimmed = ln.trim();
+    const openMatch = trimmed.match(/^(`{3,}|~{3,})\s*([a-zA-Z0-9_-]+)/);
+    const isBareClose = /^(`{3,}|~{3,})\s*$/.test(trimmed);
+    if (openMatch) {
+      if (openMatch[2].toLowerCase() === "tabs") tabsDepth++;
+      else otherFenceDepth++;
+    } else if (isBareClose) {
+      if (otherFenceDepth > 0) {
+        let nextNonEmpty = "";
+        for (let j = idx + 1; j < lines.length; j++) {
+          if (lines[j].trim()) { nextNonEmpty = lines[j].trim(); break; }
+        }
+        if (tabsDepth > 0 && /^(?:tab:\s*|---\s*tab\s+)/i.test(nextNonEmpty)) {
+          tabsDepth--;
+          otherFenceDepth = 0;
+        } else {
+          otherFenceDepth--;
+        }
+      } else if (tabsDepth > 0) {
+        tabsDepth--;
+      }
+    } else {
+      const tabMatch = ln.match(/^(?:tab:\s*|---\s*tab\s+)(.+)$/i);
+      if (tabMatch) {
+        otherFenceDepth = 0;
+        if (tabsDepth === 0) {
+          if (current) tabs.push(current);
+          current = { label: tabMatch[1].trim() || `Aba ${tabs.length + 1}`, lines: [] };
+          continue;
+        }
+      }
+    }
+    if (current) current.lines.push(ln);
   }
+  if (current) tabs.push(current);
+  return tabs.map((t) => ({ label: t.label, content: t.lines.join("\n").trim() }));
+}
+
+function renderTabsBlock(inner, ctx, activeTabIdx = 0, tabsKey = "root") {
+  const tabs = splitTopLevelTabs(inner);
   if (!tabs.length) {
     return `<pre class="lv-code">${escHtml(inner)}</pre>`;
   }
-  const safeIdx = Math.max(0, Math.min(tabs.length - 1, activeTabIdx));
+  const resolvedIdx = ctx.tabState?.[tabsKey] ?? activeTabIdx;
+  const safeIdx = Math.max(0, Math.min(tabs.length - 1, resolvedIdx));
   const subBlocks = parseMarkdownBlocks(tabs[safeIdx].content);
   return `
-    <div class="lv-tabs-card">
+    <div class="lv-tabs-card" data-lv-tabs-key="${escHtml(tabsKey)}">
       <div class="lv-tabs-bar">
         <div class="lv-tabs-list">
           ${tabs
@@ -466,15 +508,7 @@ function renderTabsBlock(inner, ctx, activeTabIdx = 0) {
       <div class="lv-tabs-panel">
         ${
           tabs[safeIdx].content
-            ? subBlocks
-                .map((b) =>
-                  b.type === "line"
-                    ? renderSingleLineHtml(b.raw, ctx)
-                    : b.type === "plugin-widget"
-                      ? renderPluginWidget(b.lang, b.inner, ctx.queryPages)
-                      : `<pre class="lv-code">${escHtml(b.raw)}</pre>`
-                )
-                .join("")
+            ? subBlocks.map((b, subIdx) => renderBlockStatic(b, ctx, { tabsKey: `${tabsKey}:${safeIdx}:${subIdx}` })).join("")
             : `<span class="lv-muted">Aba "${escHtml(tabs[safeIdx].label)}" sem conteúdo ainda.</span>`
         }
       </div>
@@ -536,8 +570,232 @@ function renderPluginWidget(lang, inner, queryPages = []) {
     </div>`;
 }
 
+class DvDataArray extends Array {
+  static from(iterable) {
+    const arr = super.from(iterable);
+    return new Proxy(arr, {
+      get(target, prop, receiver) {
+        if (prop in target || typeof prop === "symbol") {
+          return Reflect.get(target, prop, receiver);
+        }
+        // Dataview DataArray swizzling: arr.file.tasks -> flatten(arr.map(x => x?.file)).tasks
+        const mapped = [];
+        for (const item of target) {
+          const val = item?.[prop];
+          if (Array.isArray(val)) mapped.push(...val);
+          else if (val !== undefined) mapped.push(val);
+        }
+        return DvDataArray.from(mapped);
+      },
+    });
+  }
+  where(fn) { return DvDataArray.from(this.filter(fn)); }
+  sort(keyFn, dir = "asc") {
+    const mult = String(dir).toLowerCase() === "desc" ? -1 : 1;
+    const getter = typeof keyFn === "function" ? keyFn : (p) => p?.[keyFn];
+    return DvDataArray.from([...this].sort((a, b) =>
+      String(getter(a) ?? "").localeCompare(String(getter(b) ?? ""), "pt-BR", { numeric: true }) * mult
+    ));
+  }
+  map(fn) { return DvDataArray.from(super.map(fn)); }
+  flatMap(fn) { return DvDataArray.from(super.flatMap(fn)); }
+  limit(n) { return DvDataArray.from(this.slice(0, n)); }
+  groupBy(keyFn) {
+    const getter = typeof keyFn === "function" ? keyFn : (p) => p?.[keyFn];
+    const groups = new Map();
+    for (const item of this) {
+      const k = getter(item);
+      if (!groups.has(k)) groups.set(k, new DvDataArray());
+      groups.get(k).push(item);
+    }
+    return DvDataArray.from([...groups.entries()].map(([key, rows]) => ({ key, rows })));
+  }
+  array() { return [...this]; }
+  get values() { return this; }
+}
+
+function toDvPage(page) {
+  const tasks = (page.content || "").split(/\r?\n/)
+    .map((line) => line.match(/^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/))
+    .filter(Boolean)
+    .map((m) => ({ completed: m[1].toLowerCase() === "x", text: m[2], path: page.path }));
+  return {
+    ...(page.frontmatter || {}),
+    tags: page.tags || [],
+    file: {
+      name: page.stem,
+      path: page.path,
+      folder: page.folder,
+      ext: page.ext || ".md",
+      link: `[[${page.stem}]]`,
+      tags: page.tags || [],
+      etags: page.tags || [],
+      tasks: DvDataArray.from(tasks),
+      mtime: page.mtime || Date.now(),
+      ctime: page.mtime || Date.now(),
+    },
+  };
+}
+
+const pendingDvContainers = new Map();
+let dvContainerSeq = 0;
+
+function mountPendingDvContainers(root) {
+  if (!root || !pendingDvContainers.size) return;
+  root.querySelectorAll("[data-dv-container]").forEach((placeholder) => {
+    const id = placeholder.getAttribute("data-dv-container");
+    const el = pendingDvContainers.get(id);
+    if (el) {
+      placeholder.replaceWith(el);
+      pendingDvContainers.delete(id);
+    }
+  });
+}
+
+function executeDataviewJs(source, pages) {
+  const available = (pages || []).filter((page) => page.ext === ".md");
+  const output = [];
+  const attachObsidianDom = (el) => {
+    if (!el || typeof el.createEl === "function") return el;
+    el.createEl = (tag, opts = {}) => {
+      const child = document.createElement(tag);
+      if (opts.cls) child.className = Array.isArray(opts.cls) ? opts.cls.join(" ") : opts.cls;
+      if (opts.text !== undefined) child.textContent = String(opts.text);
+      if (opts.attr) {
+        for (const [k, v] of Object.entries(opts.attr)) child.setAttribute(k, String(v));
+      }
+      attachObsidianDom(child);
+      el.appendChild(child);
+      return child;
+    };
+    el.createDiv = (opts = {}) => el.createEl("div", opts);
+    return el;
+  };
+  const container = typeof document !== "undefined" ? attachObsidianDom(document.createElement("div")) : { innerHTML: "" };
+  const formatCell = (val) => {
+    if (val == null) return "";
+    if (Array.isArray(val)) return val.map(formatCell).join(", ");
+    return escHtml(String(val));
+  };
+  const dv = {
+    container,
+    pages(src = "") {
+      const s = String(src || "").trim().replace(/^['"]|['"]$/g, "");
+      let filtered = available;
+      if (s.startsWith("#")) {
+        const tag = s.slice(1).toLowerCase();
+        filtered = filtered.filter((p) => (p.tags || []).some((t) => String(t).toLowerCase() === tag));
+      } else if (s) {
+        const folder = s.replace(/^\//, "").toLowerCase();
+        filtered = filtered.filter((p) => {
+          const f = String(p.folder || "").toLowerCase();
+          return f === folder || f.startsWith(`${folder}/`);
+        });
+      }
+      return DvDataArray.from(filtered.map(toDvPage));
+    },
+    page(ref) {
+      const target = String(ref || "").replace(/^\[\[|\]\]$/g, "").toLowerCase();
+      const found = available.find((p) => p.path.toLowerCase() === target || p.stem.toLowerCase() === target);
+      return found ? toDvPage(found) : null;
+    },
+    current() { return { file: { path: "", name: "", folder: "" } }; },
+    paragraph(text, opts) {
+      const style = opts?.attr?.style ? ` style="${escHtml(opts.attr.style)}"` : "";
+      output.push(`<p${style}>${escHtml(String(text ?? ""))}</p>`);
+    },
+    header(level, text, opts) {
+      const lvl = Math.min(6, Math.max(1, Number(level) || 2));
+      const style = opts?.attr?.style ? ` style="${escHtml(opts.attr.style)}"` : "";
+      output.push(`<h${lvl}${style}>${escHtml(String(text ?? ""))}</h${lvl}>`);
+    },
+    span(text, opts) {
+      const style = opts?.attr?.style ? ` style="${escHtml(opts.attr.style)}"` : "";
+      output.push(`<span${style}>${escHtml(String(text ?? ""))}</span>`);
+    },
+    el(tag, text, opts) {
+      const safeTag = String(tag || "div").replace(/[^a-zA-Z0-9-]/g, "") || "div";
+      const style = opts?.attr?.style ? ` style="${escHtml(opts.attr.style)}"` : "";
+      output.push(`<${safeTag}${style}>${escHtml(String(text ?? ""))}</${safeTag}>`);
+    },
+    list(elements) {
+      const items = [...(elements || [])];
+      output.push(items.length
+        ? `<ul>${items.map((el) => `<li>${formatCell(el)}</li>`).join("")}</ul>`
+        : `<div class="lv-muted">Consulta executada: 0 itens.</div>`);
+    },
+    table(headers, rows) {
+      const cols = [...(headers || [])];
+      const body = [...(rows || [])];
+      output.push(`<div class="lv-table-scroll"><table class="lv-table"><thead><tr>${cols.map((c) => `<th>${escHtml(String(c))}</th>`).join("")}</tr></thead><tbody>${body.map((r) => `<tr>${[...(r || [])].map((cell) => `<td>${formatCell(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table>${body.length ? "" : `<div class="lv-muted">Consulta executada: 0 notas.</div>`}</div>`);
+    },
+    taskList(tasks) {
+      const items = [...(tasks || [])];
+      output.push(items.length
+        ? `<ul>${items.map((t) => `<li>${t.completed ? "☑" : "☐"} ${escHtml(String(t.text || t))}</li>`).join("")}</ul>`
+        : `<div class="lv-muted">Nenhuma tarefa encontrada.</div>`);
+    },
+    date(val) { return new Date(val); },
+    duration(val) { return String(val ?? ""); },
+  };
+  const findPageByPath = (p) => {
+    const target = String(p || "").replace(/^\//, "").toLowerCase();
+    return available.find((f) => f.path.toLowerCase() === target || `${f.path.toLowerCase()}.md` === target);
+  };
+  const appShim = typeof window !== "undefined" && window.app ? window.app : {
+    vault: {
+      getAbstractFileByPath(p) { return findPageByPath(p) || null; },
+      async read(file) { return file?.content || ""; },
+      async process(file, fn) { if (file && typeof fn === "function") file.content = fn(file.content || ""); },
+    },
+    metadataCache: {
+      getFileCache(file) {
+        const lines = String(file?.content || "").split(/\r?\n/);
+        const headings = [];
+        lines.forEach((ln, idx) => {
+          const m = ln.match(/^(#{1,6})\s+(.+)$/);
+          if (m) headings.push({ level: m[1].length, heading: m[2].trim(), position: { start: { line: idx } } });
+        });
+        return { headings };
+      },
+    },
+    workspace: { openLinkText() {} },
+    commands: { executeCommandById() {} },
+  };
+  const obsidianShim = typeof window !== "undefined" && window.obsidian ? window.obsidian : {
+    MarkdownRenderer: {
+      async renderMarkdown(md, el) {
+        if (!el) return;
+        const blocks = parseMarkdownBlocks(md);
+        el.innerHTML = blocks.map((b) => renderBlockStatic(b, { queryPages: available })).join("");
+        mountPendingDvContainers(el);
+      },
+    },
+  };
+  const NoticeShim = typeof window !== "undefined" && window.Notice ? window.Notice : function Notice() {};
+  try {
+    const fn = new Function("dv", "pages", "app", "obsidian", "Notice", String(source || ""));
+    fn(dv, available, appShim, obsidianShim, NoticeShim);
+    if (output.length) {
+      return `<div class="lv-dataview-result">${output.join("\n")}</div>`;
+    }
+    if (typeof document !== "undefined" && container instanceof HTMLElement) {
+      const id = `dv-${++dvContainerSeq}`;
+      container.classList.add("lv-dataview-result");
+      pendingDvContainers.set(id, container);
+      return `<div data-dv-container="${id}"></div>`;
+    }
+    return container.innerHTML
+      ? `<div class="lv-dataview-result">${container.innerHTML}</div>`
+      : `<div class="lv-dataview-result lv-muted">Script dataviewjs executado (sem saída).</div>`;
+  } catch (err) {
+    return `<div class="lv-dataview-result lv-muted">Erro ao executar dataviewjs: ${escHtml(err?.message || String(err))}</div>`;
+  }
+}
+
 function renderDataviewResult(lang, source, pages) {
-  if (lang !== "dataview" && lang !== "dataviewjs") return "";
+  if (lang === "dataviewjs") return executeDataviewJs(source, pages);
+  if (lang !== "dataview") return "";
   const query = String(source || "").trim();
   const supported = lang === "dataview"
     ? /^(LIST|TABLE|TASK)\b/i.test(query)
@@ -709,7 +967,7 @@ function renderBlockStatic(block, ctx, options = {}) {
     case "callout":
       return renderCalloutBlock(block.raw, ctx);
     case "tabs":
-      return renderTabsBlock(block.inner, ctx, options.activeTabIdx || 0);
+      return renderTabsBlock(block.inner, ctx, options.activeTabIdx || 0, options.tabsKey || options.blockKey || "root");
     case "multi-column":
       return renderMultiColumnBlock(block.raw, ctx);
     case "plugin-widget":
@@ -755,7 +1013,7 @@ export function mountLiveMarkdownEditor(container, {
   let showHiddenProps = false;
   let tabStateByBlock = {};
 
-  const inlineCtx = { resolveAsset, queryPages };
+  const inlineCtx = { resolveAsset, queryPages, tabState: tabStateByBlock };
   const cssClasses = Array.isArray(state.props.cssclasses)
     ? state.props.cssclasses.map((c) => String(c).toLowerCase())
     : String(state.props.cssclasses || "").toLowerCase().split(/\s+/);
@@ -891,7 +1149,8 @@ export function mountLiveMarkdownEditor(container, {
           ${renderBannerAndProperties()}
           <textarea id="lv-source-area" class="field mono lv-source-area" spellcheck="true">${escHtml(blocks.map((b) => b.raw).join("\n"))}</textarea>
         </div>`;
-      bindHeaderEvents();
+      mountPendingDvContainers(container);
+    bindHeaderEvents();
       const sa = container.querySelector("#lv-source-area");
       if (sa) {
         autoSizeTextarea(sa);
@@ -933,6 +1192,7 @@ export function mountLiveMarkdownEditor(container, {
         </div>
       </div>`;
 
+    mountPendingDvContainers(container);
     bindHeaderEvents();
     bindBlockEvents();
   }
@@ -1074,9 +1334,12 @@ export function mountLiveMarkdownEditor(container, {
     container.querySelectorAll("[data-lv-tab-idx]").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
+        const card = btn.closest("[data-lv-tabs-key]");
+        const key = card?.getAttribute("data-lv-tabs-key");
         const blkEl = btn.closest("[data-block-idx]");
         const idx = Number(blkEl?.getAttribute("data-block-idx"));
-        tabStateByBlock[idx] = Number(btn.getAttribute("data-lv-tab-idx"));
+        if (key) tabStateByBlock[key] = Number(btn.getAttribute("data-lv-tab-idx"));
+        else tabStateByBlock[idx] = Number(btn.getAttribute("data-lv-tab-idx"));
         render();
       });
     });

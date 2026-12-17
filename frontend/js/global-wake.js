@@ -4,7 +4,7 @@ const WAKE_LIFE_STATES = {
   warming: "thinking",
   listening: "listening",
   hearing: "listening",
-  recognizing: "thinking",
+  recognizing: "listening",
   activated: "attention",
   processing: "thinking",
   synthesizing: "thinking",

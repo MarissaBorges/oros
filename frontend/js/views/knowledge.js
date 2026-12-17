@@ -17,7 +17,8 @@ export function render(container, { store, lifeState, shell, esc }) {
   let isLive = false;
 
   let fileQuery = "";
-  let collapsedFolders = new Set();
+  let immersiveMode = document.body.classList.contains("kv-immersive");
+  let expandedFolders = new Set();
   let selectedPath = store.state.prefs.knowledgeLastNotePath || "";
   let activeNote = null; // { path, name, stem, folder, content, frontmatter, backlinks, links, obsidianUrl, mtime }
   let saveState = "Salvo"; // Salvo | Editando... | Salvando... | Erro
@@ -137,7 +138,7 @@ export function render(container, { store, lifeState, shell, esc }) {
 
     let html = "";
     for (const dir of dirEntries) {
-      const isClosed = !forceExpand && collapsedFolders.has(dir.path);
+      const isClosed = !forceExpand && !expandedFolders.has(dir.path);
       const count = countNodeFiles(dir);
       html += `
         <div class="kv-tree-dir">
@@ -216,7 +217,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         // Expand parent folders so active file stays visible
         const parts = note.path.split("/");
         for (let i = 1; i < parts.length; i++) {
-          collapsedFolders.delete(parts.slice(0, i).join("/"));
+          expandedFolders.add(parts.slice(0, i).join("/"));
         }
         if (activeTab !== "notes") activeTab = "notes";
         if (!skipDraw && !destroyed) draw();
@@ -418,6 +419,9 @@ export function render(container, { store, lifeState, shell, esc }) {
             <div class="kv-mode-tabs">
               <button type="button" id="kv-toggle-explorer" class="icon-btn" title="${explorerOpen ? "Recolher Explorador" : "Abrir Explorador"}">
                 <span class="material-symbols-outlined" aria-hidden="true">${explorerOpen ? "left_panel_close" : "left_panel_open"}</span>
+              </button>
+              <button type="button" id="kv-toggle-immersive" class="icon-btn ${immersiveMode ? "active" : ""}" title="${immersiveMode ? "Sair do modo imersivo" : "Modo imersivo (estilo Obsidian)"}">
+                <span class="material-symbols-outlined" aria-hidden="true">${immersiveMode ? "fullscreen_exit" : "fullscreen"}</span>
               </button>
               <button type="button" class="kv-pill-btn ${activeTab === "notes" ? "active" : ""}" data-kv-tab="notes">
                 <span class="material-symbols-outlined" style="font-size:16px;" aria-hidden="true">edit_note</span>
@@ -1039,6 +1043,11 @@ export function render(container, { store, lifeState, shell, esc }) {
       draw();
       if (opening) animateInlineReveal(container.querySelector(".vault-explorer"), store, { y: 0, duration: 220 });
     });
+    container.querySelector("#kv-toggle-immersive")?.addEventListener("click", () => {
+      immersiveMode = !immersiveMode;
+      document.body.classList.toggle("kv-immersive", immersiveMode);
+      draw();
+    });
     container.querySelector("#kv-toggle-wide")?.addEventListener("click", () => {
       store.updatePrefs({ knowledgeWidePage: !store.state.prefs.knowledgeWidePage });
       draw();
@@ -1066,21 +1075,15 @@ export function render(container, { store, lifeState, shell, esc }) {
     container.querySelectorAll("[data-toggle-folder]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const p = btn.getAttribute("data-toggle-folder");
-        if (collapsedFolders.has(p)) collapsedFolders.delete(p);
-        else collapsedFolders.add(p);
+        if (expandedFolders.has(p)) expandedFolders.delete(p);
+        else expandedFolders.add(p);
         draw();
       });
     });
 
     container.querySelector("#kv-collapse-all-folders")?.addEventListener("click", () => {
       fileQuery = "";
-      collapsedFolders.clear();
-      for (const note of getWorkspaceNotes()) {
-        const parts = note.path.split("/");
-        for (let index = 1; index < parts.length; index += 1) {
-          collapsedFolders.add(parts.slice(0, index).join("/"));
-        }
-      }
+      expandedFolders.clear();
       draw();
     });
 
@@ -1822,6 +1825,7 @@ export function render(container, { store, lifeState, shell, esc }) {
 
   return () => {
     destroyed = true;
+    document.body.classList.remove("kv-immersive");
     viewAbort.abort();
     stopSims();
     if (saveTimer) clearTimeout(saveTimer);

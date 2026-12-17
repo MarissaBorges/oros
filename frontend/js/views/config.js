@@ -114,6 +114,8 @@ export function render(container, { store, lifeState, shell, esc }) {
   let spectorCfgState = null;
   let spectorGpState = null;
   let spectorSkuFilter = "all"; // all | alert | blocked
+  let routingState = null;
+  let routingSaving = false;
 
   function draw() {
     activeBrandCtrl?.cancel?.();
@@ -1220,6 +1222,28 @@ export function render(container, { store, lifeState, shell, esc }) {
     const voices = voiceStatus?.tts?.voices || [];
     const activeVoice = voiceStatus?.active_voice_config?.voice_id || currentTtsVoice || p.ttsVoice || "";
     const activeRate = voiceStatus?.active_voice_config?.speech_rate ?? p.speechRate;
+    const asrEngine = voiceStatus?.stt?.engine || p.asrEngine || "nemotron";
+    const rt = routingState?.routing || {};
+    const voiceProfile = rt.voice_profile || p.realtimeVoiceProfile || "hybrid";
+    const execMode = rt.execution_mode || (p.aiMode === "local" ? "local" : "cloud");
+    const localProv = rt.local_provider || (p.aiProvider === "llamacpp" ? "llama_cpp" : "local");
+    const localModel = rt.local_model || "auto";
+    const cloudStrategy = rt.cloud_strategy || "litellm_auto";
+    const cloudProviders = routingState?.cloud_providers || [];
+    const selectedCloudProvider = rt.cloud_provider || (cloudProviders.find((cp) => cp.has_active_key)?.provider_id || cloudProviders[0]?.provider_id || "");
+    const activeCloudObj = cloudProviders.find((cp) => cp.provider_id === selectedCloudProvider) || null;
+    const suggestedCloudModels = activeCloudObj?.models || [];
+    const cloudModel = rt.cloud_model || suggestedCloudModels[0] || "";
+    const allowFallback = rt.allow_local_fallback !== false;
+    const localModels = routingState?.local_models || [];
+    const litellmCandidates = routingState?.litellm_candidates || [];
+    const litellmReady = Boolean(routingState?.litellm_ready);
+    const routeBadge = execMode === "local"
+      ? `LOCAL · ${localModel === "auto" ? (routingState?.ollama_installed?.[0] || "auto") : localModel}`
+      : cloudStrategy === "fixed" && selectedCloudProvider && cloudModel
+        ? `NUVEM · ${selectedCloudProvider}:${cloudModel}`
+        : `NUVEM · LITELLM AUTO${litellmReady ? "" : " (SEM CHAVE)"}`;
+
     return `
       <section class="grid-12">
         <article class="panel col-span-5">
@@ -1238,10 +1262,10 @@ export function render(container, { store, lifeState, shell, esc }) {
           <span class="panel-sub">${voiceStatus?.tts?.active_voice ? `Ativa: ${esc(voiceStatus.tts.active_voice)}` : "Conectando ao catálogo de vozes…"}</span>
           <h3 class="panel-title" style="font-size:var(--text-sm);margin:12px 0 0;">Voz em tempo real</h3>
           <div class="grid-2" style="gap:8px;">
-            <label class="field-label">Perfil ASR
-              <select id="voice-profile-select" class="field" aria-label="Perfil ASR">
-                <option value="local" ${(p.realtimeVoiceProfile || "local") === "local" ? "selected" : ""}>Local</option>
-                <option value="hybrid" ${p.realtimeVoiceProfile === "hybrid" ? "selected" : ""}>Híbrido</option>
+            <label class="field-label">Perfil de IA da Voz
+              <select id="voice-profile-select" class="field" aria-label="Perfil de IA da Voz">
+                <option value="local" ${voiceProfile === "local" ? "selected" : ""}>Local (Ollama)</option>
+                <option value="hybrid" ${voiceProfile === "hybrid" ? "selected" : ""}>Híbrido (Nuvem LiteLLM)</option>
               </select>
             </label>
             <label class="field-label">Idioma de entrada
@@ -1251,18 +1275,19 @@ export function render(container, { store, lifeState, shell, esc }) {
                 <option value="en" ${p.realtimeVoiceLanguage === "en" ? "selected" : ""}>English</option>
               </select>
             </label>
-            <label class="field-label">Modelo Whisper
-              <select id="stt-model-select" class="field" aria-label="Modelo Whisper">
+            <label class="field-label">Motor de reconhecimento (STT local)
+              <select id="asr-engine-select" class="field" aria-label="Motor de reconhecimento">
+                <option value="nemotron" ${asrEngine === "nemotron" ? "selected" : ""}>Nemotron 0.6B Streaming (padrão · local)</option>
+                <option value="faster-whisper" ${asrEngine === "faster-whisper" ? "selected" : ""}>Faster-Whisper (alternativo · local)</option>
+              </select>
+              <small class="field-hint">${asrEngine === "nemotron" ? "Nemotron 0.6B ativo com streaming cache-aware no worker local." : "Usando Faster-Whisper como fallback local."}</small>
+            </label>
+            <label class="field-label">Modelo Faster-Whisper
+              <select id="stt-model-select" class="field" aria-label="Modelo Faster-Whisper" ${asrEngine === "nemotron" ? "disabled" : ""}>
                 <option value="base" ${(p.sttModel || "base") === "base" ? "selected" : ""}>Whisper base</option>
                 <option value="small" ${p.sttModel === "small" ? "selected" : ""}>Whisper small</option>
               </select>
-            </label>
-            <label class="field-label">Motor de reconhecimento (ASR)
-              <select id="asr-engine-select" class="field" aria-label="Motor de reconhecimento">
-                <option value="faster-whisper" ${(p.asrEngine || "faster-whisper") === "faster-whisper" ? "selected" : ""}>Faster-Whisper (padrão)</option>
-                <option value="nemotron" ${p.asrEngine === "nemotron" ? "selected" : ""}>Nemotron 0.6B (experimental · CPU)</option>
-              </select>
-              <small class="field-hint">Vale para a próxima sessão de voz. Nemotron leva ~15 s para carregar na primeira fala.</small>
+              <small class="field-hint">${asrEngine === "nemotron" ? "Inativo enquanto Nemotron 0.6B estiver selecionado." : "Tamanho usado quando Faster-Whisper estiver ativo."}</small>
             </label>
             <label class="field-label">Microfone
               <select id="voice-input-device" class="field" aria-label="Microfone"><option value="">Padrão do sistema</option></select>
@@ -1284,31 +1309,83 @@ export function render(container, { store, lifeState, shell, esc }) {
         <article class="panel col-span-7">
           <div class="panel-head">
             <div>
-              <h2 class="panel-title">Roteamento de Inteligência (Local / Híbrido)</h2>
-              <p class="panel-sub">Orquestrador qwen2.5:3b (4 GB VRAM) + delegação agy</p>
+              <h2 class="panel-title">Roteamento de Inteligência Artificial</h2>
+              <p class="panel-sub">Escolha execução local (Ollama / llama.cpp) ou nuvem via LiteLLM</p>
             </div>
-            <span class="badge badge-success">ORÇAMENTO API: US$ ${p.monthlyBudgetUsd}/MÊS</span>
+            <span class="badge ${execMode === "cloud" ? (litellmReady ? "badge-success" : "badge-warning") : "badge-accent"}">${esc(routeBadge)}</span>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
             <label class="panel-quiet" style="display:flex;gap:8px;align-items:flex-start;cursor:pointer;">
-              <input type="radio" name="cfg-ai-mode" value="local" ${p.aiMode === "local" ? "checked" : ""}>
-              <span><strong style="font-size:var(--text-xs);display:block;">Local (Offline)</strong><small style="color:var(--text-soft);">Ollama CUDA + llama.cpp sm_75</small></span>
+              <input type="radio" name="cfg-ai-mode" value="local" ${execMode === "local" ? "checked" : ""}>
+              <span><strong style="font-size:var(--text-xs);display:block;">Local (Offline)</strong><small style="color:var(--text-soft);">Executa apenas no modelo local escolhido</small></span>
             </label>
             <label class="panel-quiet" style="display:flex;gap:8px;align-items:flex-start;cursor:pointer;">
-              <input type="radio" name="cfg-ai-mode" value="hybrid" ${p.aiMode === "hybrid" ? "checked" : ""}>
-              <span><strong style="font-size:var(--text-xs);display:block;">Híbrido (Com Teto US$ 10)</strong><small style="color:var(--text-soft);">Fallback externo apenas sob demanda</small></span>
+              <input type="radio" name="cfg-ai-mode" value="cloud" ${execMode === "cloud" ? "checked" : ""}>
+              <span><strong style="font-size:var(--text-xs);display:block;">Nuvem (LiteLLM)</strong><small style="color:var(--text-soft);">Usa grupos LiteLLM ou modelo cloud específico (teto US$ ${esc(String(rt.monthly_budget_usd ?? p.monthlyBudgetUsd ?? 10))}/mês)</small></span>
             </label>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 2fr;gap:10px;">
-            <select id="cfg-ai-provider" class="field">
-              <option value="ollama-local" ${p.aiProvider === "ollama-local" ? "selected" : ""}>Ollama (127.0.0.1:11434)</option>
-              <option value="llamacpp" ${p.aiProvider === "llamacpp" ? "selected" : ""}>llama.cpp (CUDA sm_75)</option>
-              <option value="openai" ${p.aiProvider === "openai" ? "selected" : ""}>OpenAI API (Stub Etapa 2)</option>
-            </select>
-            <div style="display:flex;gap:8px;">
-              <input id="cfg-api-key" type="${showKey ? "text" : "password"}" class="field mono" value="${esc(p.apiKey)}">
-              <button type="button" id="cfg-toggle-key" class="btn btn-sm">${showKey ? "Ocultar" : "Mostrar"}</button>
+          ${execMode === "local" ? `
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;">
+              <label class="field-label">Runtime Local
+                <select id="cfg-ai-local-provider" class="field">
+                  <option value="local" ${localProv === "local" ? "selected" : ""}>Ollama (127.0.0.1:11434)</option>
+                  <option value="llama_cpp" ${localProv === "llama_cpp" ? "selected" : ""}>llama.cpp (CUDA sm_75)</option>
+                </select>
+              </label>
+              <label class="field-label">Modelo Local
+                <select id="cfg-ai-local-model" class="field">
+                  <option value="auto" ${localModel === "auto" ? "selected" : ""}>Automático (melhor modelo instalado)</option>
+                  ${localModels.map((m) => `<option value="${esc(m)}" ${localModel === m ? "selected" : ""}>${esc(m)}</option>`).join("")}
+                </select>
+                <small class="field-hint">${routingState?.ollama_ok ? `Ollama online (${(routingState.ollama_installed || []).length} modelo(s) instalado(s))` : "Ollama offline — usando catálogo/roteador local"}</small>
+              </label>
             </div>
+          ` : `
+            <div style="display:grid;grid-template-columns:1fr;gap:10px;margin-top:10px;">
+              <label class="field-label">Modo na Nuvem
+                <select id="cfg-ai-cloud-strategy" class="field">
+                  <option value="litellm_auto" ${cloudStrategy === "litellm_auto" ? "selected" : ""}>LiteLLM Automático (grupos e failover configurados)</option>
+                  <option value="fixed" ${cloudStrategy === "fixed" ? "selected" : ""}>Modelo específico na nuvem (via LiteLLM)</option>
+                </select>
+              </label>
+              ${cloudStrategy === "litellm_auto" ? `
+                <div class="panel-quiet" style="padding:10px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                    <strong style="font-size:var(--text-xs);">Cadeia ativa do LiteLLM</strong>
+                    <button type="button" id="cfg-open-intel-center" class="btn btn-sm btn-ghost">Gerenciar chaves e grupos LiteLLM</button>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    ${litellmCandidates.length
+                      ? litellmCandidates.slice(0, 6).map((c) => `<span class="badge badge-secondary">${esc(c)}</span>`).join("")
+                      : `<span class="badge badge-warning">Nenhuma chave cloud ativa encontrada — configure em Inteligência → Provedores</span>`}
+                  </div>
+                </div>
+              ` : `
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                  <label class="field-label">Provedor Cloud (LiteLLM)
+                    <select id="cfg-ai-cloud-provider" class="field">
+                      ${cloudProviders.length
+                        ? cloudProviders.map((cp) => `<option value="${esc(cp.provider_id)}" ${selectedCloudProvider === cp.provider_id ? "selected" : ""}>${esc(cp.name)} (${cp.has_active_key ? "chave ativa" : "sem chave"})</option>`).join("")
+                        : `<option value="">Nenhum provedor cloud cadastrado</option>`}
+                    </select>
+                  </label>
+                  <label class="field-label">Modelo na Nuvem
+                    <input id="cfg-ai-cloud-model" class="field mono" list="cfg-ai-cloud-models-list" value="${esc(cloudModel)}" placeholder="Ex.: openai/gpt-oss-20b">
+                    <datalist id="cfg-ai-cloud-models-list">
+                      ${suggestedCloudModels.map((m) => `<option value="${esc(m)}"></option>`).join("")}
+                    </datalist>
+                  </label>
+                </div>
+              `}
+              <label style="display:flex;justify-content:space-between;font-size:var(--text-xs);cursor:pointer;">
+                <span>Permitir fallback para modelo local se todos os provedores cloud falharem</span>
+                <input id="cfg-ai-allow-fallback" type="checkbox" ${allowFallback ? "checked" : ""}>
+              </label>
+            </div>
+          `}
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;">
+            <small style="color:var(--text-soft);">Aplicado imediatamente ao Chat, Voz Realtime e Escuta Global.</small>
+            <button type="button" id="cfg-ai-routing-save" class="btn btn-sm btn-primary" ${routingSaving ? "disabled" : ""}>${routingSaving ? "Salvando…" : "Salvar Roteamento de IA"}</button>
           </div>
         </article>
       </section>
@@ -1494,6 +1571,23 @@ export function render(container, { store, lifeState, shell, esc }) {
     }
   }
 
+  async function loadIntelligenceRouting() {
+    try {
+      const res = await apiGet("/api/intelligence/routing");
+      if (configDisposed || !res?.ok) return;
+      routingState = res;
+      const rt = res.routing || {};
+      store.updatePrefs({
+        aiMode: rt.execution_mode || "cloud",
+        aiProvider: rt.execution_mode === "local" ? (rt.local_provider === "llama_cpp" ? "llamacpp" : "ollama-local") : "litellm",
+        realtimeVoiceProfile: rt.voice_profile || (rt.execution_mode === "local" ? "local" : "hybrid"),
+      });
+      if (activeSection === "sistema") draw();
+    } catch {
+      // ignore offline load failure
+    }
+  }
+
   async function loadIntelligenceSection(sec) {
     try {
       if (sec === "providers") {
@@ -1503,6 +1597,20 @@ export function render(container, { store, lifeState, shell, esc }) {
       } else if (sec === "models") {
         const data = await apiGet("/api/intelligence/models");
         container.querySelector("#intel-models-list").innerHTML = renderIntelligenceModels(data.routing_groups || {});
+      } else if (sec === "routing") {
+        const data = await apiGet("/api/intelligence/routing");
+        const rt = data.routing || {};
+        container.querySelector("#intel-routing-list").innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div>
+              <strong>Modo ativo: ${esc(rt.execution_mode === "local" ? "Local" : "Nuvem (LiteLLM)")}</strong>
+              <p style="font-size:var(--text-xs);color:var(--text-soft);margin:4px 0 0;">Estratégia: ${esc(rt.cloud_strategy || "litellm_auto")} · Modelo local: ${esc(rt.local_model || "auto")}</p>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${(data.litellm_candidates || []).map((c) => `<span class="badge badge-secondary">${esc(c)}</span>`).join("")}
+            </div>
+          </div>
+        `;
       } else if (sec === "usage") {
         const data = await apiGet("/api/intelligence/usage");
         container.querySelector("#intel-usage-list").innerHTML = renderIntelligenceUsage(data.usage || {});
@@ -1696,6 +1804,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         playSoundCue("click", store.state.prefs);
         draw();
         if (activeSection === "spector") loadSpectorConfigAndQuota();
+        if (activeSection === "sistema") loadIntelligenceRouting();
         const sectionEl = container.querySelector(".studio-subnav")?.nextElementSibling;
         if (sectionEl) animateInlineReveal(sectionEl, store, { y: 8, duration: 220 });
         animateStagger(container, ".studio-card, .panel", store, { stepMs: 22, maxItems: 8, duration: 230, y: 8 });
@@ -2404,12 +2513,103 @@ export function render(container, { store, lifeState, shell, esc }) {
         lifeState.set("idle", { silentEvent: true });
       }
     });
-    container.querySelectorAll("[name='cfg-ai-mode']").forEach((r) => {
-      r.addEventListener("change", () => store.updatePrefs({ aiMode: r.value }));
+    container.querySelector("#asr-engine-select")?.addEventListener("change", (e) => {
+      const nextEngine = e.target.value;
+      store.updatePrefs({ asrEngine: nextEngine });
+      if (voiceStatus?.stt) voiceStatus = { ...voiceStatus, stt: { ...voiceStatus.stt, engine: nextEngine } };
+      draw();
     });
-    container.querySelector("#cfg-ai-provider")?.addEventListener("change", (e) => store.updatePrefs({ aiProvider: e.target.value }));
-    container.querySelector("#cfg-api-key")?.addEventListener("change", (e) => store.updatePrefs({ apiKey: e.target.value }));
-    container.querySelector("#cfg-toggle-key")?.addEventListener("click", () => { showKey = !showKey; draw(); });
+    const patchDraftRouting = (patch) => {
+      routingState = {
+        ...(routingState || {}),
+        routing: { ...((routingState && routingState.routing) || {}), ...patch },
+      };
+    };
+    container.querySelectorAll("[name='cfg-ai-mode']").forEach((r) => {
+      r.addEventListener("change", () => {
+        patchDraftRouting({ execution_mode: r.value });
+        store.updatePrefs({ aiMode: r.value });
+        draw();
+      });
+    });
+    container.querySelector("#cfg-ai-local-provider")?.addEventListener("change", (e) => {
+      patchDraftRouting({ local_provider: e.target.value });
+    });
+    container.querySelector("#cfg-ai-local-model")?.addEventListener("change", (e) => {
+      patchDraftRouting({ local_model: e.target.value });
+      draw();
+    });
+    container.querySelector("#cfg-ai-cloud-strategy")?.addEventListener("change", (e) => {
+      patchDraftRouting({ cloud_strategy: e.target.value });
+      draw();
+    });
+    container.querySelector("#cfg-ai-cloud-provider")?.addEventListener("change", (e) => {
+      const pid = e.target.value;
+      const provObj = (routingState?.cloud_providers || []).find((cp) => cp.provider_id === pid);
+      const firstModel = provObj?.models?.[0] || "";
+      patchDraftRouting({ cloud_provider: pid, cloud_model: firstModel });
+      draw();
+    });
+    container.querySelector("#cfg-ai-cloud-model")?.addEventListener("input", (e) => {
+      patchDraftRouting({ cloud_model: e.target.value });
+    });
+    container.querySelector("#cfg-ai-allow-fallback")?.addEventListener("change", (e) => {
+      patchDraftRouting({ allow_local_fallback: e.target.checked });
+    });
+    container.querySelector("#cfg-open-intel-center")?.addEventListener("click", () => {
+      activeSection = "inteligencia";
+      draw();
+      loadIntelligenceSection("providers");
+    });
+    container.querySelector("#cfg-ai-routing-save")?.addEventListener("click", async () => {
+      if (routingSaving) return;
+      const rt = routingState?.routing || {};
+      const executionMode = container.querySelector("[name='cfg-ai-mode']:checked")?.value || rt.execution_mode || "cloud";
+      const payload = {
+        execution_mode: executionMode,
+        local_provider: container.querySelector("#cfg-ai-local-provider")?.value || rt.local_provider || "local",
+        local_model: container.querySelector("#cfg-ai-local-model")?.value || rt.local_model || "auto",
+        cloud_strategy: container.querySelector("#cfg-ai-cloud-strategy")?.value || rt.cloud_strategy || "litellm_auto",
+        cloud_provider: container.querySelector("#cfg-ai-cloud-provider")?.value || rt.cloud_provider || "",
+        cloud_model: (container.querySelector("#cfg-ai-cloud-model")?.value ?? rt.cloud_model ?? "").trim(),
+        allow_local_fallback: container.querySelector("#cfg-ai-allow-fallback")?.checked ?? (rt.allow_local_fallback !== false),
+      };
+      routingSaving = true;
+      draw();
+      try {
+        const res = await apiPost("/api/intelligence/routing", payload);
+        routingState = res;
+        const saved = res.routing || {};
+        store.updatePrefs({
+          aiMode: saved.execution_mode || executionMode,
+          aiProvider: saved.execution_mode === "local" ? (saved.local_provider === "llama_cpp" ? "llamacpp" : "ollama-local") : "litellm",
+          realtimeVoiceProfile: saved.voice_profile || (saved.execution_mode === "local" ? "local" : "hybrid"),
+        });
+        shell.notifyUser({
+          title: "Roteamento de IA salvo",
+          detail: saved.execution_mode === "local"
+            ? `Modo local ativo (${saved.local_model || "auto"}).`
+            : saved.cloud_strategy === "fixed"
+              ? `Modo nuvem LiteLLM ativo (${saved.cloud_provider}:${saved.cloud_model}).`
+              : "Modo nuvem LiteLLM automático ativo.",
+          module: "Config",
+          statusLabel: saved.execution_mode === "local" ? "LOCAL" : "LITELLM",
+          level: "success",
+          forcePreview: true,
+        });
+      } catch (err) {
+        shell.notifyUser({
+          title: "Falha ao salvar roteamento de IA",
+          detail: String(err?.message || err),
+          module: "Config",
+          level: "error",
+          forcePreview: true,
+        });
+      } finally {
+        routingSaving = false;
+        draw();
+      }
+    });
     container.querySelectorAll("[data-path-key]").forEach((inp) => {
       inp.addEventListener("change", () => store.updatePrefs({ [inp.getAttribute("data-path-key")]: inp.value }));
     });
@@ -2418,12 +2618,17 @@ export function render(container, { store, lifeState, shell, esc }) {
   }
 
   draw();
+  loadIntelligenceRouting();
   apiGet("/api/voice/status").then((status) => {
     if (configDisposed || !status?.tts) return;
     voiceStatus = status;
     currentTtsVoice = status.active_voice_config?.voice_id || status.tts.active_voice || currentTtsVoice;
-    if (currentTtsVoice) store.updatePrefs({ ttsVoice: currentTtsVoice,
-      speechRate: status.active_voice_config?.speech_rate ?? store.state.prefs.speechRate });
+    const patch = {
+      speechRate: status.active_voice_config?.speech_rate ?? store.state.prefs.speechRate,
+    };
+    if (currentTtsVoice) patch.ttsVoice = currentTtsVoice;
+    if (status.stt?.engine) patch.asrEngine = status.stt.engine;
+    store.updatePrefs(patch);
     draw();
   }).catch(() => {});
   return () => {

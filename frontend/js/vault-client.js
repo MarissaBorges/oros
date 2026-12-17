@@ -53,10 +53,43 @@ export function createVaultClient() {
         method: "POST",
         body: JSON.stringify({ path, content, overwrite }),
       }),
-    deleteNote: (path) =>
-      requestJson(`/api/vault/note?path=${encodeURIComponent(path)}&approved=1`, {
-        method: "DELETE",
-      }),
+    deleteNote: async (path) => {
+      // AUD-01: first DELETE mints a pending Guardian record (202); the
+      // confirm() in the caller already happened, so approve it, then
+      // retry once with the consumed approval_id. Note: fetch treats 202 as res.ok.
+      let first;
+      try {
+        first = await requestJson(`/api/vault/note?path=${encodeURIComponent(path)}`, {
+          method: "DELETE",
+          body: JSON.stringify({}),
+        });
+      } catch (err) {
+        if (err.status === 202 && err.data?.approval?.id) {
+          first = err.data;
+        } else {
+          throw err;
+        }
+      }
+      if (first?.requires_approval && first?.approval?.id) {
+        const pendingId = first.approval.id;
+        await requestJson(`/api/guardian/${encodeURIComponent(pendingId)}/approve`, {
+          method: "POST",
+          body: JSON.stringify({ approved_by: "operator", execute: false }),
+        });
+        const finalRes = await requestJson(`/api/vault/note?path=${encodeURIComponent(path)}`, {
+          method: "DELETE",
+          body: JSON.stringify({ approval_id: pendingId }),
+        });
+        if (!finalRes || finalRes.ok === false || finalRes.requires_approval) {
+          throw new Error(finalRes?.error || "Falha ao excluir a nota após aprovação.");
+        }
+        return finalRes;
+      }
+      if (first && first.ok === false) {
+        throw new Error(first.error || "Falha ao excluir a nota.");
+      }
+      return first;
+    },
     assetUrl: (ref) => {
       const clean = String(ref || "").trim();
       if (!clean) return "";
