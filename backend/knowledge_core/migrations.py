@@ -1,10 +1,20 @@
-"""Versioned PostgreSQL schema for the shared knowledge core."""
+"""Versioned PostgreSQL schema for the shared knowledge core (optional)."""
 
 from __future__ import annotations
 
 from contextlib import closing
 
-import psycopg2
+try:
+    import psycopg2
+    PSYCOPG2_AVAILABLE = True
+except ImportError:  # pragma: no cover - optional dependency
+    psycopg2 = None
+    PSYCOPG2_AVAILABLE = False
+
+
+def _require_psycopg2() -> None:
+    if not PSYCOPG2_AVAILABLE:
+        raise RuntimeError("PostgreSQL migrations require psycopg2-binary. Install with: pip install 'oros[postgres]'")
 
 
 SCHEMA_V1 = """
@@ -69,7 +79,7 @@ CREATE TABLE oke.entity_types (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 INSERT INTO oke.entity_types (key, module) VALUES
-    ('note', 'knowledge'), ('vault_note', 'knowledge'),
+    ('note', 'knowledge'), ('vault_note', 'knowledge'), ('vault_attachment', 'knowledge'),
     ('document', 'library'), ('course', 'study'), ('learning_path', 'study'),
     ('study_plan', 'study'), ('exercise', 'study'), ('study_session', 'study'),
     ('skill', 'study'), ('project', 'projects'), ('deliverable', 'projects'),
@@ -172,9 +182,24 @@ CREATE INDEX vault_write_history_file_idx ON oke.vault_write_history
     (vault_id, relative_path, created_at DESC);
 """
 
+SCHEMA_V6 = """
+INSERT INTO oke.entity_types (key, module) VALUES ('vault_attachment', 'knowledge')
+ON CONFLICT (key) DO NOTHING;
+CREATE TABLE oke.vault_attachment_refs (
+    source_entity_id UUID NOT NULL REFERENCES oke.entities(id) ON DELETE RESTRICT,
+    raw_ref TEXT NOT NULL,
+    target_entity_id UUID REFERENCES oke.entities(id) ON DELETE RESTRICT,
+    status TEXT NOT NULL CHECK (status IN ('resolved', 'missing', 'invalid', 'ambiguous')),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (source_entity_id, raw_ref)
+);
+CREATE INDEX vault_attachment_refs_target_idx ON oke.vault_attachment_refs (target_entity_id);
+"""
+
 
 def apply_migrations(dsn: str) -> list[int]:
     """Apply pending Core migrations atomically; leave other schemas untouched."""
+    _require_psycopg2()
     applied: list[int] = []
     with closing(psycopg2.connect(dsn)) as conn:
         with conn:
@@ -208,6 +233,7 @@ def apply_migrations(dsn: str) -> list[int]:
                     (3, "knowledge_notes_and_vaults", SCHEMA_V3),
                     (4, "library_documents", SCHEMA_V4),
                     (5, "vault_write_history", SCHEMA_V5),
+                    (6, "vault_attachments", SCHEMA_V6),
                 ):
                     cur.execute("SELECT version FROM oke.schema_migrations WHERE version = %s", (version,))
                     if cur.fetchone() is None:
@@ -222,6 +248,7 @@ def apply_migrations(dsn: str) -> list[int]:
 
 def rollback_type_registry(dsn: str) -> bool:
     """Reverse only V2; V1 and all entity data remain intact."""
+    _require_psycopg2()
     with closing(psycopg2.connect(dsn)) as conn:
         with conn:
             with conn.cursor() as cur:

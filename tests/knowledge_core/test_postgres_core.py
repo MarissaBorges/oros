@@ -19,13 +19,15 @@ from backend.app.bootstrap import create_application
 @pytest.fixture(scope="module")
 def core() -> KnowledgeCore:
     dsn = os.getenv("OROS_TEST_PG_DSN", "")
+    if not dsn and os.getenv("CI"):
+        pytest.fail("OROS_TEST_PG_DSN is required in CI (AUD-07: no silent skip)")
     if not dsn:
         pytest.skip("OROS_TEST_PG_DSN is required for PostgreSQL integration tests")
     # Refuse to run this suite on an operational database.
     if "dbname=oros_oke_f1" not in dsn:
         pytest.fail("OROS_TEST_PG_DSN must target the isolated oros_oke_f1 database")
     service = KnowledgeCore(dsn)
-    assert service.migrate() in ([1, 2, 3, 4, 5], [2, 3, 4, 5], [3, 4, 5], [5], [])
+    assert service.migrate() in ([1, 2, 3, 4, 5, 6], [2, 3, 4, 5, 6], [3, 4, 5, 6], [5, 6], [6], [])
     return service
 
 

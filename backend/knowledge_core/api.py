@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import tempfile
 from pathlib import Path
 
-import psycopg2
+try:
+    import psycopg2
+except ImportError:  # pragma: no cover - optional dependency
+    psycopg2 = None
 from django.http import FileResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
@@ -27,7 +31,7 @@ class CoreUnavailable(RuntimeError):
 def _core():
     core = get_application().knowledge_core
     if core is None:
-        raise CoreUnavailable("Knowledge Core PostgreSQL is not configured")
+        raise CoreUnavailable("Knowledge Core is not configured")
     return core
 
 
@@ -54,7 +58,9 @@ def _error(exc: Exception) -> JsonResponse:
         return JsonResponse({"ok": False, "error": "Access denied"}, status=403)
     if isinstance(exc, OSError):
         return JsonResponse({"ok": False, "error": "Knowledge file unavailable"}, status=503)
-    if isinstance(exc, psycopg2.Error):
+    if psycopg2 is not None and isinstance(exc, psycopg2.Error):
+        return JsonResponse({"ok": False, "error": "Knowledge database unavailable"}, status=503)
+    if isinstance(exc, sqlite3.Error):
         return JsonResponse({"ok": False, "error": "Knowledge database unavailable"}, status=503)
     raise exc
 
@@ -106,8 +112,16 @@ def notes_collection(request):
             return JsonResponse({"ok": True, "notes": notes.search(query) if query else notes.list_notes()})
         if request.method == "POST":
             payload = _body(request)
-            note = notes.create(payload.get("title", ""), payload.get("content", ""))
-            return JsonResponse({"ok": True, "note": note}, status=201)
+            from backend.observability.tracing import traced_endpoint
+
+            with traced_endpoint(
+                "knowledge",
+                "knowledge.note_create",
+                component="knowledge_core.api",
+                input_summary=str(payload.get("title", "")),
+            ):
+                note = notes.create(payload.get("title", ""), payload.get("content", ""))
+                return JsonResponse({"ok": True, "note": note}, status=201)
         return JsonResponse({"error": "Use GET or POST"}, status=405)
     except Exception as exc:
         return _error(exc)
@@ -125,9 +139,17 @@ def note_detail(request, entity_id):
                 "links": notes.links(str(entity_id)), "backlinks": notes.backlinks(str(entity_id))})
         if request.method == "PUT":
             payload = _body(request)
-            note = notes.update(str(entity_id), payload.get("content", ""),
-                expected_hash=payload.get("expected_hash", ""))
-            return JsonResponse({"ok": True, "note": note})
+            from backend.observability.tracing import traced_endpoint
+
+            with traced_endpoint(
+                "knowledge",
+                "knowledge.note_update",
+                component="knowledge_core.api",
+                input_summary=str(entity_id),
+            ):
+                note = notes.update(str(entity_id), payload.get("content", ""),
+                    expected_hash=payload.get("expected_hash", ""))
+                return JsonResponse({"ok": True, "note": note})
         return JsonResponse({"error": "Use GET or PUT"}, status=405)
     except Exception as exc:
         return _error(exc)
@@ -146,14 +168,22 @@ def documents_collection(request):
                 raise ValueError("file is required")
             if uploaded.size > MAX_BYTES:
                 raise ValueError("document exceeds local size limit")
-            suffix = Path(uploaded.name).suffix.lower()
-            with tempfile.NamedTemporaryFile(suffix=suffix, prefix="oros-library-", delete=True) as temp:
-                for chunk in uploaded.chunks():
-                    temp.write(chunk)
-                temp.flush()
-                document = library.import_file(Path(temp.name))
-            extracted = library.extract(str(document["entity_id"]))
-            return JsonResponse({"ok": True, "document": extracted}, status=201)
+            from backend.observability.tracing import traced_endpoint
+
+            with traced_endpoint(
+                "knowledge",
+                "knowledge.document_import",
+                component="knowledge_core.api",
+                input_summary=str(uploaded.name),
+            ):
+                suffix = Path(uploaded.name).suffix.lower()
+                with tempfile.NamedTemporaryFile(suffix=suffix, prefix="oros-library-", delete=True) as temp:
+                    for chunk in uploaded.chunks():
+                        temp.write(chunk)
+                    temp.flush()
+                    document = library.import_file(Path(temp.name))
+                extracted = library.extract(str(document["entity_id"]))
+                return JsonResponse({"ok": True, "document": extracted}, status=201)
         return JsonResponse({"error": "Use GET or POST"}, status=405)
     except Exception as exc:
         return _error(exc)
@@ -167,9 +197,17 @@ def document_detail(request, entity_id):
             payload = _body(request)
             if not isinstance(payload.get("ocr", False), bool):
                 raise ValueError("ocr must be boolean")
-            result = library.extract(str(entity_id), ocr=payload.get("ocr", False),
-                                     language=payload.get("language", "por+eng"))
-            return JsonResponse({"ok": True, "document": result})
+            from backend.observability.tracing import traced_endpoint
+
+            with traced_endpoint(
+                "knowledge",
+                "knowledge.document_extract",
+                component="knowledge_core.api",
+                input_summary=str(entity_id),
+            ):
+                result = library.extract(str(entity_id), ocr=payload.get("ocr", False),
+                                         language=payload.get("language", "por+eng"))
+                return JsonResponse({"ok": True, "document": result})
         if request.method != "GET":
             return JsonResponse({"error": "Use GET or POST"}, status=405)
         document = library.get(str(entity_id))

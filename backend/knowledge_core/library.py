@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .connection import connect
+
 import hashlib
 import json
 import os
@@ -76,7 +78,7 @@ class LibraryService:
         if size > MAX_BYTES:
             raise ValueError("document exceeds local size limit")
         digest = _hash_file(source)
-        with closing(psycopg2.connect(self.core.dsn)) as conn:
+        with closing(connect(self.core.dsn)) as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute("SELECT * FROM oke.documents WHERE sha256 = %s", (digest,))
                 existing = cur.fetchone()
@@ -106,7 +108,7 @@ class LibraryService:
             entity_type="document", origin_system="library_sha256", origin_key=digest,
             title=source.stem, metadata={"format": fmt},
         )
-        with closing(psycopg2.connect(self.core.dsn)) as conn:
+        with closing(connect(self.core.dsn)) as conn:
             with conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
                     cur.execute("""
@@ -119,7 +121,7 @@ class LibraryService:
                     return dict(cur.fetchone())
 
     def get(self, entity_id: str) -> dict[str, Any] | None:
-        with closing(psycopg2.connect(self.core.dsn)) as conn:
+        with closing(connect(self.core.dsn)) as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute("SELECT * FROM oke.documents WHERE entity_id = %s", (_entity_id(entity_id),))
                 row = cur.fetchone()
@@ -217,7 +219,7 @@ class LibraryService:
             error = None
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired, zipfile.BadZipFile, ET.ParseError) as exc:
             sections, status, error, metadata = [], "error", str(exc)[:500], document["metadata"]
-        with closing(psycopg2.connect(self.core.dsn)) as conn:
+        with closing(connect(self.core.dsn)) as conn:
             with conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
                     if status == "ready":
@@ -242,7 +244,7 @@ class LibraryService:
     def search(self, query: str, *, limit: int = 20) -> list[dict[str, Any]]:
         if not query.strip():
             raise ValueError("query is required")
-        with closing(psycopg2.connect(self.core.dsn)) as conn:
+        with closing(connect(self.core.dsn)) as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute("""
                     SELECT d.entity_id, d.title, s.locator, s.page_number,
@@ -256,7 +258,7 @@ class LibraryService:
                 return [dict(row) for row in cur.fetchall()]
 
     def list_documents(self, *, limit: int = 50) -> list[dict[str, Any]]:
-        with closing(psycopg2.connect(self.core.dsn)) as conn:
+        with closing(connect(self.core.dsn)) as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute("""
                     SELECT d.* FROM oke.documents d JOIN oke.entities e ON e.id = d.entity_id

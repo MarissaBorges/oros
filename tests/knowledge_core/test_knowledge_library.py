@@ -15,6 +15,8 @@ from backend.knowledge_core import KnowledgeCore, LibraryService, NoteConflict, 
 @pytest.fixture(scope="module")
 def core() -> KnowledgeCore:
     dsn = os.getenv("OROS_TEST_PG_DSN", "")
+    if "dbname=oros_oke_f1" not in dsn and os.getenv("CI"):
+        pytest.fail("OROS_TEST_PG_DSN must target isolated PostgreSQL in CI (AUD-07)")
     if "dbname=oros_oke_f1" not in dsn:
         pytest.skip("F2 integration tests require isolated oros_oke_f1 PostgreSQL")
     service = KnowledgeCore(dsn)

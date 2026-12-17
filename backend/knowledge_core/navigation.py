@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .connection import connect
+
 from contextlib import closing
 from typing import Any
 
@@ -20,7 +22,7 @@ class KnowledgeNavigation:
         if entity is None:
             raise EntityNotFound("entity not found")
         eid = _entity_id(entity_id)
-        with closing(psycopg2.connect(self.core.dsn)) as conn:
+        with closing(connect(self.core.dsn)) as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute("""
                     SELECT r.id, r.relation_type, r.bidirectional,
@@ -49,15 +51,33 @@ class KnowledgeNavigation:
                     WHERE l.target_entity_id = %s AND e.deleted_at IS NULL ORDER BY e.title
                 """, (eid,))
                 backlinks = [dict(row) for row in cur.fetchall()]
+                cur.execute("""
+                    SELECT r.raw_ref, r.target_entity_id, r.status,
+                        target.title AS target_title, f.relative_path AS target_path
+                    FROM oke.vault_attachment_refs r
+                    LEFT JOIN oke.entities target ON target.id = r.target_entity_id
+                    LEFT JOIN oke.vault_files f ON f.entity_id = r.target_entity_id
+                    WHERE r.source_entity_id = %s ORDER BY r.raw_ref
+                """, (eid,))
+                attachments = [dict(row) for row in cur.fetchall()]
+                cur.execute("""
+                    SELECT r.source_entity_id, source.title AS source_title, r.raw_ref
+                    FROM oke.vault_attachment_refs r
+                    JOIN oke.entities source ON source.id = r.source_entity_id
+                    WHERE r.target_entity_id = %s AND source.deleted_at IS NULL
+                    ORDER BY source.title
+                """, (eid,))
+                attachment_backlinks = [dict(row) for row in cur.fetchall()]
         return {"entity": entity, "tags": self.core.list_tags(entity_id),
                 "relations": relations, "backlinks": backlinks,
+                "attachments": attachments, "attachment_backlinks": attachment_backlinks,
                 "vault_file": dict(vault_file) if vault_file else None,
                 "document": dict(document) if document else None}
 
     def search(self, query: str, *, entity_type: str | None = None,
                origin: str | None = None, limit: int = 30) -> list[dict[str, Any]]:
         query = _required(query, "query")
-        with closing(psycopg2.connect(self.core.dsn)) as conn:
+        with closing(connect(self.core.dsn)) as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute("""
                     SELECT e.id, e.entity_type, e.title, e.origin_system,

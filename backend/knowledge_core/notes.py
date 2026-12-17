@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .connection import connect
+
 import hashlib
 import re
 from contextlib import closing
@@ -52,7 +54,7 @@ class NoteService:
             entity_type="note", origin_system="oros_native", origin_key=key, title=title,
         )
         digest = _hash(content)
-        with closing(psycopg2.connect(self.core.dsn)) as conn:
+        with closing(connect(self.core.dsn)) as conn:
             with conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
                     cur.execute("""
@@ -83,7 +85,7 @@ class NoteService:
 
     def get(self, entity_id: str) -> dict[str, Any] | None:
         eid = _entity_id(entity_id)
-        with closing(psycopg2.connect(self.core.dsn)) as conn:
+        with closing(connect(self.core.dsn)) as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute("""
                     SELECT n.*, e.title FROM oke.notes n JOIN oke.entities e ON e.id = n.entity_id
@@ -97,7 +99,7 @@ class NoteService:
         if not isinstance(content, str):
             raise TypeError("content must be text")
         digest = _hash(content)
-        with closing(psycopg2.connect(self.core.dsn)) as conn:
+        with closing(connect(self.core.dsn)) as conn:
             with conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
                     cur.execute("""
@@ -128,13 +130,13 @@ class NoteService:
                     return dict(row)
 
     def links(self, entity_id: str) -> list[dict[str, Any]]:
-        with closing(psycopg2.connect(self.core.dsn)) as conn:
+        with closing(connect(self.core.dsn)) as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute("SELECT * FROM oke.note_links WHERE source_entity_id = %s ORDER BY target_ref", (_entity_id(entity_id),))
                 return [dict(row) for row in cur.fetchall()]
 
     def backlinks(self, entity_id: str) -> list[dict[str, Any]]:
-        with closing(psycopg2.connect(self.core.dsn)) as conn:
+        with closing(connect(self.core.dsn)) as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute("""
                     SELECT l.source_entity_id, e.title FROM oke.note_links l
@@ -145,7 +147,7 @@ class NoteService:
 
     def search(self, query: str, *, limit: int = 20) -> list[dict[str, Any]]:
         query = _required(query, "query")
-        with closing(psycopg2.connect(self.core.dsn)) as conn:
+        with closing(connect(self.core.dsn)) as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute("""
                     SELECT n.entity_id, e.title, left(n.content, 400) AS excerpt, n.content_hash
@@ -157,7 +159,7 @@ class NoteService:
                 return [dict(row) for row in cur.fetchall()]
 
     def list_notes(self, *, limit: int = 50) -> list[dict[str, Any]]:
-        with closing(psycopg2.connect(self.core.dsn)) as conn:
+        with closing(connect(self.core.dsn)) as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute("""
                     SELECT n.entity_id, e.title, left(n.content, 400) AS excerpt, n.content_hash,

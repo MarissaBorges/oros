@@ -139,13 +139,50 @@ class Vault:
         if mode not in {"write", "append"}:
             raise VaultError("Mode must be 'write' or 'append'")
         path.parent.mkdir(parents=True, exist_ok=True)
-        previous = path.read_text(encoding="utf-8") if path.exists() and mode == "append" else ""
+        previous_bytes = path.read_bytes() if path.exists() else b""
+        previous = previous_bytes.decode("utf-8") if mode == "append" else ""
         output = previous + content if mode == "append" else content
+        output_bytes = output.encode("utf-8")
+        # AUD-05: backup the current content BEFORE replacing it, using the
+        # same pattern as knowledge_core (exclusive file + fsync). A failed
+        # or wrong write can always be restored from .oros-backups/.
+        backup_path: str | None = None
+        if path.exists():
+            backup_dir = path.parent / ".oros-backups"
+            backup_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            candidate = backup_dir / f"{path.stem}-{os.getpid()}.md.bak"
+            counter = 0
+            while candidate.exists():
+                counter += 1
+                candidate = backup_dir / f"{path.stem}-{os.getpid()}-{counter}.md.bak"
+            fd = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as backup:
+                backup.write(previous_bytes)
+                backup.flush()
+                os.fsync(backup.fileno())
+            backup_path = str(candidate.relative_to(self.root))
         temp = path.with_name(f".{path.name}.oros-{os.getpid()}.tmp")
-        temp.write_text(output, encoding="utf-8")
-        os.replace(temp, path)
+        try:
+            with open(temp, "wb") as handle:
+                handle.write(output_bytes)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp, path)
+        except BaseException:
+            temp.unlink(missing_ok=True)
+            raise
+        # Verify what landed matches what we meant to write (hash check).
+        import hashlib as _hashlib
+        landed = _hashlib.sha256(path.read_bytes()).hexdigest()
+        if landed != _hashlib.sha256(output_bytes).hexdigest():
+            raise VaultError("vault write verification failed")
         _invalidate_vault_cache(self.root)
-        return {"path": str(path.relative_to(self.root)), "bytes": len(output.encode("utf-8")), "mode": mode}
+        return {
+            "path": str(path.relative_to(self.root)),
+            "bytes": len(output_bytes),
+            "mode": mode,
+            "backup": backup_path,
+        }
 
     def move(self, relative_path: str, destination: str) -> dict:
         source = self._resolve(relative_path)

@@ -24,6 +24,8 @@ from backend.knowledge import (
     VaultManager,
 )
 from backend.knowledge_core import KnowledgeCore
+from backend.knowledge_core.vault_index import VaultIndex
+from backend.knowledge_core.vault_monitor import VaultMonitor
 from backend.personality import PersonalityEngine
 from backend.autonomy.permissions import ApprovalManager
 from backend.autonomy.proactivity.evidence_tracker import EvidenceTracker
@@ -161,6 +163,7 @@ class OrosApplication:
         self.evolution_rollback_manager = evolution_rollback_manager
         self.knowledge_store = knowledge_store
         self.knowledge_core = knowledge_core
+        self.vault_monitor: VaultMonitor | None = None
         self.vault_manager = vault_manager
         self.knowledge_retriever = knowledge_retriever
         self.knowledge_context_manager = knowledge_context_manager
@@ -187,6 +190,8 @@ class OrosApplication:
             self.context.config_manager.attach_event_bus(self.context.event_bus)
             if self.context.configs.list_overrides():
                 self.context.config_manager.load()
+            if self.voice_runtime is not None and hasattr(self.voice_runtime, "profile_manager"):
+                self.voice_runtime.profile_manager.sync_from_config()
             cfg = self.context.config_manager.get()
             should_recover = (
                 cfg.execution.persistent_jobs
@@ -194,8 +199,17 @@ class OrosApplication:
                 else self._recover_on_start
             )
             self.background_runtime.start(recover=should_recover)
+            if self.knowledge_core is not None:
+                try:
+                    self.vault_monitor = VaultMonitor(VaultIndex(self.knowledge_core))
+                    self.vault_monitor.start()
+                except Exception as exc:
+                    self.vault_monitor = None
+                    self.context.logger.error("vault.monitor_unavailable", str(exc))
             if self.model_lifecycle is not None:
                 self.model_lifecycle.start()
+            if self.tracer is not None:
+                self.tracer.mark_interrupted_traces()
             self.state = LifecycleState.RUNNING
             self.context.logger.info(
                 "system.started",
@@ -216,6 +230,9 @@ class OrosApplication:
             if self.state == LifecycleState.STOPPED:
                 return self
             if self.state == LifecycleState.RUNNING:
+                if self.vault_monitor is not None:
+                    self.vault_monitor.stop()
+                    self.vault_monitor = None
                 if self.voice_runtime is not None and hasattr(self.voice_runtime, "stop_session"):
                     self.voice_runtime.stop_session()
                 if self.model_lifecycle is not None:

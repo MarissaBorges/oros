@@ -94,13 +94,26 @@ def test_vault_bridge_note_crud_and_conflict(temp_vault: Path) -> None:
     assert updated.status_code == 200
     assert "Texto atualizado" in (temp_vault / "00 Entrada" / "Nova Nota.md").read_text(encoding="utf-8")
 
-    # Unapproved delete triggers Guardian 202; approved=1 moves to .trash
+    # Unapproved delete triggers Guardian 202 (AUD-01: ?approved=1 is now
+    # ignored); approving the pending record and retrying consumes it once.
     unapproved = client.delete("/api/vault/note?path=00%20Entrada/Nova%20Nota.md")
     assert unapproved.status_code == 202
     assert unapproved.json()["requires_approval"] is True
+    pending_id = unapproved.json()["approval"]["id"]
 
-    trashed = client.delete("/api/vault/note?path=00%20Entrada/Nova%20Nota.md&approved=1")
-    assert trashed.status_code == 200
+    still_blocked = client.delete("/api/vault/note?path=00%20Entrada/Nova%20Nota.md&approved=1")
+    assert still_blocked.status_code == 202
+    assert (temp_vault / "00 Entrada" / "Nova Nota.md").exists()
+
+    approved = client.post(f"/api/guardian/{pending_id}/approve", data="{}", content_type="application/json")
+    assert approved.status_code == 200
+
+    trashed = client.delete(
+        "/api/vault/note?path=00%20Entrada/Nova%20Nota.md",
+        data=json.dumps({"approval_id": pending_id}),
+        content_type="application/json",
+    )
+    assert trashed.status_code == 200, trashed.content
     assert trashed.json()["ok"] is True
     assert not (temp_vault / "00 Entrada" / "Nova Nota.md").exists()
     assert any((temp_vault / ".trash").iterdir())

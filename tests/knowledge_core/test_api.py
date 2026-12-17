@@ -19,6 +19,8 @@ django.setup()
 @pytest.fixture
 def client_with_core(monkeypatch, tmp_path):
     dsn = os.getenv("OROS_TEST_PG_DSN", "")
+    if "dbname=oros_oke_f1" not in dsn and os.getenv("CI"):
+        pytest.fail("OROS_TEST_PG_DSN must target isolated PostgreSQL in CI (AUD-07)")
     if "dbname=oros_oke_f1" not in dsn:
         pytest.skip("F2 API tests require isolated PostgreSQL")
     core = KnowledgeCore(dsn)

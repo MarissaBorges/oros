@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 import psycopg2
 from psycopg2.extras import Json, RealDictCursor
 
+from .connection import connect, is_sqlite, sqlite_path
 from .migrations import apply_migrations
 
 
@@ -38,11 +39,14 @@ class KnowledgeCore:
         self.dsn = _required(dsn, "dsn")
 
     def migrate(self) -> list[int]:
+        if is_sqlite(self.dsn):
+            from .sqlite_migrations import apply_sqlite_migrations
+            return apply_sqlite_migrations(sqlite_path(self.dsn))
         return apply_migrations(self.dsn)
 
     def register_entity_type(self, key: str, module: str) -> dict[str, Any]:
         key, module = _required(key, "key"), _required(module, "module")
-        with closing(psycopg2.connect(self.dsn)) as conn:
+        with closing(connect(self.dsn)) as conn:
             with conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
                     cur.execute("""
@@ -61,6 +65,23 @@ class KnowledgeCore:
         self, *, entity_type: str, origin_system: str, origin_key: str,
         title: str, metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        with closing(connect(self.dsn)) as conn:
+            with conn:
+                with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                    return self._register_entity_on(cur, entity_type=entity_type,
+                                                     origin_system=origin_system,
+                                                     origin_key=origin_key,
+                                                     title=title, metadata=metadata)
+
+    def _register_entity_on(
+        self, cur, *, entity_type: str, origin_system: str, origin_key: str,
+        title: str, metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """AUD-08: register_entity logic on a caller-owned cursor/transaction.
+
+        Lets bulk callers (vault scan) share one connection instead of
+        opening one per entity. Public register_entity delegates here.
+        """
         entity_type = _required(entity_type, "entity_type")
         origin_system = _required(origin_system, "origin_system")
         origin_key = _required(origin_key, "origin_key")
@@ -68,46 +89,43 @@ class KnowledgeCore:
         metadata = {} if metadata is None else metadata
         if not isinstance(metadata, dict):
             raise TypeError("metadata must be an object")
-        with closing(psycopg2.connect(self.dsn)) as conn:
-            with conn:
-                with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                    # The unique constraint resolves concurrent registrations.
-                    cur.execute("""
-                        INSERT INTO oke.entities (id, entity_type, origin_system, origin_key, title, metadata)
-                        VALUES (%s, %s, %s, %s, %s, %s)
-                        ON CONFLICT (origin_system, origin_key) DO NOTHING
-                        RETURNING *
-                    """, (str(uuid4()), entity_type, origin_system, origin_key, title, Json(metadata)))
-                    row = cur.fetchone()
-                    operation = "created" if row is not None else None
-                    if row is None:
-                        cur.execute("""
-                            SELECT * FROM oke.entities WHERE origin_system = %s AND origin_key = %s FOR UPDATE
-                        """, (origin_system, origin_key))
-                        row = cur.fetchone()
-                        if row is None:
-                            raise RuntimeError("identity registration failed")
-                        if row["deleted_at"] is not None or row["entity_type"] != entity_type:
-                            raise EntityConflict("origin key is already assigned")
-                        if row["title"] != title or row["metadata"] != metadata:
-                            cur.execute("""
-                                UPDATE oke.entities SET title = %s, metadata = %s, updated_at = now()
-                                WHERE id = %s RETURNING *
-                            """, (title, Json(metadata), row["id"]))
-                            row = cur.fetchone()
-                            operation = "updated"
-                    if operation is not None:
-                        cur.execute("SELECT COALESCE(MAX(version), 0) + 1 AS next_version FROM oke.entity_versions WHERE entity_id = %s", (row["id"],))
-                        next_version = cur.fetchone()["next_version"]
-                        # A version records the identity state; no content body is copied.
-                        cur.execute("""
-                            INSERT INTO oke.entity_versions (entity_id, version, title, metadata, operation)
-                            VALUES (%s, %s, %s, %s, %s)
-                        """, (row["id"], next_version, row["title"], Json(row["metadata"]), operation))
-                    return dict(row)
+        # The unique constraint resolves concurrent registrations.
+        cur.execute("""
+            INSERT INTO oke.entities (id, entity_type, origin_system, origin_key, title, metadata)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            ON CONFLICT (origin_system, origin_key) DO NOTHING
+            RETURNING *
+        """, (str(uuid4()), entity_type, origin_system, origin_key, title, Json(metadata)))
+        row = cur.fetchone()
+        operation = "created" if row is not None else None
+        if row is None:
+            cur.execute("""
+                SELECT * FROM oke.entities WHERE origin_system = %s AND origin_key = %s FOR UPDATE
+            """, (origin_system, origin_key))
+            row = cur.fetchone()
+            if row is None:
+                raise RuntimeError("identity registration failed")
+            if row["deleted_at"] is not None or row["entity_type"] != entity_type:
+                raise EntityConflict("origin key is already assigned")
+            if row["title"] != title or row["metadata"] != metadata:
+                cur.execute("""
+                    UPDATE oke.entities SET title = %s, metadata = %s, updated_at = now()
+                    WHERE id = %s RETURNING *
+                """, (title, Json(metadata), row["id"]))
+                row = cur.fetchone()
+                operation = "updated"
+        if operation is not None:
+            cur.execute("SELECT COALESCE(MAX(version), 0) + 1 AS next_version FROM oke.entity_versions WHERE entity_id = %s", (row["id"],))
+            next_version = cur.fetchone()["next_version"]
+            # A version records the identity state; no content body is copied.
+            cur.execute("""
+                INSERT INTO oke.entity_versions (entity_id, version, title, metadata, operation)
+                VALUES (%s, %s, %s, %s, %s)
+            """, (row["id"], next_version, row["title"], Json(row["metadata"]), operation))
+        return dict(row)
 
     def get_entity(self, entity_id: str | UUID, *, include_deleted: bool = False) -> dict[str, Any] | None:
-        with closing(psycopg2.connect(self.dsn)) as conn:
+        with closing(connect(self.dsn)) as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute("SELECT * FROM oke.entities WHERE id = %s", (_entity_id(entity_id),))
                 row = cur.fetchone()
@@ -126,7 +144,7 @@ class KnowledgeCore:
             raise TypeError("metadata must be an object")
         if bidirectional and str(source) > str(target):
             source, target = target, source
-        with closing(psycopg2.connect(self.dsn)) as conn:
+        with closing(connect(self.dsn)) as conn:
             with conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
                     cur.execute("""
@@ -154,14 +172,14 @@ class KnowledgeCore:
             "outgoing": "source_entity_id = %s OR (bidirectional AND target_entity_id = %s)",
             "both": "source_entity_id = %s OR target_entity_id = %s",
         }[direction]
-        with closing(psycopg2.connect(self.dsn)) as conn:
+        with closing(connect(self.dsn)) as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute(f"SELECT * FROM oke.relations WHERE {clause} ORDER BY created_at, id", (eid, eid))
                 return [dict(row) for row in cur.fetchall()]
 
     def add_tag(self, entity_id: str | UUID, name: str, *, namespace: str = "global") -> dict[str, Any]:
         eid, name, namespace = _entity_id(entity_id), _required(name, "name"), _required(namespace, "namespace")
-        with closing(psycopg2.connect(self.dsn)) as conn:
+        with closing(connect(self.dsn)) as conn:
             with conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
                     cur.execute("SELECT 1 FROM oke.entities WHERE id = %s AND deleted_at IS NULL FOR SHARE", (eid,))
@@ -179,7 +197,7 @@ class KnowledgeCore:
                     return tag
 
     def list_tags(self, entity_id: str | UUID) -> list[dict[str, Any]]:
-        with closing(psycopg2.connect(self.dsn)) as conn:
+        with closing(connect(self.dsn)) as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute("""
                     SELECT t.* FROM oke.tags t JOIN oke.entity_tags et ON et.tag_id = t.id
@@ -188,7 +206,7 @@ class KnowledgeCore:
                 return [dict(row) for row in cur.fetchall()]
 
     def list_versions(self, entity_id: str | UUID) -> list[dict[str, Any]]:
-        with closing(psycopg2.connect(self.dsn)) as conn:
+        with closing(connect(self.dsn)) as conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute("""
                     SELECT * FROM oke.entity_versions WHERE entity_id = %s ORDER BY version
@@ -196,7 +214,7 @@ class KnowledgeCore:
                 return [dict(row) for row in cur.fetchall()]
 
     def archive_entity(self, entity_id: str | UUID) -> dict[str, Any]:
-        with closing(psycopg2.connect(self.dsn)) as conn:
+        with closing(connect(self.dsn)) as conn:
             with conn:
                 with conn.cursor(cursor_factory=RealDictCursor) as cur:
                     cur.execute("""

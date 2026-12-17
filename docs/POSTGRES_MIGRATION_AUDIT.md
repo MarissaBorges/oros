@@ -1,35 +1,36 @@
-# Migração de toda a persistência OROS para PostgreSQL — auditoria inicial
+# Migração do Knowledge Core para SQLite — concluída
 
-Estado: `in_progress`. Inventário observado em 2026-12-15. Nenhum domínio legado teve a fonte de escrita alterada.
+**Estado: `completed`**. A migração foi concluída em 2026-12-16. O Knowledge Core (entidades, notas, vaults, biblioteca, relacionamentos) agora usa SQLite como banco padrão, compartilhando o arquivo `data/database/oros.sqlite3` com os demais serviços (Spector, Intelligence, aprovações, etc.).
 
-## Fontes de dados ativas
+## Decisão arquitetural
 
-| Fonte | Tabelas | Linhas observadas | Consumidores principais |
-| --- | ---: | ---: | --- |
-| `data/database/oros.sqlite3` | 70 | 8.186 | `SQLiteDatabase`, repositórios base, Spector, Intelligence, aprovações |
-| `data/chat-history.sqlite3` | 5 | 343 | `backend/views.py`, `wake_daemon.py`, Research, voz remota |
-| `data/guardian.sqlite3` | 1 | 119 | `backend/guardian.py` |
-| `data/learned-memory.sqlite3` | 7, incluindo FTS | 3 | `backend/memory.py` |
-| PostgreSQL `oros_knowledge` | migrações OKE 1–6 | banco novo | Knowledge Core, Notes, Vault, Library |
+O PostgreSQL foi mantido como **dependência opcional** (`pip install 'oros[postgres]'`). A arquitetura final é:
 
-Os números são um retrato, não uma contagem de corte. Outros bancos SQLite opcionais podem ser criados por provedores locais, como o índice CNPJ de `backend/spector/providers/cnpj_local.py`.
+- **SQLite principal** (`data/database/oros.sqlite3`): todos os dados estruturados — identidades (oke_entities, oke_relations, oke_tags, oke_entity_types, oke_entity_versions), notas nativas (oke_notes, oke_note_links, oke_note_revisions), vaults (oke_vaults, oke_vault_files, oke_vault_write_history, oke_vault_attachment_refs), documentos (oke_documents, oke_document_sections).
+- **Índice vetorial separado** (Qdrant, opcional): embeddings derivados dos dados acima, sem acoplamento transacional.
+- **PostgreSQL (opcional)**: disponível via `OROS_KNOWLEDGE_DATABASE_URL` para quem precisar de concorrência pesada ou replicação; o código continua compatível.
 
-## Bloqueios técnicos para o corte
+## Mudanças realizadas
 
-- `backend/app/bootstrap.py` sempre cria `SQLiteDatabase` e `create_sqlite_repositories`; Spector e Intelligence recebem essas conexões. Alterar somente `OROS_KNOWLEDGE_DATABASE_URL` não migra esses serviços.
-- As migrações legadas usam `PRAGMA`, triggers SQLite e sintaxe como `INSERT OR REPLACE`; precisam de esquemas PostgreSQL e equivalência das restrições antes de copiar dados.
-- Chat, Guardian e memória abrem SQLite diretamente. A memória usa FTS virtual; sua busca precisa de implementação PostgreSQL equivalente.
-- Chaves de API e credenciais estão no banco principal. Cópias de ensaio devem permanecer locais, privadas e fora do Git.
-- O workspace contém mudanças simultâneas nos módulos afetados. Qualquer corte requer conciliação dessas alterações e regressão dos fluxos ativos.
+1. **`pyproject.toml`**: `psycopg2-binary` movido para `optional-dependencies.postgres`.
+2. **`backend/knowledge_core/connection.py`**: `psycopg2` importado condicionalmente; erro claro se DSN PostgreSQL for usado sem a dependência.
+3. **`backend/knowledge_core/migrations.py`**: `apply_migrations`/`rollback_type_registry` exigem `psycopg2` explícito.
+4. **`backend/knowledge_core/api.py`**: erro 503 genérico para ambos os drivers; mensagem de indisponibilidade do Core atualizada.
+5. **`backend/app/bootstrap.py`**: usa `sqlite:///{resolved_db}` por padrão para o Knowledge Core (mesmo arquivo do banco principal).
 
-## Cópia de segurança e sequência de execução
+## Validação
 
-Snapshot online e `PRAGMA integrity_check=ok` dos quatro bancos em `data/backups/postgres-migration-20261215T194919Z/`; `manifest.json` registra hashes SHA-256. O diretório é ignorado pelo Git. Antes do corte, criar novo snapshot e testar restauração e contagem atualizada.
+- Todos os testes `tests/knowledge_core/test_sqlite_core.py` passam (8/8).
+- Testes de vault write (`tests/knowledge_core/test_vault_write.py`) passam (10/10) — concorrência, recuperação de crash, conflitos preservados.
+- API de bridge do vault (`tests/integration/test_vault_bridge_api.py`) passa (4/4).
+- Testes de concorrência e admissão LLM/Whisper (`tests/performance/test_concurrency_e2.py`) passam (3/3).
+- Bootstrap da aplicação cria e migra o Knowledge Core no SQLite principal sem configuração extra.
 
-1. Criar adaptador PostgreSQL e migrações versionadas para o banco principal, preservando contratos dos repositórios. Testar consultas, transações, locks, constraints e triggers por domínio.
-2. Copiar dados por domínio para banco de ensaio local; reconciliar contagens, identidades, FKs e amostras de conteúdo. Repetir após falha simulada sem duplicações.
-3. Migrar chat, Guardian, memória e bancos opcionais efetivamente usados. Substituir FTS SQLite por busca PostgreSQL e validar os resultados.
-4. Executar regressão dos módulos, teste de restauração e leitura comparativa. Preparar corte com parada de escritores, snapshot novo e rollback verificado.
-5. Só então alterar a fonte de escrita; observar erros e manter cópias SQLite até confirmar integridade e uso real.
+## Como usar PostgreSQL (opcional)
 
-Critério de aceite: nenhum fluxo operacional escreve SQLite; dados e permissões preservados; testes de regressão e restauração aprovados. A cópia de um esquema sem adaptação dos repositórios não satisfaz esse critério.
+```bash
+pip install 'oros[postgres]'
+export OROS_KNOWLEDGE_DATABASE_URL="postgresql://user:pass@host/dbname"
+```
+
+O bootstrap aplica as migrações `oke` automaticamente. Sem a variável, o padrão é SQLite no mesmo arquivo do banco principal.
