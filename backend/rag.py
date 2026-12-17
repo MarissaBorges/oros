@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
-import requests
+import httpx
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -95,27 +95,40 @@ def _read_sources() -> list[dict]:
 
 
 def search_sources(query: str, limit: int = 6) -> list[dict]:
-    terms = _words(query)
-    if not terms:
-        return []
-    ranked = []
-    for source in _read_sources():
-        score = len(terms & source["_words"])
-        if score:
-            ranked.append((score, source))
-    ranked.sort(key=lambda item: item[0], reverse=True)
-    selected = []
-    for score, source in ranked[:limit]:
-        excerpt = source["content"][:4000]
-        selected.append({
-            "title": source["title"],
-            "path": source["path"],
-            "url": source["url"],
-            "content": source["content"],
-            "score": score,
-            "excerpt": excerpt,
-        })
-    return selected
+    from contextlib import nullcontext
+    from backend.observability.tracing import current_trace_context, get_active_tracer
+
+    tr = get_active_tracer()
+    cm = (
+        tr.span("rag.search", component="rag", attributes={"query": query, "limit": limit})
+        if tr is not None and current_trace_context().trace_id
+        else nullcontext(None)
+    )
+    with cm as sp:
+        terms = _words(query)
+        if not terms:
+            return []
+        ranked = []
+        for source in _read_sources():
+            score = len(terms & source["_words"])
+            if score:
+                ranked.append((score, source))
+        ranked.sort(key=lambda item: item[0], reverse=True)
+        selected = []
+        for score, source in ranked[:limit]:
+            excerpt = source["content"][:4000]
+            selected.append({
+                "title": source["title"],
+                "path": source["path"],
+                "url": source["url"],
+                "content": source["content"],
+                "score": score,
+                "excerpt": excerpt,
+            })
+        if isinstance(sp, dict):
+            sp["attributes"]["hits"] = len(selected)
+            sp["attributes"]["titles"] = [s["title"] for s in selected]
+        return selected
 
 
 def build_prompt(question: str, history: list[dict], sources: list[dict]) -> str:
@@ -141,7 +154,7 @@ def get_ollama_models(force: bool = False) -> tuple[bool, list[str]]:
 
     endpoint = os.getenv("OROS_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
     try:
-        response = requests.get(f"{endpoint}/api/tags", timeout=2.5)
+        response = httpx.get(f"{endpoint}/api/tags", timeout=2.5)
         response.raise_for_status()
         models = [item["name"] for item in response.json().get("models", []) if item.get("name")]
         ok = True
@@ -193,65 +206,100 @@ def select_best_chat_model(installed_models: list[str] | None = None) -> str:
 
 def ask_ollama(prompt: str) -> tuple[str | None, str | None, str]:
     """Direct Ollama fallback using the best installed local model."""
-    ok, installed = get_ollama_models()
-    model = select_best_chat_model(installed)
-    endpoint = os.getenv("OROS_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
-    if not ok:
-        return None, "O servidor local Ollama não está acessível em 127.0.0.1:11434.", model
+    from contextlib import nullcontext
+    from backend.observability.tracing import current_trace_context, get_active_tracer
 
-    candidates = [model] + [
-        m for m in installed
-        if m != model and not any(kw in m.casefold() for kw in _EMBED_KEYWORDS)
-    ]
-    last_error = ""
-    num_ctx = int(os.getenv("OROS_NUM_CTX", "4096"))
-    for candidate in candidates:
-        try:
-            response = requests.post(
-                f"{endpoint}/api/chat",
-                json={
-                    "model": candidate,
-                    "messages": [{"role": "user", "content": prompt}],
-                    "stream": False,
-                    "keep_alive": "10m",
-                    "options": {"temperature": 0.3, "num_predict": 900, "num_ctx": num_ctx},
-                },
-                timeout=120,
-            )
-            if response.status_code == 404:
-                last_error = f"Modelo local não encontrado: {candidate}"
+    tr = get_active_tracer()
+    cm = (
+        tr.span("model.fallback_ollama", component="rag", attributes={"prompt_chars": len(prompt)})
+        if tr is not None and current_trace_context().trace_id
+        else nullcontext(None)
+    )
+    with cm as sp:
+        ok, installed = get_ollama_models()
+        model = select_best_chat_model(installed)
+        endpoint = os.getenv("OROS_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+        if not ok:
+            if isinstance(sp, dict):
+                sp["status"] = "error"
+                sp["attributes"]["error"] = "Ollama unreachable"
+            return None, "O servidor local Ollama não está acessível em 127.0.0.1:11434.", model
+
+        candidates = [model] + [
+            m for m in installed
+            if m != model and not any(kw in m.casefold() for kw in _EMBED_KEYWORDS)
+        ]
+        last_error = ""
+        num_ctx = int(os.getenv("OROS_NUM_CTX", "4096"))
+        for candidate in candidates:
+            try:
+                response = httpx.post(
+                    f"{endpoint}/api/chat",
+                    json={
+                        "model": candidate,
+                        "messages": [{"role": "user", "content": prompt}],
+                        "stream": False,
+                        "keep_alive": "10m",
+                        "options": {"temperature": 0.3, "num_predict": 900, "num_ctx": num_ctx},
+                    },
+                    timeout=120,
+                )
+                if response.status_code == 404:
+                    last_error = f"Modelo local não encontrado: {candidate}"
+                    continue
+                response.raise_for_status()
+                payload = response.json()
+                answer = str(payload.get("message", {}).get("content", "")).strip()
+                if answer:
+                    if isinstance(sp, dict):
+                        sp["attributes"]["chosen_model"] = candidate
+                    return answer, None, candidate
+                last_error = f"O modelo {candidate} retornou uma resposta vazia."
+            except httpx.HTTPError as exc:
+                last_error = f"Falha ao consultar Ollama: {exc}"
                 continue
-            response.raise_for_status()
-            payload = response.json()
-            answer = str(payload.get("message", {}).get("content", "")).strip()
-            if answer:
-                return answer, None, candidate
-            last_error = f"O modelo {candidate} retornou uma resposta vazia."
-        except requests.RequestException as exc:
-            last_error = f"Falha ao consultar Ollama: {exc}"
-            continue
-    return None, last_error or "O Ollama não está disponível.", model
+        if isinstance(sp, dict):
+            sp["status"] = "error"
+            sp["attributes"]["error"] = last_error or "Ollama unavailable"
+        return None, last_error or "O Ollama não está disponível.", model
 
 
 def ask_huggingface(prompt: str) -> tuple[str | None, str | None]:
+    from contextlib import nullcontext
+    from backend.observability.tracing import current_trace_context, get_active_tracer
+
+    tr = get_active_tracer()
     token = os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_API_KEY")
     model = os.getenv("HF_MODEL", "meta-llama/Llama-3.2-3B-Instruct")
-    if not token:
-        return None, "HF_TOKEN não configurado e Ollama indisponível."
-    endpoint = f"https://api-inference.huggingface.co/models/{model}"
-    try:
-        response = requests.post(
-            endpoint,
-            headers={"Authorization": f"Bearer {token}"},
-            json={"inputs": prompt, "parameters": {"max_new_tokens": 900, "temperature": 0.2, "return_full_text": False}},
-            timeout=90,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        if isinstance(payload, list) and payload and "generated_text" in payload[0]:
-            return payload[0]["generated_text"].strip(), None
-        if isinstance(payload, dict) and payload.get("error"):
-            return None, payload["error"]
-        return None, "A API do Hugging Face retornou uma resposta inesperada."
-    except requests.RequestException as exc:
-        return None, f"Falha ao consultar o Hugging Face: {exc}"
+    cm = (
+        tr.span("model.fallback_hf", component="rag", attributes={"model": model, "prompt_chars": len(prompt)})
+        if tr is not None and current_trace_context().trace_id
+        else nullcontext(None)
+    )
+    with cm as sp:
+        if not token:
+            if isinstance(sp, dict):
+                sp["status"] = "error"
+            return None, "HF_TOKEN não configurado e Ollama indisponível."
+        endpoint = f"https://api-inference.huggingface.co/models/{model}"
+        try:
+            response = httpx.post(
+                endpoint,
+                headers={"Authorization": f"Bearer {token}"},
+                json={"inputs": prompt, "parameters": {"max_new_tokens": 900, "temperature": 0.2, "return_full_text": False}},
+                timeout=90,
+            )
+            response.raise_for_status()
+            payload = response.json()
+            if isinstance(payload, list) and payload and "generated_text" in payload[0]:
+                return payload[0]["generated_text"].strip(), None
+            if isinstance(payload, dict) and payload.get("error"):
+                if isinstance(sp, dict):
+                    sp["status"] = "error"
+                return None, payload["error"]
+            return None, "A API do Hugging Face retornou uma resposta inesperada."
+        except httpx.HTTPError as exc:
+            if isinstance(sp, dict):
+                sp["status"] = "error"
+                sp["attributes"]["error"] = str(exc)
+            return None, f"Falha ao consultar o Hugging Face: {exc}"

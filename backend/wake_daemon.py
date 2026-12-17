@@ -307,7 +307,13 @@ def _load_recent_voice_history(conversation_id: int | None, limit: int = 8) -> l
         return []
 
 
-def _save_voice_turn(conversation_id: int | None, user_text: str, result: dict[str, Any]) -> None:
+def _save_voice_turn(
+    conversation_id: int | None,
+    user_text: str,
+    result: dict[str, Any],
+    *,
+    user_payload: dict[str, Any] | None = None,
+) -> None:
     if not conversation_id:
         return
     try:
@@ -315,7 +321,7 @@ def _save_voice_turn(conversation_id: int | None, user_text: str, result: dict[s
         now = time.time()
         conn.execute(
             "INSERT INTO messages(conversation_id,role,content,payload,created_at) VALUES(?,?,?,?,?)",
-            (conversation_id, "user", user_text, None, now),
+            (conversation_id, "user", user_text, json.dumps(user_payload, ensure_ascii=False) if user_payload else None, now),
         )
         conn.execute(
             "INSERT INTO messages(conversation_id,role,content,payload,created_at) VALUES(?,?,?,?,?)",
@@ -413,6 +419,7 @@ class WakeDaemon:
         self._wake_chime = generate_chime_wav("wake")
         self._ack_chime = generate_chime_wav("ack")
         self._conversation_id = None
+        self._session_id: str | None = None
 
     def _apply_followup_window(self) -> None:
         """Optionally keep a brief follow-up window after a reply when explicitly configured."""
@@ -534,7 +541,10 @@ class WakeDaemon:
             if drain:
                 self._drain_recorder_buffer()
 
-    def _handle_command(self, command: str) -> None:
+    def _handle_command(self, command: str, *, stt_info: dict[str, Any] | None = None) -> None:
+        from contextlib import nullcontext
+        from backend.observability.tracing import get_active_tracer, trace_scope
+
         self._last_heard = command
         if STOP_SESSION_PATTERN.match(command):
             self._active_until = 0.0
@@ -552,6 +562,29 @@ class WakeDaemon:
 
         write_wake_status("processing", last_heard=command, last_reply=self._last_reply)
         history = _load_recent_voice_history(self._conversation_id)
+        if self._conversation_id and not self._session_id:
+            self._session_id = f"wake_{self._conversation_id}"
+
+        tracer = get_active_tracer()
+        if tracer is None:
+            try:
+                from backend.app.bootstrap import get_application
+
+                tracer = get_application().tracer
+            except Exception:
+                tracer = None
+
+        trace_id: str | None = None
+        if tracer is not None:
+            trace_id = tracer.start_trace(
+                channel="wake_daemon",
+                origin="wake_daemon",
+                title=command[:140],
+                input_summary=command,
+                conversation_id=self._conversation_id,
+                session_id=self._session_id,
+                metadata={"wake_pid": os.getpid()},
+            )
 
         def _on_orch_event(ev: dict[str, Any]) -> None:
             if ev.get("type") == "prompt" and ev.get("text"):
@@ -560,43 +593,118 @@ class WakeDaemon:
                 self._speak(prompt_text, drain=False)
 
         notify_desktop("OROS · Processando", command, timeout_ms=4000)
-        try:
-            try:
-                from backend.app.bootstrap import get_application
-
-                _app = get_application()
-                if getattr(_app.context.config_manager, "_repository", None) is not None:
-                    _app.context.config_manager.reload()
-            except Exception:
-                pass
-            result = run_orchestrator(
-                command,
-                history=history,
-                voice_mode=True,
-                on_event=_on_orch_event,
+        scope_cm = (
+            trace_scope(
+                trace_id=trace_id,
+                channel="wake_daemon",
                 origin="wake_daemon",
+                conversation_id=self._conversation_id,
+                session_id=self._session_id,
             )
-        except Exception as exc:
-            print(f"[OROS Wake] Orchestrator error: {exc}", flush=True)
-            write_wake_status("error", last_heard=command, last_reply=self._last_reply, error=str(exc))
-            notify_desktop("OROS · Erro", str(exc)[:180], urgency="critical", timeout_ms=6000)
-            self._speak("Ocorreu um erro ao processar o pedido. Verifique o serviço ou tente novamente.", drain=True)
+            if tracer is not None and trace_id
+            else nullcontext()
+        )
+        with scope_cm:
+            if tracer is not None and trace_id and stt_info is not None:
+                with tracer.span(
+                    "wake.stt",
+                    component="wake_daemon",
+                    session_id=self._session_id,
+                    conversation_id=self._conversation_id,
+                    attributes={
+                        "raw_text": stt_info.get("raw_text"),
+                        "normalized_text": stt_info.get("text"),
+                        "confidence": stt_info.get("confidence"),
+                        "asr_engine": stt_info.get("engine") or stt_info.get("asr_engine"),
+                        "latency_ms": stt_info.get("latency_ms"),
+                    },
+                ):
+                    pass
+
+            try:
+                try:
+                    from backend.app.bootstrap import get_application
+
+                    _app = get_application()
+                    if getattr(_app.context.config_manager, "_repository", None) is not None:
+                        _app.context.config_manager.reload()
+                except Exception:
+                    pass
+                result = run_orchestrator(
+                    command,
+                    history=history,
+                    voice_mode=True,
+                    on_event=_on_orch_event,
+                    origin="wake_daemon",
+                    conversation_id=self._conversation_id,
+                    session_id=self._session_id,
+                )
+            except Exception as exc:
+                print(f"[OROS Wake] Orchestrator error: {exc}", flush=True)
+                if tracer is not None and trace_id:
+                    tracer.finish_trace(trace_id, status="failed", error=str(exc))
+                write_wake_status("error", last_heard=command, last_reply=self._last_reply, error=str(exc))
+                notify_desktop("OROS · Erro", str(exc)[:180], urgency="critical", timeout_ms=6000)
+                self._speak("Ocorreu um erro ao processar o pedido. Verifique o serviço ou tente novamente.", drain=True)
+                self._apply_followup_window()
+                write_wake_status("listening", last_heard=self._last_heard, last_reply=self._last_reply, error=str(exc))
+                return
+
+            answer = (result.get("answer") or "Não consegui processar isso agora. Pode repetir?").strip()
+            self._last_reply = answer
+            user_meta = {
+                **({"trace_id": trace_id} if trace_id else {}),
+                **(
+                    {
+                        "raw_text": stt_info.get("raw_text"),
+                        "confidence": stt_info.get("confidence"),
+                        "asr_engine": stt_info.get("engine") or stt_info.get("asr_engine"),
+                    }
+                    if stt_info
+                    else {}
+                ),
+            } or None
+            persist_cm = (
+                tracer.span("wake.persist", component="wake_daemon", conversation_id=self._conversation_id)
+                if tracer is not None and trace_id
+                else nullcontext()
+            )
+            with persist_cm:
+                _save_voice_turn(self._conversation_id, command, result, user_payload=user_meta)
+
+            notify_desktop("OROS", answer, timeout_ms=7000)
+            pending_approvals = result.get("pending_approvals") or []
+            if pending_approvals:
+                labels = ", ".join(str(p.get("action") or p.get("resource") or "") for p in pending_approvals[:2])
+                notify_desktop("OROS · Aprovação Pendente", f"Aprove em Tasks: {labels}", timeout_ms=7000)
+
+            tts_cm = (
+                tracer.span("wake.tts", component="wake_daemon", attributes={"text_len": len(answer)})
+                if tracer is not None and trace_id
+                else nullcontext()
+            )
+            with tts_cm:
+                self._speak(answer, drain=True)
+
+            if tracer is not None and trace_id:
+                tools_used = result.get("tools_used") or []
+                if pending_approvals:
+                    tracer.update_trace(
+                        trace_id,
+                        status="awaiting_approval",
+                        task_id=pending_approvals[0].get("task_id"),
+                        approval_id=pending_approvals[0].get("id"),
+                        output_summary=answer,
+                    )
+                elif result.get("error"):
+                    tracer.finish_trace(trace_id, status="failed", output_summary=answer, error=str(result.get("error")))
+                elif any(t.get("verification_status") == "unverified" for t in tools_used):
+                    tracer.finish_trace(trace_id, status="unverified", verification_status="unverified", output_summary=answer)
+                else:
+                    tracer.finish_trace(trace_id, status="completed", output_summary=answer)
+
             self._apply_followup_window()
-            write_wake_status("listening", last_heard=self._last_heard, last_reply=self._last_reply, error=str(exc))
-            return
-
-        answer = (result.get("answer") or "Não consegui processar isso agora. Pode repetir?").strip()
-        self._last_reply = answer
-        _save_voice_turn(self._conversation_id, command, result)
-
-        notify_desktop("OROS", answer, timeout_ms=7000)
-        pending_approvals = result.get("pending_approvals") or []
-        if pending_approvals:
-            labels = ", ".join(str(p.get("action") or p.get("resource") or "") for p in pending_approvals[:2])
-            notify_desktop("OROS · Aprovação Pendente", f"Aprove em Tasks: {labels}", timeout_ms=7000)
-        self._speak(answer, drain=True)
-        self._apply_followup_window()
-        write_wake_status("listening", last_heard=self._last_heard, last_reply=self._last_reply)
+            write_wake_status("listening", last_heard=self._last_heard, last_reply=self._last_reply)
 
     def _process_utterance(self, pcm_bytes: bytes) -> None:
         if is_ui_voice_active():
@@ -639,12 +747,13 @@ class WakeDaemon:
 
         if woke:
             self._conversation_id = _create_voice_conversation()
+            self._session_id = f"wake_{self._conversation_id or os.getpid()}"
             self._last_heard = text
             print(f"[OROS Wake] Triggered! command={command!r}", flush=True)
             if command and len(command) >= 2:
                 self._active_until = 0.0
                 play_audio_bytes(self._wake_chime, fmt="wav")
-                self._handle_command(command)
+                self._handle_command(command, stt_info=stt)
             else:
                 # User called "OROS" and paused -> confirm activation and listen for command
                 write_wake_status("activated", last_heard=text, last_reply=self._last_reply)
@@ -655,7 +764,7 @@ class WakeDaemon:
         elif in_active_window:
             self._active_until = 0.0
             play_audio_bytes(self._ack_chime, fmt="wav")
-            self._handle_command(text)
+            self._handle_command(text, stt_info=stt)
 
     def run(self) -> None:
         signal.signal(signal.SIGINT, self.stop)

@@ -115,6 +115,7 @@ class ToolCallStatus(str, Enum):
 
     COMPLETED = "completed"
     PARTIALLY_COMPLETED = "partially_completed"
+    UNVERIFIED = "unverified"
     AWAITING_APPROVAL = "awaiting_approval"
     BLOCKED = "blocked"
     FAILED = "failed"
@@ -196,6 +197,8 @@ class ToolExecutionResult(BaseContract):
     evidence_id: str | None = None
     result: Any = None
     observed_result: str | None = None
+    verification_status: str = "not_applicable"
+    observed_effect: str | None = None
     error: str | None = None
     created_at: datetime = Field(default_factory=utc_now)
 

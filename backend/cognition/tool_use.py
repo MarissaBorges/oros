@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from backend.contracts.common import make_id
@@ -53,6 +55,198 @@ class ToolObservation:
     evidence_id: str | None = None
     specialist: str | None = None
     call_id: str | None = None
+    verification_status: str = "not_applicable"
+    observed_effect: str | None = None
+
+
+_READ_ONLY_TOOLS = frozenset({
+    "get_current_time",
+    "desktop_context",
+    "list_projects",
+    "memory_search",
+    "research_documents",
+    "web_search",
+    "web_extract",
+    "terminal_read",
+    "system_health",
+    "antigravity_inspect",
+    "antigravity_plan",
+})
+_BROWSER_CLASSES = (
+    "firefox", "chromium", "chrome", "google-chrome", "brave",
+    "zen", "vivaldi", "opera", "librewolf", "epiphany", "thorium",
+)
+
+
+def _assess_tool_outcome(
+    tool_name: str,
+    args: dict[str, Any],
+    raw: Any,
+    *,
+    before_windows: list[dict[str, Any]] | None = None,
+) -> Any:
+    """Convert raw tool output into an ActionOutcome without faking effect verification."""
+    from backend.security.execution_gateway import ActionOutcome
+
+    if isinstance(raw, ActionOutcome):
+        return raw
+
+    raw_str = raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False, default=str)
+    if not raw_str.strip():
+        raw_str = "{}"
+    parsed: Any = raw
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            parsed = raw
+
+    if isinstance(parsed, dict):
+        if parsed.get("ok") is False or parsed.get("success") is False:
+            return ActionOutcome(
+                success=False,
+                observed_result=raw_str,
+                goal_met=False,
+                verification_status="failed",
+                observed_effect=str(parsed.get("error") or parsed.get("stderr") or "Tool reported failure"),
+            )
+        rc = parsed.get("returncode")
+        if rc is not None and rc != 0:
+            return ActionOutcome(
+                success=False,
+                observed_result=raw_str,
+                goal_met=False,
+                verification_status="failed",
+                observed_effect=f"Process exited with code {rc}",
+            )
+
+    if tool_name in ("open_or_focus", "desktop_execute"):
+        try:
+            from backend import desktop
+
+            if args.get("url") or (isinstance(parsed, dict) and parsed.get("url")):
+                time.sleep(0.35)
+                wins = desktop.active_windows()
+                browsers = [
+                    w for w in wins
+                    if any(b in str(w.get("class") or "").casefold() for b in _BROWSER_CLASSES)
+                ]
+                before_addrs = {w.get("address") for w in (before_windows or []) if w.get("address")}
+                new_browsers = [w for w in browsers if w.get("address") and w.get("address") not in before_addrs]
+                if new_browsers:
+                    w = new_browsers[-1]
+                    return ActionOutcome(
+                        success=True,
+                        observed_result=raw_str,
+                        goal_met=True,
+                        verification_status="verified",
+                        observed_effect=f"New browser window opened: {w.get('class')} ({w.get('title')})",
+                    )
+                if browsers and not before_addrs:
+                    w = browsers[-1]
+                    return ActionOutcome(
+                        success=True,
+                        observed_result=raw_str,
+                        goal_met=True,
+                        verification_status="verified",
+                        observed_effect=f"Browser window observed: {w.get('class')} ({w.get('title')})",
+                    )
+                return ActionOutcome(
+                    success=True,
+                    observed_result=raw_str,
+                    goal_met=False,
+                    verification_status="unverified",
+                    observed_effect="No new browser window observed in desktop session after open_url",
+                )
+            if args.get("focus_window"):
+                aw = desktop.run(["hyprctl", "-j", "activewindow"])
+                if aw.get("ok"):
+                    try:
+                        active = json.loads(aw.get("stdout") or "{}")
+                        target = str(args["focus_window"]).casefold()
+                        hay = f"{active.get('class', '')} {active.get('title', '')}".casefold()
+                        if target in hay:
+                            return ActionOutcome(
+                                success=True,
+                                observed_result=raw_str,
+                                goal_met=True,
+                                verification_status="verified",
+                                observed_effect=f"Focused window verified: {active.get('class')}",
+                            )
+                    except (json.JSONDecodeError, TypeError):
+                        pass
+                return ActionOutcome(
+                    success=True,
+                    observed_result=raw_str,
+                    goal_met=False,
+                    verification_status="unverified",
+                    observed_effect="Could not verify active window focus change",
+                )
+            if isinstance(parsed, dict) and parsed.get("path"):
+                exists = Path(str(parsed["path"])).is_file()
+                return ActionOutcome(
+                    success=exists,
+                    observed_result=raw_str,
+                    goal_met=exists,
+                    verification_status="verified" if exists else "failed",
+                    observed_effect=f"File {'exists' if exists else 'missing'}: {parsed['path']}",
+                )
+        except Exception:
+            pass
+        return ActionOutcome(
+            success=True,
+            observed_result=raw_str,
+            goal_met=False,
+            verification_status="unverified",
+            observed_effect="Desktop effect could not be independently verified",
+        )
+
+    if tool_name in ("run_shell", "terminal_execute", "terminal_workspace", "terminal_sensitive"):
+        if isinstance(parsed, dict) and (parsed.get("returncode") == 0 or parsed.get("ok") is True):
+            return ActionOutcome(
+                success=True,
+                observed_result=raw_str,
+                goal_met=True,
+                verification_status="verified",
+                observed_effect="Command exited with code 0",
+            )
+
+    if tool_name in ("vault_write_note", "code_with_antigravity", "antigravity_execute"):
+        if isinstance(parsed, dict) and parsed.get("path"):
+            p = Path(str(parsed["path"]))
+            exists = p.is_file()
+            content_ok = True
+            if exists and tool_name == "vault_write_note" and args.get("content"):
+                try:
+                    content_ok = str(args["content"]) in p.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    content_ok = False
+            verified = exists and content_ok
+            return ActionOutcome(
+                success=verified,
+                observed_result=raw_str,
+                goal_met=verified,
+                verification_status="verified" if verified else "failed",
+                observed_effect=(
+                    f"File verified on disk: {parsed['path']}"
+                    if verified
+                    else f"File missing or content mismatch: {parsed['path']}"
+                ),
+            )
+        return ActionOutcome(
+            success=True,
+            observed_result=raw_str,
+            goal_met=False,
+            verification_status="unverified",
+            observed_effect=f"No independent effect verifier registered for {tool_name}",
+        )
+
+    return ActionOutcome(
+        success=True,
+        observed_result=raw_str,
+        goal_met=True,
+        verification_status="not_applicable",
+    )
 
 
 class ToolRegistry:
@@ -83,14 +277,16 @@ class ToolRegistry:
                 from backend.security.execution_gateway import ActionOutcome, RegisteredAction
 
                 def _gateway_handler(args: dict[str, Any]) -> ActionOutcome:
+                    before_wins = None
+                    if definition.name in ("open_or_focus", "desktop_execute"):
+                        try:
+                            from backend import desktop
+
+                            before_wins = desktop.active_windows()
+                        except Exception:
+                            before_wins = None
                     raw = definition.handler(args)
-                    if isinstance(raw, ActionOutcome):
-                        return raw
-                    return ActionOutcome(
-                        success=True,
-                        observed_result=json.dumps(raw, ensure_ascii=False, default=str),
-                        goal_met=True,
-                    )
+                    return _assess_tool_outcome(definition.name, args, raw, before_windows=before_wins)
 
                 if not self._gateway.has_action(definition.name):
                     self._gateway.register(
@@ -225,6 +421,8 @@ class ToolRegistry:
                 evidence_id=gw_out.evidence_id,
                 specialist=gw_out.specialist,
                 call_id=gw_out.call_id,
+                verification_status=gw_out.verification_status,
+                observed_effect=gw_out.observed_effect,
             )
 
         # Fallback path when ToolRegistry is used standalone without an ExecutionGateway:
@@ -274,9 +472,10 @@ class ToolRegistry:
         except Exception as exc:
             return ToolObservation(
                 req.tool_name,
-                True,
+                False,
                 error=f"Tool failed: {type(exc).__name__}",
                 status="failed",
                 specialist=effective_specialist,
                 call_id=req.call_id,
+                verification_status="failed",
             )

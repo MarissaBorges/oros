@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any, Callable
 
 from backend.contracts.evidence import Evidence, EvidenceType
 from backend.core.application_context import ApplicationContext
+from backend.observability.tracing import get_active_tracer, restore_trace_context
 
 from .cancellation_manager import CancellationToken, TaskCancelledError
 from .job_queue import QueuedJob
@@ -107,11 +109,42 @@ class BackgroundWorker:
                 app_context=self.supervisor.context,
                 _supervisor=self.supervisor,
             )
-            raw_result = handler(exec_ctx)
-            token.check_cancelled()
-            result_dict = (
-                raw_result if isinstance(raw_result, dict) else {"output": raw_result}
-            )
+            trace_carrier = dict(running_task.metadata.get("_trace") or {})
+            tracer = get_active_tracer()
+            own_bg_trace_id: str | None = None
+            if tracer is not None and not trace_carrier.get("trace_id"):
+                own_bg_trace_id = tracer.start_trace(
+                    channel="background",
+                    origin=running_task.origin or "background",
+                    title=running_task.description[:140],
+                    input_summary=running_task.description,
+                    task_id=job.task_id,
+                    session_id=running_task.session_id,
+                    metadata={"handler_name": job.handler_name},
+                )
+                trace_carrier["trace_id"] = own_bg_trace_id
+                if running_task.session_id:
+                    trace_carrier["session_id"] = running_task.session_id
+                trace_carrier["task_id"] = job.task_id
+            with restore_trace_context(trace_carrier):
+                span_cm = (
+                    tracer.span(
+                        f"background.{job.handler_name}",
+                        component="runtime.background_worker",
+                        task_id=job.task_id,
+                        attributes={"handler_name": job.handler_name, "handler_args": running_task.metadata.get("handler_args")},
+                    )
+                    if tracer is not None
+                    else nullcontext(None)
+                )
+                with span_cm as bg_span:
+                    raw_result = handler(exec_ctx)
+                    token.check_cancelled()
+                    result_dict = (
+                        raw_result if isinstance(raw_result, dict) else {"output": raw_result}
+                    )
+                    if isinstance(bg_span, dict):
+                        bg_span["attributes"]["result"] = result_dict
             default_evidence = Evidence(
                 task_id=job.task_id,
                 evidence_type=EvidenceType.TOOL_OUTPUT,
@@ -125,11 +158,20 @@ class BackgroundWorker:
                 result=result_dict,
                 default_evidence=default_evidence,
             )
+            if tracer is not None and own_bg_trace_id:
+                tracer.finish_trace(
+                    own_bg_trace_id,
+                    status="completed",
+                    verification_status="not_applicable",
+                    output_summary=json.dumps(result_dict, ensure_ascii=False, default=str)[:400],
+                )
         except TaskCancelledError as exc:
             self.supervisor.cancel_task(
                 job.task_id,
                 reason=str(exc) or "Cancelled during execution",
             )
+            if tracer is not None and own_bg_trace_id:
+                tracer.finish_trace(own_bg_trace_id, status="cancelled", output_summary=str(exc))
         except Exception as exc:
             self.supervisor.fail_task(
                 job.task_id,
@@ -139,5 +181,7 @@ class BackgroundWorker:
                     "handler": job.handler_name,
                 },
             )
+            if tracer is not None and own_bg_trace_id:
+                tracer.finish_trace(own_bg_trace_id, status="failed", error=str(exc))
         finally:
             on_cleanup()

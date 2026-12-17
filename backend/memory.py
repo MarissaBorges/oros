@@ -118,6 +118,25 @@ def search_memory(
     clean_query = (query or "").strip()
     if not clean_query:
         return []
+    from contextlib import nullcontext
+    from backend.observability.tracing import current_trace_context, get_active_tracer
+
+    tr = get_active_tracer()
+    cm = (
+        tr.span("memory.search", component="memory", attributes={"query": clean_query, "limit": limit})
+        if tr is not None and current_trace_context().trace_id
+        else nullcontext(None)
+    )
+    with cm:
+        return _search_memory_impl(clean_query, limit=limit, db_path=db_path)
+
+
+def _search_memory_impl(
+    clean_query: str,
+    *,
+    limit: int = 5,
+    db_path: Path = MEMORY_DB,
+) -> list[dict[str, Any]]:
 
     tokens = re.findall(r"[\wÀ-ÿ]{2,}", clean_query)
     if not tokens:

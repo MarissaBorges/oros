@@ -183,8 +183,13 @@ class VoiceTurnManager:
             self._response_started_turns.add((sid, final_event.turn_id))
 
         if final_event.requires_confirmation:
+            from backend.observability.tracing import get_active_tracer
+            tr = get_active_tracer()
+            if tr is not None:
+                with tr.span("voice.confidence_gate", component="speech.realtime.turn_manager", session_id=sid, attributes={"confidence": final_event.confidence, "raw_text": getattr(final_event, "raw_text", None)}):
+                    pass
             prompt = final_event.confirmation_prompt or f'Você disse: "{clean_msg}"? Confirme antes de prosseguir.'
-            self._record_turn_messages(sid, final_event.turn_id, clean_msg, prompt, assistant_meta={"intent": "confirmation_gate"})
+            self._record_turn_messages(sid, final_event.turn_id, clean_msg, prompt, user_meta={"raw_text": getattr(final_event, "raw_text", None), "confidence": final_event.confidence}, assistant_meta={"intent": "confirmation_gate"})
             yield self._emit_terminal_chunk(
                 f"confirm_{final_event.turn_id}", "confidence_gate", "confidence_gate", prompt,
                 finish_reason="confirmation_required", on_chunk=on_chunk,
@@ -310,13 +315,27 @@ class VoiceTurnManager:
                 )
             self._record_turn_messages(
                 sid, final_event.turn_id, clean_msg, reply,
-                user_meta={"language": final_event.language},
+                user_meta={
+                    "language": final_event.language,
+                    "raw_text": getattr(final_event, "raw_text", None),
+                    "confidence": final_event.confidence,
+                },
                 assistant_meta={
                     "response_mode": "orchestrator",
                     "tools_used": orch_res.get("tools_used", []),
                     "pending_approvals": pending,
                 },
             )
+            from backend.observability.tracing import current_trace_context, get_active_tracer
+            tr = get_active_tracer()
+            tid = current_trace_context().trace_id
+            if tr is not None and tid and pending:
+                tr.update_trace(
+                    tid,
+                    status="awaiting_approval",
+                    task_id=pending[0].get("task_id"),
+                    approval_id=pending[0].get("id"),
+                )
             chunk = self._emit_terminal_chunk(
                 f"orch_{final_event.turn_id}",
                 "orchestrator",
@@ -345,7 +364,12 @@ class VoiceTurnManager:
             sid,
             "user",
             clean_msg,
-            metadata={"turn_id": final_event.turn_id, "language": final_event.language},
+            metadata={
+                "turn_id": final_event.turn_id,
+                "language": final_event.language,
+                "raw_text": getattr(final_event, "raw_text", None),
+                "confidence": final_event.confidence,
+            },
         )
         history = self._conversation.context.conversations.get_messages(sid, limit=12)
         messages = [ModelMessage(role="system", content=_DEFAULT_VOICE_SYSTEM_PROMPT)]
@@ -497,14 +521,23 @@ class VoiceTurnManager:
             full_text = _polish_voice_reply("".join(acc))
             if full_text:
                 was_cancelled = cancel_ev.is_set()
-                self._conversation.context.conversations.add_message(
-                    sid,
-                    "assistant",
-                    full_text,
-                    metadata={
-                        "turn_id": final_event.turn_id,
-                        "cancelled": was_cancelled,
-                        "response_mode": "llm_streaming",
-                        "model": used_model,
-                    },
+                from contextlib import nullcontext
+                from backend.observability.tracing import get_active_tracer
+                tr = get_active_tracer()
+                p_cm = (
+                    tr.span("voice.persist", component="speech.realtime.turn_manager", session_id=sid, attributes={"cancelled": was_cancelled, "model": used_model})
+                    if tr is not None
+                    else nullcontext()
                 )
+                with p_cm:
+                    self._conversation.context.conversations.add_message(
+                        sid,
+                        "assistant",
+                        full_text,
+                        metadata={
+                            "turn_id": final_event.turn_id,
+                            "cancelled": was_cancelled,
+                            "response_mode": "llm_streaming",
+                            "model": used_model,
+                        },
+                    )

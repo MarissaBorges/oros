@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -17,6 +18,7 @@ from backend.contracts.models import (
 )
 from backend.contracts.voice import LlmStreamChunk
 from backend.core.model_router import ModelRouter
+from backend.observability.tracing import get_active_tracer
 from .consumption import ConsumptionManager
 from .provider import CloudBudgetExceededError, ModelProvider, ModelProviderError, stream_from_provider
 from .inference_manager import InferenceManager
@@ -99,71 +101,107 @@ class InferenceRuntime:
                     self._active_provider_name = None
 
         started = time.perf_counter()
-        try:
+        tracer = get_active_tracer()
+        req_payload = {
+            "model_name": routed.model_name,
+            "messages": [m.model_dump(exclude_none=True) for m in routed.messages],
+            "tools": [
+                (t.get("function") or {}).get("name") if isinstance(t, dict) else str(t)
+                for t in (routed.tools or [])
+            ],
+            "temperature": routed.temperature,
+            "max_tokens": routed.max_tokens,
+        }
+        span_cm = (
+            tracer.span(
+                "model.infer",
+                component="infrastructure.inference_runtime",
+                model_request_id=routed.request_id,
+                attributes={
+                    "routing_decision": decision.model_dump(mode="json"),
+                    "request_payload": req_payload,
+                },
+            )
+            if tracer is not None
+            else nullcontext(None)
+        )
+        with span_cm as span_ctx:
             try:
-                response = call(target_provider, routed)
-            except ModelProviderError as initial_error:
-                if decision.runtime_name == "openai" or request.model_name or not request.metadata.get("strict_capabilities"):
-                    if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
-                        self.metrics_collector.record_inference(
-                            (time.perf_counter() - started) * 1000.0,
-                            model_name=decision.model_name,
-                            task_kind=str(request.metadata.get("task_kind") or "conversation"),
-                            success=False,
-                        )
-                    raise
-                retry_metadata = dict(request.metadata)
-                retry_metadata["exclude_models"] = [decision.model_name]
-                retry = request.model_copy(deep=True, update={"metadata": retry_metadata})
                 try:
-                    retry_routed, retry_decision, retry_provider, _, _ = self._prepare_and_route(retry)
-                except ValueError:
-                    if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
-                        self.metrics_collector.record_inference(
-                            (time.perf_counter() - started) * 1000.0,
-                            model_name=decision.model_name,
-                            task_kind=str(request.metadata.get("task_kind") or "conversation"),
-                            success=False,
-                        )
-                    raise initial_error
-                if retry_decision.model_name == decision.model_name:
-                    if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
-                        self.metrics_collector.record_inference(
-                            (time.perf_counter() - started) * 1000.0,
-                            model_name=decision.model_name,
-                            task_kind=str(request.metadata.get("task_kind") or "conversation"),
-                            success=False,
-                        )
-                    raise
-                response = call(retry_provider, retry_routed)
-                target_provider = retry_provider
-                decision = retry_decision.model_copy(update={"fallback_used": True, "reason": "local provider failure fallback"})
-            if self.consumption_manager is not None and decision.runtime_name == "openai":
-                costs = self.consumption_manager.settle(response)
-                if costs is not None:
-                    response = response.model_copy(update={"usage": response.usage.model_copy(update={
-                        "estimated_cost_usd": costs[0], "actual_cost_usd": costs[1],
-                    })})
-            if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
-                self.metrics_collector.record_inference(
-                    response.usage.latency_ms or ((time.perf_counter() - started) * 1000.0),
-                    ttft_ms=response.usage.ttft_ms,
-                    tokens_per_second=response.usage.tokens_per_second,
-                    load_ms=response.usage.load_ms,
-                    model_name=response.model_name,
-                    task_kind=str(request.metadata.get("task_kind") or "conversation"),
-                    success=True,
-                )
-        finally:
-            if manage_lifecycle and decision.unload_after_use:
-                target_provider.unload(decision.model_name)
-                with self._lock:
-                    self._active_model = None
-                    self._active_provider_name = None
-            else:
-                with self._lock:
-                    self._active_model = decision.model_name
-                    self._active_provider_name = decision.runtime_name or decision.provider_name
+                    response = call(target_provider, routed)
+                except ModelProviderError as initial_error:
+                    if decision.runtime_name == "openai" or request.model_name or not request.metadata.get("strict_capabilities"):
+                        if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
+                            self.metrics_collector.record_inference(
+                                (time.perf_counter() - started) * 1000.0,
+                                model_name=decision.model_name,
+                                task_kind=str(request.metadata.get("task_kind") or "conversation"),
+                                success=False,
+                            )
+                        raise
+                    retry_metadata = dict(request.metadata)
+                    retry_metadata["exclude_models"] = [decision.model_name]
+                    retry = request.model_copy(deep=True, update={"metadata": retry_metadata})
+                    try:
+                        retry_routed, retry_decision, retry_provider, _, _ = self._prepare_and_route(retry)
+                    except ValueError:
+                        if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
+                            self.metrics_collector.record_inference(
+                                (time.perf_counter() - started) * 1000.0,
+                                model_name=decision.model_name,
+                                task_kind=str(request.metadata.get("task_kind") or "conversation"),
+                                success=False,
+                            )
+                        raise initial_error
+                    if retry_decision.model_name == decision.model_name:
+                        if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
+                            self.metrics_collector.record_inference(
+                                (time.perf_counter() - started) * 1000.0,
+                                model_name=decision.model_name,
+                                task_kind=str(request.metadata.get("task_kind") or "conversation"),
+                                success=False,
+                            )
+                        raise
+                    response = call(retry_provider, retry_routed)
+                    target_provider = retry_provider
+                    decision = retry_decision.model_copy(update={"fallback_used": True, "reason": "local provider failure fallback"})
+                    if isinstance(span_ctx, dict):
+                        span_ctx["attributes"]["fallback_decision"] = decision.model_dump(mode="json")
+                if self.consumption_manager is not None and decision.runtime_name == "openai":
+                    costs = self.consumption_manager.settle(response)
+                    if costs is not None:
+                        response = response.model_copy(update={"usage": response.usage.model_copy(update={
+                            "estimated_cost_usd": costs[0], "actual_cost_usd": costs[1],
+                        })})
+                if isinstance(span_ctx, dict):
+                    span_ctx["attributes"]["routing_decision"] = decision.model_dump(mode="json")
+                    span_ctx["attributes"]["response_payload"] = {
+                        "provider": response.provider,
+                        "model_name": response.model_name,
+                        "content": response.content,
+                        "tool_calls": response.tool_calls,
+                        "usage": response.usage.model_dump(mode="json"),
+                    }
+                if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
+                    self.metrics_collector.record_inference(
+                        response.usage.latency_ms or ((time.perf_counter() - started) * 1000.0),
+                        ttft_ms=response.usage.ttft_ms,
+                        tokens_per_second=response.usage.tokens_per_second,
+                        load_ms=response.usage.load_ms,
+                        model_name=response.model_name,
+                        task_kind=str(request.metadata.get("task_kind") or "conversation"),
+                        success=True,
+                    )
+            finally:
+                if manage_lifecycle and decision.unload_after_use:
+                    target_provider.unload(decision.model_name)
+                    with self._lock:
+                        self._active_model = None
+                        self._active_provider_name = None
+                else:
+                    with self._lock:
+                        self._active_model = decision.model_name
+                        self._active_provider_name = decision.runtime_name or decision.provider_name
         return response, decision
 
     def infer(self, request: ModelRequest) -> tuple[ModelResponse, RoutingDecision]:
@@ -215,83 +253,117 @@ class InferenceRuntime:
         last_chunk: LlmStreamChunk | None = None
         acc_text: list[str] = []
         succeeded = False
-        try:
-            for chunk in stream_from_provider(target_provider, routed, cancel_event=cancel_event):
-                if chunk.delta:
-                    acc_text.append(chunk.delta)
-                if force_fallback_flag and not chunk.fallback_used:
-                    chunk = chunk.model_copy(update={"fallback_used": True})
-                last_chunk = chunk
-                yield chunk
-            succeeded = True
-            if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
-                total_ms = (
-                    last_chunk.latency_ms
-                    if last_chunk is not None and last_chunk.latency_ms is not None
-                    else (time.perf_counter() - started) * 1000.0
-                )
-                self.metrics_collector.record_inference(
-                    total_ms,
-                    ttft_ms=last_chunk.ttft_ms if last_chunk is not None else None,
-                    tokens_per_second=last_chunk.tokens_per_second if last_chunk is not None else None,
-                    model_name=last_chunk.model_name if last_chunk is not None else decision.model_name,
-                    task_kind=str(routed.metadata.get("task_kind") or "conversation"),
-                    success=True,
-                )
-        except Exception:
-            if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
-                self.metrics_collector.record_inference(
-                    (time.perf_counter() - started) * 1000.0,
-                    model_name=decision.model_name,
-                    task_kind=str(routed.metadata.get("task_kind") or "conversation"),
-                    success=False,
-                )
-            raise
-        finally:
-            if reserved and self.consumption_manager is not None:
-                model_used = decision.model_name
-                if last_chunk is not None and last_chunk.model_name:
-                    model_used = last_chunk.model_name
-                usage = ModelUsage(
-                    prompt_tokens=last_chunk.prompt_tokens if last_chunk else 0,
-                    completion_tokens=last_chunk.completion_tokens if last_chunk else 0,
-                    cached_input_tokens=last_chunk.cached_input_tokens if last_chunk else 0,
-                    total_tokens=(
-                        (last_chunk.prompt_tokens + last_chunk.completion_tokens) if last_chunk else 0
-                    ),
-                    latency_ms=(
+        tracer = get_active_tracer()
+        req_payload = {
+            "model_name": routed.model_name,
+            "messages": [m.model_dump(exclude_none=True) for m in routed.messages],
+            "temperature": routed.temperature,
+            "max_tokens": routed.max_tokens,
+        }
+        span_cm = (
+            tracer.span(
+                "model.stream_infer",
+                component="infrastructure.inference_runtime",
+                model_request_id=routed.request_id,
+                attributes={
+                    "routing_decision": decision.model_dump(mode="json"),
+                    "request_payload": req_payload,
+                },
+            )
+            if tracer is not None
+            else nullcontext(None)
+        )
+        with span_cm as span_ctx:
+            try:
+                for chunk in stream_from_provider(target_provider, routed, cancel_event=cancel_event):
+                    if chunk.delta:
+                        acc_text.append(chunk.delta)
+                    if force_fallback_flag and not chunk.fallback_used:
+                        chunk = chunk.model_copy(update={"fallback_used": True})
+                    last_chunk = chunk
+                    yield chunk
+                succeeded = True
+                if isinstance(span_ctx, dict):
+                    span_ctx["attributes"]["response_payload"] = {
+                        "provider": decision.provider_name,
+                        "model_name": (last_chunk.model_name if last_chunk and last_chunk.model_name else decision.model_name),
+                        "content": "".join(acc_text),
+                        "usage": {
+                            "prompt_tokens": last_chunk.prompt_tokens if last_chunk else 0,
+                            "completion_tokens": last_chunk.completion_tokens if last_chunk else 0,
+                            "cached_input_tokens": last_chunk.cached_input_tokens if last_chunk else 0,
+                            "latency_ms": last_chunk.latency_ms if last_chunk else None,
+                            "ttft_ms": last_chunk.ttft_ms if last_chunk else None,
+                        },
+                    }
+                if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
+                    total_ms = (
                         last_chunk.latency_ms
-                        if last_chunk and last_chunk.latency_ms is not None
+                        if last_chunk is not None and last_chunk.latency_ms is not None
                         else (time.perf_counter() - started) * 1000.0
-                    ),
-                    ttft_ms=last_chunk.ttft_ms if last_chunk else None,
-                    estimated_cost_usd=last_chunk.estimated_cost_usd if last_chunk else 0.0,
-                    actual_cost_usd=last_chunk.actual_cost_usd if last_chunk else None,
-                )
-                try:
-                    self.consumption_manager.settle(
-                        ModelResponse(
-                            request_id=routed.request_id,
-                            provider=decision.provider_name,
-                            model_name=decision.model_name,
-                            profile=decision.selected_profile,
-                            content="".join(acc_text),
-                            usage=usage,
-                        )
                     )
-                except Exception:
-                    pass
+                    self.metrics_collector.record_inference(
+                        total_ms,
+                        ttft_ms=last_chunk.ttft_ms if last_chunk is not None else None,
+                        tokens_per_second=last_chunk.tokens_per_second if last_chunk is not None else None,
+                        model_name=last_chunk.model_name if last_chunk is not None else decision.model_name,
+                        task_kind=str(routed.metadata.get("task_kind") or "conversation"),
+                        success=True,
+                    )
+            except Exception:
+                if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
+                    self.metrics_collector.record_inference(
+                        (time.perf_counter() - started) * 1000.0,
+                        model_name=decision.model_name,
+                        task_kind=str(routed.metadata.get("task_kind") or "conversation"),
+                        success=False,
+                    )
+                raise
+            finally:
+                if reserved and self.consumption_manager is not None:
+                    model_used = decision.model_name
+                    if last_chunk is not None and last_chunk.model_name:
+                        model_used = last_chunk.model_name
+                    usage = ModelUsage(
+                        prompt_tokens=last_chunk.prompt_tokens if last_chunk else 0,
+                        completion_tokens=last_chunk.completion_tokens if last_chunk else 0,
+                        cached_input_tokens=last_chunk.cached_input_tokens if last_chunk else 0,
+                        total_tokens=(
+                            (last_chunk.prompt_tokens + last_chunk.completion_tokens) if last_chunk else 0
+                        ),
+                        latency_ms=(
+                            last_chunk.latency_ms
+                            if last_chunk and last_chunk.latency_ms is not None
+                            else (time.perf_counter() - started) * 1000.0
+                        ),
+                        ttft_ms=last_chunk.ttft_ms if last_chunk else None,
+                        estimated_cost_usd=last_chunk.estimated_cost_usd if last_chunk else 0.0,
+                        actual_cost_usd=last_chunk.actual_cost_usd if last_chunk else None,
+                    )
+                    try:
+                        self.consumption_manager.settle(
+                            ModelResponse(
+                                request_id=routed.request_id,
+                                provider=decision.provider_name,
+                                model_name=decision.model_name,
+                                profile=decision.selected_profile,
+                                content="".join(acc_text),
+                                usage=usage,
+                            )
+                        )
+                    except Exception:
+                        pass
 
-            if not is_remote and succeeded:
-                if manage_lifecycle and decision.unload_after_use:
-                    target_provider.unload(decision.model_name)
-                    with self._lock:
-                        self._active_model = None
-                        self._active_provider_name = None
-                else:
-                    with self._lock:
-                        self._active_model = decision.model_name
-                        self._active_provider_name = decision.runtime_name or decision.provider_name
+                if not is_remote and succeeded:
+                    if manage_lifecycle and decision.unload_after_use:
+                        target_provider.unload(decision.model_name)
+                        with self._lock:
+                            self._active_model = None
+                            self._active_provider_name = None
+                    else:
+                        with self._lock:
+                            self._active_model = decision.model_name
+                            self._active_provider_name = decision.runtime_name or decision.provider_name
 
     def stream_infer(
         self,

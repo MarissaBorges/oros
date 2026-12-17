@@ -1127,78 +1127,102 @@ def vault_note_v2(request):
         if request.method == "DELETE":
             if not relative_path:
                 return JsonResponse({"error": "path is required."}, status=400)
-            # AUD-01 + OROS-TASK-LIFECYCLE-01: bind deletion approval to Task + args digest.
-            guardian = Guardian()
-            approval_id = str(payload.get("approval_id", "")).strip()
-            action, resource = "delete vault note", relative_path
-            is_real_guardian = Guardian is _REAL_VAULT_GUARDIAN and type(guardian) is _REAL_VAULT_GUARDIAN
-            handler_name = "vault_operation"
-            handler_args = {"op": "delete", "path": relative_path}
-            if approval_id:
-                row = guardian.get(approval_id) if (is_real_guardian and hasattr(guardian, "get")) else None
-                expected_digest = (
-                    canonical_args_digest(handler_name, handler_args, resource)[1]
-                    if (is_real_guardian and row and row.get("args_sha256"))
-                    else None
-                )
-                consumed = (
-                    guardian.consume_approved(
-                        approval_id,
-                        action,
-                        resource,
-                        task_id=row.get("task_id") if row else None,
-                        args_sha256=expected_digest,
+            from backend.observability.tracing import traced_endpoint
+
+            with traced_endpoint(
+                "vault",
+                "vault.delete",
+                component="vault_bridge",
+                input_summary=relative_path,
+                attributes={"path": relative_path},
+            ) as vsp:
+                # AUD-01 + OROS-TASK-LIFECYCLE-01: bind deletion approval to Task + args digest.
+                guardian = Guardian()
+                approval_id = str(payload.get("approval_id", "")).strip()
+                action, resource = "delete vault note", relative_path
+                is_real_guardian = Guardian is _REAL_VAULT_GUARDIAN and type(guardian) is _REAL_VAULT_GUARDIAN
+                handler_name = "vault_operation"
+                handler_args = {"op": "delete", "path": relative_path}
+                if approval_id:
+                    row = guardian.get(approval_id) if (is_real_guardian and hasattr(guardian, "get")) else None
+                    expected_digest = (
+                        canonical_args_digest(handler_name, handler_args, resource)[1]
+                        if (is_real_guardian and row and row.get("args_sha256"))
+                        else None
                     )
-                    if is_real_guardian
-                    else guardian.consume_approved(approval_id, action, resource)
-                )
-                if consumed:
-                    authorization = {
-                        "id": approval_id,
-                        "task_id": row.get("task_id") if row else None,
-                        "status": "consumed",
-                        "allowed": True,
-                    }
+                    consumed = (
+                        guardian.consume_approved(
+                            approval_id,
+                            action,
+                            resource,
+                            task_id=row.get("task_id") if row else None,
+                            args_sha256=expected_digest,
+                        )
+                        if is_real_guardian
+                        else guardian.consume_approved(approval_id, action, resource)
+                    )
+                    if consumed:
+                        authorization = {
+                            "id": approval_id,
+                            "task_id": row.get("task_id") if row else None,
+                            "status": "consumed",
+                            "allowed": True,
+                        }
+                    elif guardian.classify(action, resource) == 0:
+                        authorization = guardian.authorize(action, resource)
+                    else:
+                        authorization = {"id": approval_id, "status": "pending", "allowed": False}
                 elif guardian.classify(action, resource) == 0:
                     authorization = guardian.authorize(action, resource)
+                elif is_real_guardian:
+                    from .runtime.background.task_approval_lifecycle import request_task_approval
+
+                    authorization = request_task_approval(
+                        action=action,
+                        resource=resource,
+                        handler_name=handler_name,
+                        handler_args=handler_args,
+                        origin="vault",
+                        title=f"Excluir nota do Vault: {relative_path}",
+                        guardian=guardian,
+                    )
                 else:
-                    authorization = {"id": approval_id, "status": "pending", "allowed": False}
-            elif guardian.classify(action, resource) == 0:
-                authorization = guardian.authorize(action, resource)
-            elif is_real_guardian:
-                from .runtime.background.task_approval_lifecycle import request_task_approval
+                    authorization = guardian.authorize(action, resource)
+                if not authorization["allowed"]:
+                    if isinstance(vsp, dict):
+                        vsp["status"] = "awaiting_approval"
+                    return JsonResponse(
+                        {"ok": False, "requires_approval": True, "approval": authorization},
+                        status=202,
+                    )
+                res = svc.trash_note(relative_path)
+                if is_real_guardian and authorization.get("task_id"):
+                    from .views import _complete_inline_task
 
-                authorization = request_task_approval(
-                    action=action,
-                    resource=resource,
-                    handler_name=handler_name,
-                    handler_args=handler_args,
-                    origin="vault",
-                    title=f"Excluir nota do Vault: {relative_path}",
-                    guardian=guardian,
-                )
-            else:
-                authorization = guardian.authorize(action, resource)
-            if not authorization["allowed"]:
-                return JsonResponse(
-                    {"ok": False, "requires_approval": True, "approval": authorization},
-                    status=202,
-                )
-            res = svc.trash_note(relative_path)
-            if is_real_guardian and authorization.get("task_id"):
-                from .views import _complete_inline_task
-
-                _complete_inline_task(authorization.get("task_id"), source="vault_delete", outcome=res)
-            return JsonResponse(res)
+                    _complete_inline_task(authorization.get("task_id"), source="vault_delete", outcome=res)
+                if isinstance(vsp, dict):
+                    vsp["attributes"]["output_summary"] = f"trashed:{relative_path}"
+                return JsonResponse(res)
         relative_path = str(payload.get("path", relative_path)).strip()
         if not relative_path:
             return JsonResponse({"error": "path is required."}, status=400)
         content = str(payload.get("content", ""))
         mode = str(payload.get("mode", "write"))
         create_only = request.method == "POST" and ("overwrite" in payload) and not bool(payload.get("overwrite"))
-        res = svc.write_note(relative_path, content, create_only=create_only, mode=mode)
-        status_code = 201 if request.method == "POST" else 200
-        return JsonResponse(res, status=status_code)
+        from backend.observability.tracing import traced_endpoint
+
+        with traced_endpoint(
+            "vault",
+            "vault.write",
+            component="vault_bridge",
+            input_summary=relative_path,
+            attributes={"path": relative_path, "mode": mode, "create_only": create_only},
+        ) as vsp:
+            res = svc.write_note(relative_path, content, create_only=create_only, mode=mode)
+            if isinstance(vsp, dict):
+                vsp["attributes"]["output_summary"] = f"wrote:{relative_path}"
+            status_code = 201 if request.method == "POST" else 200
+            return JsonResponse(res, status=status_code)
     except Exception as exc:
         return _error_response(exc)
 

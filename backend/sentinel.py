@@ -592,6 +592,41 @@ def run_proactive_maintenance(
     """
     _approvals = dict(approvals or {})
     """Resolve safe local maintenance visibly in a floating terminal without passwordless sudo."""
+    from backend.observability.tracing import traced_endpoint
+
+    with traced_endpoint(
+        "sentinel",
+        "sentinel.maintenance",
+        component="sentinel",
+        input_summary="proactive_maintenance",
+    ) as sp:
+        res = _run_proactive_maintenance_impl(
+            snap,
+            on_event=on_event,
+            allow_visible_terminal=allow_visible_terminal,
+            approval_id=approval_id,
+            approvals=_approvals,
+        )
+        if isinstance(sp, dict):
+            sp["attributes"].update({
+                "enabled": res.get("enabled", True),
+                "actions_count": len(res.get("actions") or []),
+                "resolved_actions": res.get("resolved_actions") or [],
+                "pending_actions": res.get("pending_actions") or [],
+                "output_summary": f"actions={len(res.get('actions') or [])}, pending={len(res.get('pending_actions') or [])}",
+            })
+        return res
+
+
+def _run_proactive_maintenance_impl(
+    snap: dict | None = None,
+    *,
+    on_event: Callable[[dict[str, Any]], None] | None = None,
+    allow_visible_terminal: bool = True,
+    approval_id: str = "",
+    approvals: dict[str, str] | None = None,
+) -> dict:
+    _approvals = dict(approvals or {})
     base_snap = snap or snapshot()
     if os.getenv("OROS_PROACTIVE_MAINTENANCE", "1").strip().lower() in {"0", "false", "no"}:
         return {

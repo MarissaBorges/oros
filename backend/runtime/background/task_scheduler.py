@@ -134,6 +134,12 @@ class BackgroundExecutionRuntime:
             meta["handler_args"] = dict(handler_args)
         if clean_dedup is not None:
             meta["dedup_key"] = clean_dedup
+        if "_trace" not in meta:
+            from backend.observability.tracing import get_trace_carrier
+
+            carrier = get_trace_carrier()
+            if carrier:
+                meta["_trace"] = carrier
 
         enriched = task.model_copy(update={"metadata": meta})
         created = self.supervisor.orchestrator.create_task(enriched)

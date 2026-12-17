@@ -15,6 +15,11 @@ from backend.contracts.common import BaseContract
 from backend.contracts.policies import PermissionLevel
 from backend.contracts.tasks import Task, TaskState
 from backend.guardian import Guardian, canonical_args_digest
+from backend.observability.tracing import (
+    get_active_tracer,
+    get_trace_carrier,
+    restore_trace_context,
+)
 
 
 class VaultOperationArgs(BaseContract):
@@ -177,6 +182,7 @@ def request_task_approval(
                     "deduplicated": True,
                 }
 
+        trace_carrier = get_trace_carrier()
         task = Task(
             description=title or action,
             origin=origin,
@@ -191,6 +197,7 @@ def request_task_approval(
                 "conversation_id": conversation_id,
                 "handler_permission": outcome.permission.value,
                 "args_sha256": args_sha256,
+                **({"_trace": trace_carrier} if trace_carrier else {}),
             },
         )
         created_task, _ = runtime.create_awaiting_approval_task(
@@ -225,6 +232,14 @@ def request_task_approval(
             created_task.id,
             {"guardian_id": auth["id"], "expires_at": auth.get("expires_at")},
         )
+        tracer = get_active_tracer()
+        if tracer is not None and trace_carrier.get("trace_id"):
+            tracer.update_trace(
+                trace_carrier["trace_id"],
+                status="awaiting_approval",
+                task_id=created_task.id,
+                approval_id=auth["id"],
+            )
         return {**auth, "task_id": created_task.id}
 
 
@@ -340,6 +355,29 @@ def approve_and_enqueue_task(
             pass
         return {"ok": False, "error": "Fila não aceitou a tarefa"}, 409
 
+    tracer = get_active_tracer()
+    trace_carrier = dict(task.metadata.get("_trace") or {})
+    with restore_trace_context(trace_carrier):
+        if tracer is not None and trace_carrier.get("trace_id"):
+            with tracer.span(
+                "guardian.approved",
+                component="runtime.task_approval_lifecycle",
+                task_id=task.id,
+                approval_id=record_id,
+                attributes={
+                    "approved_by": approved_by,
+                    "gateway_approval_id": gateway_approval_id,
+                    "handler_name": handler_name,
+                },
+            ):
+                pass
+            tracer.update_trace(
+                trace_carrier["trace_id"],
+                status="running",
+                task_id=task.id,
+                approval_id=record_id,
+            )
+
     return {
         "ok": True,
         "id": record_id,
@@ -373,6 +411,24 @@ def reject_or_revoke_task_approval(
                     task_id,
                     reason=f"guardian_{action_type}ed",
                 )
+            if task is not None:
+                tracer = get_active_tracer()
+                trace_carrier = dict(task.metadata.get("_trace") or {})
+                if tracer is not None and trace_carrier.get("trace_id"):
+                    with restore_trace_context(trace_carrier):
+                        with tracer.span(
+                            f"guardian.{action_type}ed",
+                            component="runtime.task_approval_lifecycle",
+                            task_id=task_id,
+                            approval_id=record_id,
+                            attributes={"revoked_by": revoked_by},
+                        ) as sp:
+                            sp["status"] = "cancelled"
+                    tracer.finish_trace(
+                        trace_carrier["trace_id"],
+                        status="cancelled",
+                        output_summary=f"Aprovação {record_id} {action_type}ada por {revoked_by}",
+                    )
         except Exception:
             pass
     return res, 200
@@ -412,6 +468,9 @@ def record_task_outcome_to_origin(app: Any, task: Task) -> None:
         _NOTIFIED_TASK_IDS.add(task.id)
 
     summary = _summarize_task_outcome(task)
+    trace_carrier = dict(task.metadata.get("_trace") or {})
+    trace_id = trace_carrier.get("trace_id")
+    tracer = get_active_tracer()
     cid = task.metadata.get("conversation_id")
     if cid:
         try:
@@ -432,6 +491,7 @@ def record_task_outcome_to_origin(app: Any, task: Task) -> None:
                             "state": task.state.value,
                             "evidences": len(task.evidences),
                             "origin_task_completion": True,
+                            **({"trace_id": trace_id} if trace_id else {}),
                         },
                         ensure_ascii=False,
                     )
@@ -459,7 +519,31 @@ def record_task_outcome_to_origin(app: Any, task: Task) -> None:
                     task.session_id,
                     "assistant",
                     summary,
-                    metadata={"task_id": task.id, "origin_task_completion": True},
+                    metadata={
+                        "task_id": task.id,
+                        "origin_task_completion": True,
+                        **({"trace_id": trace_id} if trace_id else {}),
+                    },
                 )
         except Exception:
             pass
+
+    if tracer is not None and trace_id:
+        with restore_trace_context(trace_carrier):
+            with tracer.span(
+                "task.outcome_delivered",
+                component="runtime.task_approval_lifecycle",
+                task_id=task.id,
+                attributes={"state": task.state.value, "summary": summary, "conversation_id": cid},
+            ):
+                pass
+        final_status = "completed" if task.state == TaskState.COMPLETED else "failed"
+        verif_status = "verified" if task.state == TaskState.COMPLETED and task.evidences else (
+            "failed" if task.state == TaskState.FAILED else "unverified"
+        )
+        tracer.finish_trace(
+            trace_id,
+            status=final_status,
+            verification_status=verif_status,
+            output_summary=summary,
+        )

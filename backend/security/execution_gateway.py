@@ -27,6 +27,14 @@ class ActionOutcome:
     observed_result: str
     goal_met: bool
     side_effects: tuple[str, ...] = ()
+    verification_status: str | None = None
+    observed_effect: str | None = None
+
+    @property
+    def resolved_verification_status(self) -> str:
+        if self.verification_status is not None:
+            return self.verification_status
+        return "verified" if self.success else "failed"
 
 
 @dataclass(frozen=True)
@@ -49,6 +57,8 @@ class GatewayResult:
     approval_id: str | None = None
     evidence_id: str | None = None
     observed_result: str | None = None
+    verification_status: str = "not_applicable"
+    observed_effect: str | None = None
 
 
 class ExecutionGateway:
@@ -121,6 +131,59 @@ class ExecutionGateway:
     ) -> GatewayResult:
         if not task_id.strip():
             raise ValueError("Task ID is required for audited execution")
+        from contextlib import nullcontext
+        from backend.observability.tracing import get_active_tracer
+
+        tracer = get_active_tracer()
+        span_cm = (
+            tracer.span(
+                f"gateway.{name}",
+                component="security.execution_gateway",
+                task_id=task_id,
+                approval_id=approval_id,
+                tool_call_id=call_id,
+                attributes={"action": name, "arguments": dict(args), "specialist": specialist},
+            )
+            if tracer is not None
+            else nullcontext(None)
+        )
+        with span_cm as gw_span:
+            res = self._execute_impl(
+                name,
+                args,
+                task_id=task_id,
+                approval_id=approval_id,
+                call_id=call_id,
+                specialist=specialist,
+            )
+            if isinstance(gw_span, dict):
+                gw_span["approval_id"] = res.approval_id
+                gw_span["status"] = (
+                    "error" if res.status in ("failed", "blocked")
+                    else ("awaiting_approval" if res.status == "awaiting_approval" else "ok")
+                )
+                gw_span["attributes"].update({
+                    "action_ref": res.action_ref,
+                    "status": res.status,
+                    "reason": res.reason,
+                    "evidence_id": res.evidence_id,
+                    "approval_id": res.approval_id,
+                    "verification_status": res.verification_status,
+                    "observed_effect": res.observed_effect,
+                    "observed_result": res.observed_result,
+                })
+            return res
+
+    def _execute_impl(
+        self,
+        name: str,
+        args: dict[str, Any],
+        *,
+        task_id: str,
+        approval_id: str | None = None,
+        call_id: str | None = None,
+        specialist: str | None = None,
+    ) -> GatewayResult:
         action_ref = make_id("act")
         extra_log: dict[str, Any] = {}
         if call_id:
@@ -213,6 +276,7 @@ class ExecutionGateway:
                 "failed", action_ref, "Execution failed without a verifiable result"
             )
 
+        verif_status = outcome.resolved_verification_status
         self.logs.record(
             component="security.execution_gateway",
             action=name,
@@ -223,6 +287,8 @@ class ExecutionGateway:
                 "return_received": True,
                 "success": outcome.success,
                 "goal_met": outcome.goal_met,
+                "verification_status": verif_status,
+                **({"observed_effect": outcome.observed_effect} if outcome.observed_effect else {}),
                 "side_effects": list(outcome.side_effects),
                 **extra_log,
             },
@@ -235,6 +301,8 @@ class ExecutionGateway:
             success=outcome.success,
             goal_met=outcome.goal_met,
             side_effects=outcome.side_effects,
+            verification_status=verif_status,
+            observed_effect=outcome.observed_effect,
         )
         assessment = self.evidence.assess(task_id=task_id, action_ref=action_ref)
         return GatewayResult(
@@ -243,6 +311,8 @@ class ExecutionGateway:
             assessment.reason,
             evidence_id=evidence.id,
             observed_result=outcome.observed_result,
+            verification_status=verif_status,
+            observed_effect=outcome.observed_effect,
         )
 
     def record_rejected_call(
@@ -293,12 +363,17 @@ class ExecutionGateway:
         status_map = {
             "completed": ToolCallStatus.COMPLETED,
             "partially_completed": ToolCallStatus.PARTIALLY_COMPLETED,
+            "unverified": ToolCallStatus.UNVERIFIED,
             "awaiting_approval": ToolCallStatus.AWAITING_APPROVAL,
             "blocked": ToolCallStatus.BLOCKED,
             "failed": ToolCallStatus.FAILED,
         }
         status = status_map.get(gw_result.status, ToolCallStatus.FAILED)
-        allowed = status in (ToolCallStatus.COMPLETED, ToolCallStatus.PARTIALLY_COMPLETED)
+        allowed = status in (
+            ToolCallStatus.COMPLETED,
+            ToolCallStatus.PARTIALLY_COMPLETED,
+            ToolCallStatus.UNVERIFIED,
+        )
         decoded_result: Any = gw_result.observed_result
         if gw_result.observed_result is not None:
             try:
@@ -316,5 +391,7 @@ class ExecutionGateway:
             evidence_id=gw_result.evidence_id,
             result=decoded_result if allowed else None,
             observed_result=gw_result.observed_result,
+            verification_status=gw_result.verification_status,
+            observed_effect=gw_result.observed_effect,
             error=None if allowed else gw_result.reason,
         )

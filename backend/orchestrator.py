@@ -8,6 +8,7 @@ import re
 import subprocess
 import threading
 import time
+from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -42,6 +43,7 @@ from backend.contracts.models import ModelMessage, ModelProfile
 from backend.contracts.events import Event, StandardEventType
 from backend.contracts.policies import PermissionLevel
 from backend.cognition.engine import CognitiveEngine
+from backend.observability.tracing import current_trace_context, get_active_tracer, trace_scope
 from backend.cognition.context_engine import ContextEngine, ContextItem
 from backend.cognition.evaluator import Evaluator
 from backend.cognition.tool_use import ToolDefinition, ToolObservation, ToolRegistry
@@ -247,6 +249,15 @@ class _LegacyToolRegistry(ToolRegistry):
             if auth.get('blocked'):
                 _publish_adapter_event(StandardEventType.COGNITION_TOOL_ENDED,
                                        {"tool": name, "ok": False}, "tool_done")
+                tracer = get_active_tracer()
+                if tracer is not None:
+                    with tracer.span(
+                        "guardian.blocked",
+                        component="security.guardian",
+                        approval_id=auth.get("id"),
+                        attributes={"tool": name, "action": action, "reason": auth.get("reason")},
+                    ) as g_sp:
+                        g_sp["status"] = "error"
                 return ToolObservation(name, False, error=auth.get('reason') or 'Blocked by Guardian policy',
                                        status='blocked')
             if not auth['allowed']:
@@ -259,6 +270,21 @@ class _LegacyToolRegistry(ToolRegistry):
                             callback({'type': 'approval_required', 'approval': auth, 'tool': name})
                         except Exception:
                             pass
+                tracer = get_active_tracer()
+                if tracer is not None:
+                    with tracer.span(
+                        "guardian.approval_requested",
+                        component="security.guardian",
+                        task_id=auth.get("task_id"),
+                        approval_id=auth.get("id"),
+                        attributes={
+                            "tool": name,
+                            "action": action,
+                            "risk_level": auth.get("risk_level"),
+                            "reason": auth.get("reason"),
+                        },
+                    ) as g_sp:
+                        g_sp["status"] = "awaiting_approval"
                 _publish_adapter_event(StandardEventType.COGNITION_TOOL_ENDED,
                                        {"tool": name, "ok": False}, "tool_done")
                 return ToolObservation(name, False, error='Guardian approval required',
@@ -333,6 +359,7 @@ def _ensure_oros_components() -> None:
             providers=providers,
             inference_manager=app.inference_runtime.inference_manager,
             consumption_manager=app.inference_runtime.consumption_manager,
+            metrics_collector=app.metrics,
         )
         gateway = app.execution_gateway
         tool_registry = _LegacyToolRegistry(policy_manager, gateway=gateway)
@@ -1617,6 +1644,59 @@ def run_orchestrator(
     session_id: str | None = None,
 ) -> dict[str, Any]:
     """Execute a full OROS turn using CognitiveEngine + local Ollama (InferenceRuntime)."""
+    tracer = get_active_tracer()
+    own_trace_id: str | None = None
+    active_ctx = current_trace_context()
+    if tracer is not None and not active_ctx.trace_id:
+        own_trace_id = tracer.start_trace(
+            channel=origin or "orchestrator",
+            origin=origin,
+            title=question[:140],
+            input_summary=question,
+            conversation_id=conversation_id,
+            session_id=session_id,
+        )
+    trace_cm = (
+        trace_scope(
+            trace_id=own_trace_id or active_ctx.trace_id,
+            channel=active_ctx.channel or origin or "orchestrator",
+            origin=active_ctx.origin or origin,
+            conversation_id=conversation_id if conversation_id is not None else active_ctx.conversation_id,
+            session_id=session_id or active_ctx.session_id,
+        )
+        if tracer is not None
+        else nullcontext()
+    )
+
+    with trace_cm:
+        return _run_orchestrator_inner(
+            question=question, history=history, voice_mode=voice_mode, model=model,
+            on_event=on_event, research_sources=research_sources,
+            research_semantics=research_semantics,
+            research_search_callback=research_search_callback,
+            research_retrieve_callback=research_retrieve_callback,
+            origin=origin, conversation_id=conversation_id, session_id=session_id,
+            tracer=tracer, own_trace_id=own_trace_id,
+        )
+
+
+def _run_orchestrator_inner(
+    *,
+    question: str,
+    history: list[dict[str, Any]] | None,
+    voice_mode: bool,
+    model: str,
+    on_event: Callable[[dict[str, Any]], None] | None,
+    research_sources: list[dict] | None,
+    research_semantics: str,
+    research_search_callback: Callable[[str], dict[str, Any]] | None,
+    research_retrieve_callback: Callable[[str], list[dict]] | None,
+    origin: str,
+    conversation_id: int | None,
+    session_id: str | None,
+    tracer: Any,
+    own_trace_id: str | None,
+) -> dict[str, Any]:
     started = time.perf_counter()
     steps: list[dict[str, str]] = []
     tools_used: list[dict[str, Any]] = []
@@ -1667,17 +1747,42 @@ def run_orchestrator(
         )
         _emit("done", payload)
         return payload
-    sources = search_sources(question, limit=4)
-    research_sources = research_sources if research_sources is not None else []
-    citations = [
-        {"title": item["title"], "path": item["path"], "url": item.get("url") or None, "score": item["score"]}
-        for item in sources
-    ]
-    citations = [
-        {"title": s["title"], "path": s["url"], "url": s["url"],
-         "source": s.get("source", "research"), "score": s.get("score", 0)}
-        for s in research_sources
-    ] + citations
+    ctx_span_cm = (
+        tracer.span(
+            "orchestrator.context_retrieval",
+            component="orchestrator",
+            attributes={"question": normalized_question, "voice_mode": voice_mode},
+        )
+        if tracer is not None
+        else nullcontext(None)
+    )
+    with ctx_span_cm as ctx_span:
+        sources = search_sources(question, limit=4)
+        research_sources = research_sources if research_sources is not None else []
+        citations = [
+            {"title": item["title"], "path": item["path"], "url": item.get("url") or None, "score": item["score"]}
+            for item in sources
+        ]
+        citations = [
+            {"title": s["title"], "path": s["url"], "url": s["url"],
+             "source": s.get("source", "research"), "score": s.get("score", 0)}
+            for s in research_sources
+        ] + citations
+        live_grounding, grounded_tools = _gather_live_grounding(normalized_question, on_event=on_event)
+        tools_used.extend(grounded_tools)
+        all_tools = build_oros_tools()
+        selected_tools = select_tools_for_query(normalized_question, all_tools)
+        grounded_names = {t["name"] for t in grounded_tools} - {"system_health"}
+        tools = [t for t in selected_tools if t.spec.name not in grounded_names]
+        if research_sources and research_retrieve_callback is not None:
+            tools.append(ResearchDocumentsTool(research_retrieve_callback))
+        if isinstance(ctx_span, dict):
+            ctx_span["attributes"].update({
+                "rag_sources": [{"title": s.get("title"), "path": s.get("path"), "score": s.get("score")} for s in sources],
+                "research_sources_count": len(research_sources),
+                "grounded_tools": [t.get("name") for t in grounded_tools],
+                "offered_tools": [t.spec.name for t in tools],
+            })
 
     def _fallback_prompt() -> str:
         # Fase F: UM construtor só — o prompt principal (persona/grounding/RAG/
@@ -1777,18 +1882,7 @@ def run_orchestrator(
 
     # OROS-LEAN-02 (Fase A): _guardian_gate removido — nunca era chamado.
     # O gate efetivo é _LegacyToolRegistry.execute + ExecutionGateway (Fase G).
-    live_grounding, grounded_tools = _gather_live_grounding(normalized_question, on_event=on_event)
-    tools_used.extend(grounded_tools)
-
-    all_tools = build_oros_tools()
-    selected_tools = select_tools_for_query(normalized_question, all_tools)
-    # Fase D: decisão única — remove só o que o grounding já respondeu.
-    # `system_health` PERMANECE selecionada (manutenção ativa via ferramenta);
-    # as demais grounded (tempo/projetos/janelas) saem para não gastar loop.
-    grounded_names = {t["name"] for t in grounded_tools} - {"system_health"}
-    tools = [t for t in selected_tools if t.spec.name not in grounded_names]
-    if research_sources and research_retrieve_callback is not None:
-        tools.append(ResearchDocumentsTool(research_retrieve_callback))
+    # (live_grounding e tools selecionados acima dentro de orchestrator.context_retrieval)
 
     system_prompt = _build_system_prompt(
         voice_mode=voice_mode,
@@ -1833,7 +1927,7 @@ def run_orchestrator(
         or (_cognitive_engine is not None and _cognitive_engine is not _components.cognitive_engine)
     )
 
-    def _run_cognitive_answer() -> tuple[str, int]:
+    def _run_cognitive_answer() -> tuple[str, int, dict[str, Any], str | None, str | None]:
         cog_result = _engine.answer(
             normalized_question,
             history=model_messages,
@@ -1843,16 +1937,22 @@ def run_orchestrator(
         )
         ans = (cog_result.answer or "").strip()
         for obs in cog_result.observations:
-            tools_used.append({
+            entry: dict[str, Any] = {
                 "name": obs.name,
                 "ok": bool(obs.allowed and obs.status == "completed"),
                 "status": obs.status,
                 "error": obs.error,
-            })
+            }
+            if getattr(obs, "verification_status", None) == "unverified":
+                entry["verification_status"] = "unverified"
+            tools_used.append(entry)
         failed = [obs for obs in cog_result.observations if obs.status == "failed"]
         if failed and not any(obs.name in ans for obs in failed):
             ans = f"{ans}\n\nA ferramenta {failed[0].name} falhou: {failed[0].error or 'execução não concluída'}.".strip()
-        return ans, max(1, (_current_call_ctx.get() or {}).get("turns", 1))
+        cog_usage = dict(getattr(cog_result, "usage", None) or {})
+        cog_model = getattr(cog_result, "model_name", None)
+        cog_provider = getattr(cog_result, "provider_name", None)
+        return ans, max(1, (_current_call_ctx.get() or {}).get("turns", 1)), cog_usage, cog_model, cog_provider
 
     try:
         _engine = _cognitive_engine if _cognitive_engine is not None else _components.cognitive_engine
@@ -1909,8 +2009,8 @@ def run_orchestrator(
                     call_ctx["api_provider"] = cand_provider
                     call_ctx["model_name"] = cand_model
                     try:
-                        answer, turns = _run_cognitive_answer()
-                        chosen_model = f"{cand_provider}:{cand_model}"
+                        answer, turns, usage, cog_model, cog_provider = _run_cognitive_answer()
+                        chosen_model = f"{cog_provider or cand_provider}:{cog_model or cand_model}"
                         runtime_label = "litellm"
                         cloud_succeeded = True
                         break
@@ -1933,8 +2033,9 @@ def run_orchestrator(
                 call_ctx.pop("preferred_runtime", None)
                 call_ctx.pop("api_provider", None)
                 call_ctx["model_name"] = chosen_model
-                answer, turns = _run_cognitive_answer()
-                usage = {}
+                answer, turns, usage, cog_model, _ = _run_cognitive_answer()
+                if cog_model:
+                    chosen_model = cog_model
     except Exception as exc:
         # Graceful fallback to direct Ollama /api/chat without tools if a model
         # does not support function calling (e.g., deepseek-r1:1.5b) or the tool
@@ -1957,6 +2058,37 @@ def run_orchestrator(
     if not answer and not error:
         answer = "A resposta veio vazia. Pode repetir ou reformular?"
     answer = _enforce_service_action_evidence(normalized_question, answer, tools_used)
+    unverified_tools = [t for t in tools_used if t.get("verification_status") == "unverified"]
+    failed_tools = [t for t in tools_used if t.get("status") == "failed"]
+    blocked_tools = [t for t in tools_used if t.get("status") == "blocked"]
+    awaiting_tools = [t for t in tools_used if t.get("status") == "awaiting_approval"]
+    if pending_approvals or awaiting_tools:
+        ref = pending_approvals[0] if pending_approvals else {}
+        aid = ref.get("id") or (awaiting_tools[0].get("approval_id") if awaiting_tools else None) or ""
+        tid = ref.get("task_id") or ""
+        tname = ref.get("tool_name") or (awaiting_tools[0]["name"] if awaiting_tools else "ação")
+        low = answer.casefold()
+        contradicts = any(
+            p in low for p in ("não tenho acesso", "não está disponível", "não posso executar", "não consigo executar", "concluíd", "executad")
+        )
+        if contradicts or ("aprova" not in low and "tasks" not in low):
+            details = f"aprovação {str(aid)[:8]}" if aid else "aprovação em Tasks"
+            task_note = f" (Task {tid})" if tid else ""
+            answer = (
+                f"A ação `{tname}` foi registrada e aguarda sua {details}{task_note} "
+                "na aba Tasks antes de ser executada."
+            )
+    elif blocked_tools:
+        b = blocked_tools[0]
+        answer = f"A execução de {b['name']} foi bloqueada pela política de segurança: {b.get('error') or 'ação não permitida'}."
+    elif unverified_tools:
+        names = ", ".join(t["name"] for t in unverified_tools)
+        answer = (
+            f"Solicitei a execução de {names}, porém o efeito real não pôde ser verificado "
+            "independentemente na sessão atual. Verifique a aba Atividades para detalhes."
+        )
+    elif failed_tools and not any(t["name"] in answer for t in failed_tools):
+        answer = f"A execução de {failed_tools[0]['name']} falhou: {failed_tools[0].get('error') or 'erro não detalhado'}."
     answer = polish_oros_answer(answer)
 
     latency_ms = int((time.perf_counter() - started) * 1000)
@@ -1965,6 +2097,7 @@ def run_orchestrator(
         "detail": f"{turns} turno(s), {len(tools_used)} ferramenta(s), {latency_ms} ms.",
     })
 
+    active_trace_id = current_trace_context().trace_id
     payload = _payload(
         answer=answer,
         sources=citations,
@@ -1974,6 +2107,22 @@ def run_orchestrator(
         usage=usage,
         latency_ms=latency_ms,
         error=error,
+        **({"trace_id": active_trace_id} if active_trace_id else {}),
     )
+    if tracer is not None and own_trace_id:
+        if pending_approvals:
+            tracer.update_trace(
+                own_trace_id,
+                status="awaiting_approval",
+                task_id=pending_approvals[0].get("task_id"),
+                approval_id=pending_approvals[0].get("id"),
+                output_summary=answer,
+            )
+        elif error:
+            tracer.finish_trace(own_trace_id, status="failed", output_summary=answer, error=error)
+        elif unverified_tools:
+            tracer.finish_trace(own_trace_id, status="unverified", verification_status="unverified", output_summary=answer)
+        else:
+            tracer.finish_trace(own_trace_id, status="completed", verification_status="not_applicable", output_summary=answer)
     _emit("done", payload)
     return payload
