@@ -28,6 +28,7 @@ from .v023_spector_company_enrichment import MIGRATION_V023
 from .v024_spector_website_reviews import MIGRATION_V024
 from .v025_spector_business_evidence import MIGRATION_V025
 from .v026_spector_google_places_quota import MIGRATION_V026
+from .v027_observability_traces import MIGRATION_V027
 
 ALL_MIGRATIONS = [
     MIGRATION_V001,
@@ -56,6 +57,7 @@ ALL_MIGRATIONS = [
     MIGRATION_V024,
     MIGRATION_V025,
     MIGRATION_V026,
+    MIGRATION_V027,
 ]
 
 __all__ = [

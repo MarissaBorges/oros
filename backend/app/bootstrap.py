@@ -1057,10 +1057,26 @@ def create_application(
         event_bus=event_bus,
         logger=logger.with_context(component="model_lifecycle"),
     )
+    def _current_exec_config() -> dict[str, Any]:
+        c = config_manager.get()
+        return {
+            "execution_mode": getattr(getattr(c, "intelligence", None), "execution_mode", None),
+            "routing_strategy": getattr(getattr(c, "routing", None), "strategy", None),
+            "offline_mode": getattr(c, "offline_mode", None),
+            "default_profile": getattr(c, "default_profile", None),
+        }
+
     tracer = ExecutionTracer(
         log_dir=resolved_logs,
+        db=db,
+        event_bus=event_bus,
         logger=logger.with_context(component="tracer"),
+        execution_config=_current_exec_config(),
+        config_provider=_current_exec_config,
     )
+    from backend.observability.tracing import register_active_tracer
+
+    register_active_tracer(tracer)
     evidence_auditor = EvidenceAuditor(
         tasks=repos.tasks,
         evidences=repos.evidences,
@@ -1154,6 +1170,9 @@ def get_application() -> OrosApplication:
 def reset_application() -> None:
     """Stop and clear the cached singleton (primarily for test isolation)."""
     global _APP_SINGLETON
+    from backend.observability.tracing import register_active_tracer
+
+    register_active_tracer(None)
     with _APP_LOCK:
         if _APP_SINGLETON is not None:
             _APP_SINGLETON.stop()

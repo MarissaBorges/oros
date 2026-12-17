@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,17 +23,53 @@ _SENSITIVE_KEY_TOKENS = (
     "password",
     "token",
     "authorization",
+    "auth_header",
+    "private_key",
+    "client_secret",
 )
+
+_INLINE_SECRET_RE = re.compile(
+    r"(?i)("
+    r"Bearer\s+[A-Za-z0-9._~+/=-]{8,}"
+    r"|Basic\s+[A-Za-z0-9+/=]{8,}"
+    r"|sk-[A-Za-z0-9_-]{12,}"
+    r"|gsk_[A-Za-z0-9_-]{12,}"
+    r"|AIza[0-9A-Za-z_-]{16,}"
+    r"|ghp_[A-Za-z0-9]{16,}"
+    r"|xox[baprs]-[A-Za-z0-9-]{12,}"
+    r")"
+)
+_INLINE_KV_SECRET_RE = re.compile(
+    r"(?i)\b(api_key|token|secret|password|authorization)\s*([=:])\s*([^\s,;\"']{6,})"
+)
+
+
+_SAFE_TOKEN_COUNT_KEYS = frozenset({
+    "prompt_tokens",
+    "completion_tokens",
+    "total_tokens",
+    "cached_input_tokens",
+    "max_tokens",
+    "tokens_per_second",
+    "token_count",
+})
+
+
+def _redact_string(text: str) -> str:
+    masked = _INLINE_SECRET_RE.sub("[REDACTED]", text)
+    return _INLINE_KV_SECRET_RE.sub(r"\1\2[REDACTED]", masked)
 
 
 def _redact_value(key: str, value: Any) -> Any:
     lowered = key.casefold()
-    if any(tok in lowered for tok in _SENSITIVE_KEY_TOKENS):
+    if lowered not in _SAFE_TOKEN_COUNT_KEYS and any(tok in lowered for tok in _SENSITIVE_KEY_TOKENS):
         return "[REDACTED]"
     return _redact_obj(value)
 
 
 def _redact_obj(obj: Any) -> Any:
+    if isinstance(obj, str):
+        return _redact_string(obj)
     if isinstance(obj, dict):
         return {str(k): _redact_value(str(k), v) for k, v in obj.items()}
     if isinstance(obj, list):
