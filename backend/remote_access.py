@@ -73,6 +73,11 @@ class RemoteAccessMiddleware:
 
     def __call__(self, request: HttpRequest):
         if _local_request(request):
+            # AUD-02: loopback alone is not trust. A malicious page can POST
+            # text/plain (no preflight) to 127.0.0.1; reject cross-origin
+            # writes here too, not only on the authenticated remote path.
+            if request.method not in {"GET", "HEAD", "OPTIONS"} and not _same_origin(request):
+                return JsonResponse({"ok": False, "error": "Origem inválida."}, status=403)
             request.remote_auth_id = "local"
             return self.get_response(request)
         if request.path in {"/remote-login", "/api/remote-auth/login"}:

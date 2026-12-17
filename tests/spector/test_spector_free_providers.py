@@ -229,3 +229,46 @@ def test_intelligence_models_endpoint_reads_sqlite_overrides(tmp_path, monkeypat
     groups = resp.json()["routing_groups"]
     assert groups["oros-primary"] == ["groq:qwen/qwen3.8-27b", "openrouter:openrouter/free"]
     assert groups["oros-fast"] == ["groq:openai/gpt-oss-20b"]
+
+
+def test_spector_companies_lookup_resolves_favorite_ids(tmp_path, monkeypatch):
+    from backend.spector import views as spector_views
+    from backend.spector.models import Company
+
+    db_path = tmp_path / "spector_lookup.sqlite3"
+    app = create_application(db_path=db_path, legacy_json_path=None, auto_start=True, recover_on_start=False)
+    try:
+        monkeypatch.setattr(spector_views, "get_application", lambda: app)
+        repo = app.spector_repository
+        saved = []
+        for idx in range(30):
+            c = Company(
+                legal_name=f"Empresa Teste {idx} LTDA",
+                trade_name=f"Empresa {idx}",
+                city="Catalão",
+                state="GO",
+                maps_url=f"https://maps.example.org/{idx}",
+            )
+            repo.save(c)
+            saved.append(c)
+
+        client = Client(HTTP_HOST="localhost")
+        resp = client.post(
+            "/api/spector/companies/lookup",
+            data=json.dumps({
+                "ids": [
+                    saved[0].id,
+                    "https://maps.example.org/5",
+                    "Empresa 12",
+                    "inexistente",
+                ]
+            }),
+            content_type="application/json",
+        )
+        assert resp.status_code == 200, resp.content
+        body = resp.json()
+        assert body["ok"] is True
+        found_ids = {item["company_id"] for item in body["companies"]}
+        assert found_ids == {saved[0].id, saved[5].id, saved[12].id}
+    finally:
+        app.stop()

@@ -23,6 +23,7 @@ from litellm.exceptions import (
 from backend.contracts.models import ModelRequest, ModelResponse, ModelUsage
 from backend.contracts.voice import LlmStreamChunk
 from backend.infrastructure.models.provider import ModelProviderError, StreamingModelProvider
+from backend.intelligence.credentials.crypto import MasterKeyError
 from backend.intelligence.providers.adapter import (
     ExecutionError,
     ModelExecutionAdapter,
@@ -72,11 +73,14 @@ class LiteLLMAdapter(ModelExecutionAdapter, StreamingModelProvider):
             if provider is not None:
                 if provider.status != "available":
                     raise LiteLLMError(f"Provedor {provider_id} indisponível")
-                if hasattr(self._credentials, "active_keys_for_provider"):
-                    keys = list(self._credentials.active_keys_for_provider(provider_id))
-                else:
-                    single = self._credentials.active_key_for_provider(provider_id)
-                    keys = [single] if single else []
+                try:
+                    if hasattr(self._credentials, "active_keys_for_provider"):
+                        keys = list(self._credentials.active_keys_for_provider(provider_id))
+                    else:
+                        single = self._credentials.active_key_for_provider(provider_id)
+                        keys = [single] if single else []
+                except MasterKeyError as exc:
+                    raise LiteLLMError(f"Credencial de {provider_id} indisponível: {exc}") from exc
         if not keys and provider_id == prefix and (
             provider is None or not self._credentials.list_credentials(provider_id)
         ):
@@ -187,6 +191,7 @@ class LiteLLMAdapter(ModelExecutionAdapter, StreamingModelProvider):
                 chunks = litellm.completion(
                     **self._completion_kwargs(request, api_key_override=key),
                     stream=True,
+                    stream_options={"include_usage": True},
                 )
                 break
             except (RateLimitError, AuthenticationError, ServiceUnavailableError) as exc:
@@ -205,17 +210,29 @@ class LiteLLMAdapter(ModelExecutionAdapter, StreamingModelProvider):
 
         accumulated = ""
         first_ms = None
+        prompt_tokens = 0
+        completion_tokens = 0
         try:
             for chunk in chunks:
                 if cancel_event is not None and cancel_event.is_set():
                     return
+                usage = getattr(chunk, "usage", None)
+                if usage is not None:
+                    p_tok = getattr(usage, "prompt_tokens", None)
+                    c_tok = getattr(usage, "completion_tokens", None)
+                    if p_tok is not None:
+                        prompt_tokens = int(p_tok)
+                    if c_tok is not None:
+                        completion_tokens = int(c_tok)
                 delta = ""
                 try:
                     delta = chunk.choices[0].delta.content or ""
                 except Exception:
                     delta = ""
+                if not delta:
+                    continue
                 accumulated += delta
-                if delta and first_ms is None:
+                if first_ms is None:
                     first_ms = (time.perf_counter() - started) * 1000
                 yield LlmStreamChunk(
                     request_id=request.request_id,
@@ -237,6 +254,8 @@ class LiteLLMAdapter(ModelExecutionAdapter, StreamingModelProvider):
             done=True,
             ttft_ms=first_ms,
             latency_ms=(time.perf_counter() - started) * 1000,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
         )
 
     @staticmethod

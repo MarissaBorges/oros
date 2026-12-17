@@ -41,7 +41,7 @@ DEFAULT_USER_PREFS: dict[str, Any] = {
     "voice": "en-AU-WilliamMultilingualNeural",
     "rate": "+2%",
     "sttModel": "small",
-    "asrEngine": "faster-whisper",
+    "asrEngine": "nemotron",
     "voiceContinuous": True,
     "autoSpeak": True,
 }
@@ -71,7 +71,7 @@ def _sanitize_updates(raw: dict[str, Any]) -> dict[str, Any]:
             continue
         if key == "asrEngine":
             eng = str(value or "").strip().lower()
-            clean[key] = eng if eng in {"faster-whisper", "nemotron"} else "faster-whisper"
+            clean[key] = eng if eng in {"faster-whisper", "nemotron"} else "nemotron"
             continue
         if key == "sttModel":
             model_val = str(value or "").strip().lower()
@@ -180,7 +180,7 @@ def save_user_preferences(
         tmp.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(tmp, USER_PREFS_FILE)
 
-    if sync_voice and ("voice" in sanitized or "rate" in sanitized or "sttModel" in sanitized or replace):
+    if sync_voice and ("voice" in sanitized or "rate" in sanitized or "sttModel" in sanitized or "asrEngine" in sanitized or replace):
         try:
             from .voice import save_voice_config
 
@@ -188,6 +188,7 @@ def save_user_preferences(
                 voice=str(merged["voice"]),
                 rate=str(merged["rate"]),
                 stt_model=str(merged["sttModel"]),
+                asr_engine=str(merged["asrEngine"]),
                 _sync_user=False,
             )
         except Exception:

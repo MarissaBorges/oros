@@ -7,7 +7,7 @@ import tempfile
 from datetime import timedelta
 from pathlib import Path
 
-import requests
+import httpx
 from bs4 import BeautifulSoup
 
 from backend.contracts.common import utc_now
@@ -28,8 +28,8 @@ FETCHED_TEXT: dict[str, str] = {}
 
 
 def fetch(url: str, max_chars: int) -> dict:
-    response = requests.get(url, timeout=15, allow_redirects=False,
-                            headers={"User-Agent": "OROS-F07-validation/1.0"})
+    response = httpx.get(url, timeout=15, follow_redirects=False,
+                         headers={"User-Agent": "OROS-F07-validation/1.0"})
     response.raise_for_status()
     text = BeautifulSoup(response.text, "html.parser").get_text(" ", strip=True)[:max_chars]
     FETCHED_TEXT[url] = text

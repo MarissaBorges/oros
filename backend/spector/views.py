@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from django.core import signing
 from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.views.decorators.csrf import csrf_exempt, csrf_protect, ensure_csrf_cookie
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_POST
 from pydantic import ValidationError
 
 from backend.app.bootstrap import get_application
@@ -970,6 +970,19 @@ def _ensure_manual_campaign(
     return created.id
 
 
+def _format_opportunity_row(row: sqlite3.Row) -> dict:
+    item = dict(row)
+    item["company_name"] = item.get("trade_name") or item.get("legal_name") or "Empresa"
+    item["partners"] = json.loads(item.pop("partners_json", "[]") or "[]")
+    item["social_profiles"] = json.loads(item.pop("social_profiles_json", "{}") or "{}")
+    item["enrichment_sources"] = json.loads(item.pop("enrichment_sources_json", "[]") or "[]")
+    item["field_attributes"] = json.loads(item.pop("field_attributes_json", "{}") or "{}")
+    item["offer_eligible"] = bool(item.get("offer_eligible"))
+    item["recipient"] = item.get("contact_value") or item.get("company_phone") or item.get("company_email") or ""
+    item["status"] = item.get("workflow_state") or item.get("link_status") or "discovered"
+    return item
+
+
 def _build_overview_payload() -> dict:
     app = get_application()
     enabled = _enabled()
@@ -1071,18 +1084,7 @@ def _build_overview_payload() -> dict:
                ORDER BY cc.discovered_at DESC
                LIMIT 25"""
         ).fetchall()
-        recent_opportunities = []
-        for row in opp_rows:
-            item = dict(row)
-            item["company_name"] = item.get("trade_name") or item.get("legal_name") or "Empresa"
-            item["partners"] = json.loads(item.pop("partners_json", "[]") or "[]")
-            item["social_profiles"] = json.loads(item.pop("social_profiles_json", "{}") or "{}")
-            item["enrichment_sources"] = json.loads(item.pop("enrichment_sources_json", "[]") or "[]")
-            item["field_attributes"] = json.loads(item.pop("field_attributes_json", "{}") or "{}")
-            item["offer_eligible"] = bool(item.get("offer_eligible"))
-            item["recipient"] = item.get("contact_value") or item.get("company_phone") or item.get("company_email") or ""
-            item["status"] = item.get("workflow_state") or item.get("link_status") or "discovered"
-            recent_opportunities.append(item)
+        recent_opportunities = [_format_opportunity_row(row) for row in opp_rows]
 
         companies_enriched = int(
             conn.execute(
@@ -1937,3 +1939,71 @@ def bi_metrics(request):
     if error := _local_operator_or_rbac(request, permission="read"):
         return error
     return JsonResponse({"ok": True, "metrics": _bi_runtime().telemetry.snapshot()})
+
+
+@csrf_exempt
+@require_POST
+def companies_lookup(request):
+    """Resolve saved favorite company identifiers (id, maps_url, trade/legal name) from SQLite."""
+    if error := _local_operator_or_rbac(request, permission="read"):
+        return error
+    try:
+        payload = json.loads(request.body or b"{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Corpo JSON inválido."}, status=400)
+    raw_ids = payload.get("ids") if isinstance(payload, dict) else []
+    if not isinstance(raw_ids, list):
+        return JsonResponse({"error": "ids deve ser uma lista."}, status=400)
+    keys = [str(x).strip() for x in raw_ids if str(x or "").strip()][:200]
+    if not keys:
+        return JsonResponse({"ok": True, "companies": []})
+
+    placeholders = ",".join("?" for _ in keys)
+    params = [*keys, *keys, *keys, *keys]
+    sql = f"""
+        SELECT (SELECT cc.campaign_id FROM spector_campaign_company cc
+                WHERE cc.company_id = c.id ORDER BY cc.discovered_at DESC LIMIT 1) AS campaign_id,
+               c.id AS company_id,
+               (SELECT cc.discovered_at FROM spector_campaign_company cc
+                WHERE cc.company_id = c.id ORDER BY cc.discovered_at DESC LIMIT 1) AS discovered_at,
+               (SELECT cc.status FROM spector_campaign_company cc
+                WHERE cc.company_id = c.id ORDER BY cc.discovered_at DESC LIMIT 1) AS link_status,
+               c.legal_name, c.trade_name, c.document_number, c.website, c.address,
+               c.city, c.state, c.phone AS company_phone, c.email AS company_email,
+               c.social_profiles_json,
+               c.company_type, c.legal_nature, c.company_size, c.tax_regime, c.share_capital,
+               c.revenue_info, c.revenue_source, c.employee_count_info, c.employee_count_source,
+               c.owner_full_name, c.partners_json, c.cnae_main, c.cnae_description,
+               c.registration_status, c.founded_at, c.maps_url, c.maps_category,
+               c.enrichment_status, c.enrichment_sources_json,
+               c.maps_rating, c.maps_reviews_count, c.website_status,
+               c.website_checked_at, c.offer_eligible, c.offer_reason,
+               c.field_attributes_json,
+               (SELECT os.state FROM spector_opportunity_state os
+                WHERE os.company_id = c.id ORDER BY os.updated_at DESC LIMIT 1) AS workflow_state,
+               (SELECT ct.id FROM spector_contact ct WHERE ct.company_id = c.id ORDER BY ct.updated_at DESC LIMIT 1) AS contact_id,
+               (SELECT ct.name FROM spector_contact ct WHERE ct.company_id = c.id ORDER BY ct.updated_at DESC LIMIT 1) AS contact_name,
+               (SELECT COALESCE(ct.phone, ct.email) FROM spector_contact ct WHERE ct.company_id = c.id ORDER BY ct.updated_at DESC LIMIT 1) AS contact_value,
+               (SELECT od.id FROM spector_outreach_draft od WHERE od.company_id = c.id ORDER BY od.updated_at DESC LIMIT 1) AS latest_draft_id,
+               (SELECT od.message FROM spector_outreach_draft od WHERE od.company_id = c.id ORDER BY od.updated_at DESC LIMIT 1) AS latest_draft_content,
+               (SELECT od.sent_at FROM spector_outreach_draft od WHERE od.company_id = c.id ORDER BY od.updated_at DESC LIMIT 1) AS latest_draft_sent_at
+        FROM spector_company c
+        WHERE c.id IN ({placeholders})
+           OR c.maps_url IN ({placeholders})
+           OR c.trade_name IN ({placeholders})
+           OR c.legal_name IN ({placeholders})
+        ORDER BY c.updated_at DESC
+    """
+    app = get_application()
+    companies: list[dict] = []
+    seen_ids: set[str] = set()
+    with app.spector_repository.db.connect() as conn:
+        for row in conn.execute(sql, params).fetchall():
+            item = _format_opportunity_row(row)
+            cid = str(item.get("company_id") or "")
+            if cid and cid in seen_ids:
+                continue
+            if cid:
+                seen_ids.add(cid)
+            companies.append(item)
+    return JsonResponse({"ok": True, "companies": companies})
