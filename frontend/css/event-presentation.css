@@ -1,0 +1,53 @@
+.evt-launcher { position: fixed; right: 20px; bottom: 20px; z-index: 8000; border: 1px solid var(--border); border-radius: 999px; padding: 10px 18px; background: var(--surface, var(--bg)); color: var(--text); box-shadow: var(--shadow-md); cursor: pointer; font: inherit; }
+.evt-launcher[hidden] { display: none; }
+.evt-presentation { position: fixed; inset: 5vh 5vw; z-index: 8001; overflow: auto; padding: clamp(20px, 4vw, 44px); border: 1px solid var(--border); border-radius: var(--radius-lg, 24px); background: var(--bg); color: var(--text); box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--bg) 78%, transparent); font: var(--font-body, inherit); }
+.evt-presentation[hidden] { display: none; }
+.evt-presentation header, .evt-presentation nav, .evt-presentation form { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.evt-presentation header { justify-content: space-between; }
+.evt-presentation button, .evt-presentation input { border: 1px solid var(--border); border-radius: var(--radius-md, 9px); padding: 9px 14px; background: var(--surface, var(--bg)); color: inherit; font: inherit; }
+.evt-presentation button { cursor: pointer; }
+.evt-presentation button:disabled { opacity: .45; cursor: default; }
+.evt-presentation :focus-visible, .evt-launcher:focus-visible { outline: 2px solid var(--accent-hex); outline-offset: 3px; }
+.evt-presentation .evt-kicker { color: var(--accent-hex); letter-spacing: .12em; text-transform: uppercase; }
+.evt-presentation .evt-status, .evt-presentation .evt-progress { color: var(--text-soft); }
+.evt-presentation .evt-error { color: var(--danger, #ff8b8b); }
+.evt-scene-indicator { position: absolute; right: 6%; bottom: 7%; z-index: 5; display: flex; align-items: center; justify-content: flex-end; gap: 8px; width: auto; max-width: 48%; height: 20px; margin: 0; padding: 0; border: 0; }
+.evt-scene-segment { display: block; flex: 0 1 19px; min-width: 2px; height: 4px; border-radius: 8px; background: color-mix(in srgb, var(--text-soft) 24%, transparent); transition: width 350ms ease, background 350ms ease, box-shadow 350ms ease; }
+.evt-scene-segment.done { background: color-mix(in srgb, var(--accent-hex) 40%, transparent); }
+.evt-scene-segment.active { flex: 0 0 40px; background: var(--accent-hex); box-shadow: 0 0 12px color-mix(in srgb, var(--accent-hex) 55%, transparent); }
+.evt-scene-segment.next { background: color-mix(in srgb, var(--text-soft) 24%, transparent); }
+.evt-scene { min-height: 32vh; max-height: 55vh; overflow: auto; margin: 20px 0; padding: 24px; border: 1px solid var(--border); border-radius: var(--radius-lg, 18px); background: var(--surface, var(--bg)); }
+html.event-presentation-window, html.event-presentation-window body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+.evt-presentation.evt-presentation-dedicated { inset: 0; display: flex; flex-direction: column; width: 100vw; height: 100vh; height: 100dvh; box-sizing: border-box; overflow: hidden; padding: clamp(16px, 3vmin, 36px); border: 0; border-radius: 0; box-shadow: none; }
+.evt-presentation.evt-presentation-dedicated[hidden] { display: none; }
+.evt-presentation-dedicated .evt-scene { flex: 1 1 auto; min-width: 0; min-height: 0; max-height: none; }
+.evt-presentation-dedicated header, .evt-presentation-dedicated nav { flex: 0 0 auto; }
+.evt-scene h2 { margin-top: 0; font-size: clamp(1.5rem, 3vw, 2.5rem); }
+.evt-scene li { margin: 0 0 18px; }
+.evt-scene a { color: var(--accent-hex); margin-left: 8px; }
+.evt-scene footer { display: flex; gap: 12px; flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) { .evt-presentation, .evt-presentation * { animation: none !important; transition: none !important; } }
+@media (max-width: 600px) { .evt-scene-indicator { gap: 4px; max-width: 42%; } .evt-scene-segment { flex-basis: 12px; } .evt-scene-segment.active { flex-basis: 25px; } }
+.evt-intro { position: fixed; inset: 0; z-index: 8010; display: grid; place-content: center; justify-items: center; gap: 12px; background: var(--bg, #03060d); color: var(--text, #e9f3fc); pointer-events: none; overflow: hidden; }
+.evt-sequence-preview { position: relative; height: 260px; margin: 16px 0; display: grid; place-items: center; border: 1px solid var(--border); border-radius: var(--radius, 12px); overflow: hidden; }
+.evt-intro-preview { position: absolute; inset: 0; z-index: 1; }
+.evt-intro-preview .evt-intro-core { width: 190px; height: 190px; }
+.evt-intro-preview .evt-original-frame { width: 160px; height: 160px; }
+.evt-intro-core { width: min(70vmin, 680px); height: min(70vmin, 680px); }
+.evt-original-frame { position: absolute; left: 50%; top: 50%; width: min(55vmin, 530px); height: min(55vmin, 530px); transform: translate(-50%, -55%); opacity: 0; transition: opacity 500ms ease; }
+.evt-intro-ignited .evt-original-frame { opacity: 1; }
+.evt-intro-ignited .evt-intro-core { opacity: 0; transition: opacity 500ms ease; }
+.evt-intro-bar { width: 260px; height: 28px; }
+.evt-intro p { position: relative; z-index: 2; letter-spacing: .18em; text-transform: uppercase; }
+.evt-intro-particle { position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; border-radius: 50%; opacity: 0; background: var(--accent-hex); box-shadow: 0 0 12px 3px var(--secondary-hex); }
+.evt-intro-particle:nth-of-type(even) { background: var(--secondary-hex); box-shadow: 0 0 12px 3px var(--accent-hex); }
+.evt-intro-reveal { animation: evt-reveal-bg 950ms ease-in both; }
+.evt-intro-reveal .evt-intro-core { animation: evt-core-dissolve 760ms ease-in both; }
+.evt-intro-reveal .evt-original-frame { animation: evt-frame-dissolve 760ms ease-in both; }
+.evt-intro-reveal .evt-intro-particle { animation: evt-particle-expand 900ms var(--delay) ease-out both; }
+.evt-intro-reveal .evt-intro-bar, .evt-intro-reveal p { animation: evt-core-dissolve 350ms ease-in both; }
+@keyframes evt-core-dissolve { to { opacity: 0; filter: blur(16px); transform: scale(1.14); } }
+@keyframes evt-frame-dissolve { to { opacity: 0; filter: blur(16px); transform: translate(-50%, -55%) scale(1.14); } }
+@keyframes evt-reveal-bg { 55% { background: var(--bg, #03060d); } to { background: transparent; } }
+@keyframes evt-particle-expand { 5% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--angle)) translateX(var(--travel)); } }
+@media (prefers-reduced-motion: reduce) { .evt-intro-reveal, .evt-intro-reveal * { animation-duration: 1ms !important; } }

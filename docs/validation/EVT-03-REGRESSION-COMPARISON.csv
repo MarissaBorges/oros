@@ -1,0 +1,118 @@
+test_id,baseline_outcome,current_full_suite_outcome,classification,followup,2026-12-19_full_suite_outcome
+tests/events/test_event_runner.py::test_cancellation_stops_background_event_task,,FAILED,resolved_in_2026-12-19_full_run,Failed in full suite; passed in focused events suite (26 passed). Not a confirmed EVT-03 regression. Latest full run passed this node ID.,PASSED
+tests/events/test_event_runner.py::test_event_definition_api_reuses_remote_access_boundary,,FAILED,resolved_in_2026-12-19_full_run,Failed in full suite; passed in focused events suite (26 passed). Not a confirmed EVT-03 regression. Latest full run passed this node ID.,PASSED
+tests/events/test_event_runner.py::test_eventbus_replay_recovers_activation_after_claim_before_execution_start,,FAILED,resolved_in_2026-12-19_full_run,Failed in full suite; passed in focused events suite (26 passed). Not a confirmed EVT-03 regression. Latest full run passed this node ID.,PASSED
+tests/events/test_event_runner.py::test_module_configuration_versioning_and_bounded_parallelism,,FAILED,resolved_in_2026-12-19_full_run,Failed in full suite; passed in focused events suite (26 passed). Not a confirmed EVT-03 regression. Latest full run passed this node ID.,PASSED
+tests/events/test_event_runner.py::test_real_manual_and_text_activations_produce_ordered_eventbus_payloads,,FAILED,resolved_in_2026-12-19_full_run,Failed in full suite; passed in focused events suite (26 passed). Not a confirmed EVT-03 regression. Latest full run passed this node ID.,PASSED
+tests/events/test_event_runner.py::test_six_event_activation_paths_persist_and_replay,,FAILED,resolved_in_2026-12-19_full_run,Failed in full suite; passed in focused events suite (26 passed). Not a confirmed EVT-03 regression. Latest full run passed this node ID.,PASSED
+tests/integration/test_lifecycle_acceptance_val01.py::test_val01_concurrent_cross_channel_dedup_vs_new_intentional_request,,FAILED,resolved_in_2026-12-19_full_run,Absent from baseline failure list; this is not proof the current implementation caused it. Latest full run passed this node ID.,PASSED
+tests/integration/test_lifecycle_acceptance_val01.py::test_val01_real_channels_chat_immersion_voice_desktop_vault_tasks,,FAILED,resolved_in_2026-12-19_full_run,Absent from baseline failure list; this is not proof the current implementation caused it. Latest full run passed this node ID.,PASSED
+tests/integration/test_observability_obs01.py::test_flow_c_approval_persists_trace_across_background_and_outcome,,FAILED,resolved_in_2026-12-19_full_run,Absent from baseline failure list; this is not proof the current implementation caused it. Latest full run passed this node ID.,PASSED
+tests/integration/test_phase19_e2e_observability.py::test_etapa1_integrated_offline_e2e_pyramid,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/integration/test_runtime_execution.py::test_django_runtime_endpoints,,FAILED,resolved_in_2026-12-19_full_run,Absent from baseline failure list; this is not proof the current implementation caused it. Latest full run passed this node ID.,PASSED
+tests/integration/test_task_approval_e2e.py::test_e2e_approve_executes_with_evidence_and_returns_to_origin_chat,,FAILED,resolved_in_2026-12-19_full_run,Absent from baseline failure list; this is not proof the current implementation caused it. Latest full run passed this node ID.,PASSED
+tests/integration/test_task_approval_e2e.py::test_e2e_concurrent_approvals_do_not_execute_twice,,FAILED,resolved_in_2026-12-19_full_run,Absent from baseline failure list; this is not proof the current implementation caused it. Latest full run passed this node ID.,PASSED
+tests/integration/test_voice_e2e_f10.py::test_e2e_experience_scenarios_s14_and_metrics_export,,FAILED,newly-observed-cause-unconfirmed,Absent from baseline failure list; this is not proof the current implementation caused it.,FAILED
+tests/integration/test_voice_e2e_f10.py::test_e2e_scenario_a_local_offline_real_asr_tts_barge_in_and_stability,,FAILED,newly-observed-cause-unconfirmed,Absent from baseline failure list; this is not proof the current implementation caused it.,FAILED
+tests/intelligence/test_routing.py::test_quota_source_differentiated,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_analytics_f18.py::test_bootstrap_wires_analytics_and_respects_disabled_flag,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_analytics_f18.py::test_campaign_metrics_tokens_costs_and_trace_correlation,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_approvals_f13.py::test_approve_unchanged_draft_and_single_use_consume,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_approvals_f13.py::test_bootstrap_wires_approvals_and_respects_disabled_flag,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_approvals_f13.py::test_expired_altered_recipient_and_edit_after_approval_revoke,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_approvals_f13.py::test_http_approve_send_rejects_blind_approved_true_and_hash_mismatch,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_approvals_f13.py::test_rejects_non_human_actor_and_manual_revocation_and_immutability,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_campaigns_f11.py::test_campaign_crud_transitions_and_validation,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_campaigns_f11.py::test_event_immutability_and_bootstrap_disabled,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_campaigns_f11.py::test_http_panel_campaigns_sse_csrf_and_loopback,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_campaigns_f11.py::test_opportunity_listing_filters_progress_and_isolation,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_channels_f14.py::test_authorized_send_idempotency_and_delivery_status,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_channels_f14.py::test_bootstrap_wires_channels_and_respects_disabled_flag,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_channels_f14.py::test_queue_reply_dispatch_due_cancel_and_inbound_dedup,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_channels_f14.py::test_send_without_approval_and_delivery_failure,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_channels_f14.py::test_spontaneous_inbound_welcome_and_handoff_to_operator,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_channels_f14.py::test_whatsapp_web_bot_http_adapter_and_signed_webhook,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_consumption_f02.py::test_unknown_price_fails_closed,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_conversations_f15.py::test_bootstrap_wires_conversations_and_respects_disabled_flag,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_conversations_f15.py::test_grounded_service_question_approve_each_and_auto_authorized,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_conversations_f15.py::test_out_of_scope_interest_opt_out_and_human_takeover,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_data_f04.py::test_all_entities_round_trip_relations_and_history,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_data_f04.py::test_bootstrap_shares_core_database,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_data_f04.py::test_company_dedup_uses_document_and_domain_not_similar_names,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_data_f04.py::test_concurrent_dedup_and_restart,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_data_f04.py::test_constraints_relationships_and_append_only_records,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_data_f04.py::test_database_triggers_reject_cross_company_links_and_history_tampering,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_discovery_f06.py::test_conflicting_strong_identifiers_remain_review_candidates,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_discovery_f06.py::test_discovery_records_provenance_and_only_strong_company_identity,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_discovery_f06.py::test_failure_resume_query_limits_pause_cancel_and_no_results,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_discovery_f06.py::test_stale_source_reply_cannot_persist_after_pause_and_resume,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_discovery_f06.py::test_two_sources_link_same_company_without_merging_name_only,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_discovery_f06.py::test_web_connector_is_governed_and_keeps_weak_hits_unlinked,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_dossier_f12.py::test_bootstrap_exposes_dossier_and_respects_disabled_flag,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_dossier_f12.py::test_complete_6_section_dossier_is_read_only_and_never_sends,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_dossier_f12.py::test_http_dossier_endpoints_csrf_loopback_and_isolation,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_dossier_f12.py::test_interactive_actions_edit_regenerate_company_fix_and_workflow,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_dossier_f12.py::test_partial_dossier_before_research_and_qualification,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_e2e_release_f20.py::test_full_spector_lifecycle_restart_handoff_suppression_analytics_rbac_and_lgpd,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_foundation.py::test_spector_disabled_by_default,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_handoff_f16.py::test_bootstrap_wires_handoff_and_respects_disabled_flag,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_handoff_f16.py::test_commercial_interest_triggers_handoff_pauses_and_cancels_outbox,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_handoff_f16.py::test_negotiation_urgent_priority_accept_resolve_and_http_routes,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_operational_api.py::test_spector_operational_endpoints_reject_non_loopback_and_enforce_rbac_when_tokens_exist,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_operational_api.py::test_spector_overview_works_when_disabled_and_toggles,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_operational_api.py::test_spector_status_contract_unchanged,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_policies_f17.py::test_caution_mode_caps_and_bootstrap_wiring,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_policies_f17.py::test_global_suppression_across_campaigns_and_auto_pause_allows_research,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_policies_f17.py::test_variable_reply_delay_contact_hours_and_cadence_window,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_problem_detection_f08.py::test_bootstrap_exposes_detector_without_executing_external_actions,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_problem_detection_f08.py::test_company_profile_does_not_force_a_commercial_problem,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_problem_detection_f08.py::test_copied_content_and_conflicting_facts_do_not_support_hypothesis,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_problem_detection_f08.py::test_counter_signal_prevents_hypothesis_and_supersedes_old_assessment,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_problem_detection_f08.py::test_impact_only_when_corroborrated_and_expiry_is_explicit,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_problem_detection_f08.py::test_new_conflict_invalidates_old_hypothesis_for_agent_context,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_problem_detection_f08.py::test_no_evidence_is_valid_no_problem_outcome_and_idempotent,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_problem_detection_f08.py::test_one_public_signal_is_insufficient_not_a_fact,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_problem_detection_f08.py::test_source_observation_prompt_injection_and_campaign_isolation,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_problem_detection_f08.py::test_two_independent_signals_create_explained_hypothesis_without_impact,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_qualification_f09.py::test_bootstrap_exposes_qualification_engine_and_respects_disabled_flag,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_qualification_f09.py::test_campaign_isolation_prompt_injection_and_no_outreach_drafts,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_qualification_f09.py::test_catalog_change_expiry_and_conflict_invalidate_agent_context,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_qualification_f09.py::test_compatible_active_service_qualifies_with_exact_deterministic_score,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_qualification_f09.py::test_configurable_weights_immutability_idempotency_and_restart,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_qualification_f09.py::test_high_priority_with_corroborated_impact_and_timing_signals,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_qualification_f09.py::test_incompatible_service_draft_archived_and_no_suitable_service,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_qualification_f09.py::test_insufficient_evidence_missing_profile_and_no_problem_outcomes,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_security_resilience_f19.py::test_http_unauthenticated_and_rbac_enforcement,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_security_resilience_f19.py::test_lgpd_erasure_anonymizes_pii_cancels_outbox_and_preserves_suppression,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_security_resilience_f19.py::test_resilience_outbox_provider_failure_idempotency_and_bootstrap,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_security_resilience_f19.py::test_token_hashing_cookie_session_revocation_and_expiry,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_services_f05.py::test_catalog_rejects_remote_access_even_when_enabled,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_spector_free_providers.py::test_spector_inference_free_providers_fallback_and_zero_cost,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_strategy_f10.py::test_anti_promise_validator_blocks_unregistered_claims_and_allows_registered_pricing,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_strategy_f10.py::test_bootstrap_exposes_strategy_and_respects_disabled_flag,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/spector/test_strategy_f10.py::test_grounded_strategy_generation_uses_catalog_only_and_keeps_draft_unsent,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_strategy_f10.py::test_idempotency_restart_and_immutability_triggers,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_strategy_f10.py::test_prompt_injection_and_campaign_isolation,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_strategy_f10.py::test_refuses_incompatible_service_and_stale_expired_qualification,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_strategy_f10.py::test_refuses_unqualified_no_suitable_service_or_stale_qualification,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_strategy_f10.py::test_regenerate_with_alternative_compatible_service,ERROR,ERROR,pre-existing,Same failure/error type in both full-suite reports.,ERROR
+tests/spector/test_whatsapp_bridge_integration.py::test_baileys_bridge_http_contract_with_whatsapp_adapter,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/speech/test_incremental_tts_f05.py::test_real_piper_incremental_streaming_and_continuous_pipe_mock,,FAILED,newly-observed-cause-unconfirmed,Absent from baseline failure list; this is not proof the current implementation caused it.,FAILED
+tests/speech/test_streaming_asr_f03.py::test_real_piper_to_faster_whisper_windowed_streaming,,FAILED,newly-observed-cause-unconfirmed,Absent from baseline failure list; this is not proof the current implementation caused it.,FAILED
+tests/speech/test_vad_e2.py::test_vad_detects_real_piper_ptbr_speech_and_skips_whisper_on_silence,,FAILED,newly-observed-cause-unconfirmed,Absent from baseline failure list; this is not proof the current implementation caused it.,FAILED
+tests/test_orchestrator_adapter.py::test_cognitive_adapter_preserves_history_tools_and_payload,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/test_orchestrator_adapter.py::test_cognitive_adapter_reports_tool_failure,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/test_orchestrator_adapter.py::test_cognitive_adapter_returns_pending_guardian_approval,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/test_orchestrator_adapter.py::test_cognitive_adapter_runs_multiple_tool_calls,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/test_orchestrator_voice_coder.py::test_fast_stt_pronunciation_and_ui_voice_coordination,,FAILED,newly-observed-cause-unconfirmed,Absent from baseline failure list; this is not proof the current implementation caused it.,FAILED
+tests/test_orchestrator_voice_coder.py::test_stt_spelling_dotfiles_and_model_switch,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/test_orchestrator_voice_coder.py::test_user_json_persistence_and_voice_switching,,FAILED,newly-observed-cause-unconfirmed,Absent from baseline failure list; this is not proof the current implementation caused it.,FAILED
+tests/test_orchestrator_voice_coder.py::test_voice_clean_for_speech_and_status,,FAILED,newly-observed-cause-unconfirmed,Absent from baseline failure list; this is not proof the current implementation caused it.,FAILED
+tests/test_orchestrator_voice_coder.py::test_whisper_gpu_runtime_resolution_and_no_speech_loop_contracts,,FAILED,newly-observed-cause-unconfirmed,Absent from baseline failure list; this is not proof the current implementation caused it.,FAILED
+tests/tools/test_antigravity_adapter_e2.py::test_antigravity_background_cancellation_and_restart_recovery,FAILED,,resolved-in-full-suite,Passed individually in current rerun: the four baseline-only failures were rerun and all passed.,PASSED
+tests/tools/test_antigravity_adapter_e2.py::test_real_installed_agy_cli_capabilities_inspection,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/tools/test_evidence_honesty_e2.py::test_failed_or_unapproved_tool_tasks_never_report_completed_and_pass_evidence_audit,FAILED,,resolved-in-full-suite,Passed individually in current rerun: the four baseline-only failures were rerun and all passed.,PASSED
+tests/tools/test_terminal_specialist_e2.py::test_background_terminal_cancellation_kills_subprocess_without_blocking_conversation,FAILED,,resolved-in-full-suite,Passed individually in current rerun: the four baseline-only failures were rerun and all passed.,PASSED
+tests/tools/test_terminal_specialist_e2.py::test_concurrent_commands_and_restart_recovery,FAILED,,resolved-in-full-suite,Passed individually in current rerun: the four baseline-only failures were rerun and all passed.,PASSED
+tests/voice_manager/test_adapters.py::test_edge_stream_cancel_stops_consumer_promptly,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED
+tests/voice_manager/test_adapters.py::test_edge_stream_retries_initial_failure_without_duplicate_audio,FAILED,FAILED,pre-existing,Same failure/error type in both full-suite reports.,FAILED

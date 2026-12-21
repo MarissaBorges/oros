@@ -11,8 +11,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-import psycopg2
-from psycopg2.extras import RealDictCursor
+from .connection import RealDictCursor
 
 from .repository import KnowledgeCore
 from .vault_write import PublishConflict, complete, publish

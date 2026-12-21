@@ -416,11 +416,11 @@ export function initRealtimeVoiceController({ store, lifeState, shell, hostSessi
     }
   });
 
-  // Warmup STT/TTS em segundo plano ao carregar
+  // Warmup STT/TTS em segundo plano ao carregar; SSE sempre conectado para receber voice.display
+  connectRealtimeEvents();
   if (hostSessionEnabled) {
     fetch("/api/voice/warmup", { method: "POST" }).catch(() => {});
     loadRealtimeInitial();
-    connectRealtimeEvents();
   }
 
   return {

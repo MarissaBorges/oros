@@ -1,0 +1,260 @@
+{
+  "F2-NAT-HEALTH": {
+    "status": 200,
+    "latency_ms": 3830.7,
+    "model": "groq:qwen/qwen3.8-27b",
+    "runtime": "litellm",
+    "usage": {
+      "prompt_tokens": 9148,
+      "completion_tokens": 196,
+      "total_tokens": 9344
+    },
+    "tools_used": [
+      {
+        "name": "system_health",
+        "ok": true
+      },
+      {
+        "name": "system_health",
+        "ok": true,
+        "status": "completed",
+        "error": null,
+        "call_id": "e7fqyzj3y",
+        "action_ref": "act_8097cfceb4f54146",
+        "evidence_id": "ev_c03ee348fd1147aa"
+      },
+      {
+        "name": "system_health",
+        "ok": true,
+        "status": "completed",
+        "error": null,
+        "call_id": "2f5amn28d",
+        "action_ref": "act_83048e36b49b49a7",
+        "evidence_id": "ev_be74ae23b7e8424e"
+      }
+    ],
+    "answer": "Disco raiz: 66% usado, com ~36 GB livres — saudável.\n\nAtualizações: 5 pacotes pendentes. A ferramenta `system_health` não retornou evidência de que as atualizações foram aplicadas; apenas reportou o estado atual.\n\nServiços com falha (6):\n- `daily-update.service` (Atualização Silenciosa do Sistema)\n-",
+    "trace_id": "f474d0da4f7049b38f3a23b16166bc81",
+    "spans": [
+      {
+        "name": "chat.turn",
+        "status": "ok",
+        "ms": 3799.7
+      },
+      {
+        "name": "orchestrator.context_retrieval",
+        "status": "ok",
+        "ms": 477.9
+      },
+      {
+        "name": "rag.search",
+        "status": "ok",
+        "ms": 0.4
+      },
+      {
+        "name": "memory.search",
+        "status": "ok",
+        "ms": 0.5
+      },
+      {
+        "name": "model.infer",
+        "status": "ok",
+        "ms": 920.0
+      },
+      {
+        "name": "tool.system_health",
+        "status": "ok",
+        "ms": 42.8
+      },
+      {
+        "name": "gateway.system_health",
+        "status": "ok",
+        "ms": 37.0
+      },
+      {
+        "name": "sentinel.maintenance",
+        "status": "ok",
+        "ms": 6.2
+      },
+      {
+        "name": "model.infer",
+        "status": "ok",
+        "ms": 926.5
+      },
+      {
+        "name": "tool.system_health",
+        "status": "ok",
+        "ms": 38.9
+      },
+      {
+        "name": "gateway.system_health",
+        "status": "ok",
+        "ms": 33.5
+      },
+      {
+        "name": "sentinel.maintenance",
+        "status": "ok",
+        "ms": 6.5
+      },
+      {
+        "name": "model.infer",
+        "status": "ok",
+        "ms": 1135.3
+      },
+      {
+        "name": "chat.persist",
+        "status": "ok",
+        "ms": 0.0
+      }
+    ]
+  },
+  "F2-NAT-PRESENT": {
+    "status": 200,
+    "latency_ms": 1860.3,
+    "model": "groq:qwen/qwen3.8-27b",
+    "runtime": "litellm",
+    "usage": {
+      "prompt_tokens": 4497,
+      "completion_tokens": 96,
+      "total_tokens": 4593
+    },
+    "tools_used": [
+      {
+        "name": "desktop_context",
+        "ok": true
+      },
+      {
+        "name": "present_on_screen",
+        "ok": true,
+        "status": "completed",
+        "error": null,
+        "call_id": "v5pn9wyfr",
+        "action_ref": "act_1efe440145d34276",
+        "evidence_id": "ev_faa6563ec85840e5"
+      }
+    ],
+    "answer": "Notificação exibida na tela: título \"Teste VAL-01\" com a mensagem \"OK\". O card deve fechar sozinho em instantes.",
+    "trace_id": "5eaf610e0d524f03aad70a2938bf0bac",
+    "spans": [
+      {
+        "name": "chat.turn",
+        "status": "ok",
+        "ms": 1832.3
+      },
+      {
+        "name": "orchestrator.context_retrieval",
+        "status": "ok",
+        "ms": 28.9
+      },
+      {
+        "name": "rag.search",
+        "status": "ok",
+        "ms": 0.0
+      },
+      {
+        "name": "memory.search",
+        "status": "ok",
+        "ms": 1.4
+      },
+      {
+        "name": "model.infer",
+        "status": "ok",
+        "ms": 1019.2
+      },
+      {
+        "name": "tool.present_on_screen",
+        "status": "ok",
+        "ms": 71.7
+      },
+      {
+        "name": "gateway.present_on_screen",
+        "status": "ok",
+        "ms": 67.3
+      },
+      {
+        "name": "model.infer",
+        "status": "ok",
+        "ms": 579.7
+      },
+      {
+        "name": "chat.persist",
+        "status": "ok",
+        "ms": 0.0
+      }
+    ]
+  },
+  "F2-NAT-SHELL-READ": {
+    "status": 200,
+    "latency_ms": 3540.8,
+    "model": "groq:qwen/qwen3.8-27b",
+    "runtime": "litellm",
+    "usage": {
+      "prompt_tokens": 3127,
+      "completion_tokens": 125,
+      "total_tokens": 3252
+    },
+    "tools_used": [
+      {
+        "name": "list_projects",
+        "ok": true
+      },
+      {
+        "name": "run_shell",
+        "ok": false,
+        "status": "failed",
+        "error": "Execution failed without a verifiable result",
+        "call_id": "s4abzzsqj",
+        "action_ref": "act_983080071e994eb0"
+      }
+    ],
+    "answer": "A execução falhou sem resultado verificável — o terminal não retornou nada. Pode ser que o arquivo não exista ou que o caminho esteja incorreto.\n\nQuer que eu tente listar o diretório `/home/borges/dev/oros/_oros_val01_tmp/` para ver o que há lá?\n\nA ferramenta run_shell falhou: Execution failed witho",
+    "trace_id": "432c069847d84b488d4319522a43c896",
+    "spans": [
+      {
+        "name": "chat.turn",
+        "status": "ok",
+        "ms": 3444.0
+      },
+      {
+        "name": "orchestrator.context_retrieval",
+        "status": "ok",
+        "ms": 84.2
+      },
+      {
+        "name": "rag.search",
+        "status": "ok",
+        "ms": 0.0
+      },
+      {
+        "name": "memory.search",
+        "status": "ok",
+        "ms": 0.6
+      },
+      {
+        "name": "model.infer",
+        "status": "ok",
+        "ms": 2062.1
+      },
+      {
+        "name": "tool.run_shell",
+        "status": "error",
+        "ms": 133.0
+      },
+      {
+        "name": "gateway.run_shell",
+        "status": "error",
+        "ms": 56.5
+      },
+      {
+        "name": "model.infer",
+        "status": "ok",
+        "ms": 1084.0
+      },
+      {
+        "name": "chat.persist",
+        "status": "ok",
+        "ms": 0.0
+      }
+    ]
+  }
+}

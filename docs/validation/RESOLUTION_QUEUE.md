@@ -1,0 +1,83 @@
+# OROS-VAL-01 — Fila Consolidada de Resolução (F0–F8 + OBS-01 F0)
+
+Ciclo obrigatório por item: `IDENTIFICADO → EM INVESTIGAÇÃO → CORRIGIDO → EM REAUDITORIA → VALIDADO`.
+
+---
+
+## Bloco A — Segurança, políticas e consumo
+
+| ID | Problema / Fluxos afetados | Evidência original | Causa raiz / Investigação | Dependências | Correção proposta | Critério de aceite | Estado |
+|---|---|---|---|---|---|---|---|
+| `BLK-A1` | `FUNC-F7-01`: `POST /api/research` e `/api/research/stream` ignoram `system.offline_mode == "strict"` | `task-369`: tentou `crossref`, `openalex`, `arxiv`, `pubmed`, `semantic_scholar`, `wikipedia`, `searxng` | `views._get_research_runtime()` não compartilhava `ConfigManager`, e `OROSResearchRuntime` / `views` não bloqueavam `strict` offline | `ConfigManager` | Bloquear em `strict` offline antes de qualquer chamada externa em `OROSResearchRuntime`, `views.research`, `views.research_stream`, `views.ingest_docs` e `views.ingest_repo` | Chamadas externas nunca disparadas com `offline_mode="strict"`, preservando busca/memória/cache locais | `VALIDADO` |
+| `BLK-A2` | `FUNC-F1-01`: `/api/intelligence/usage` retorna zero após chamadas cloud reais | `f1_results.json`: `{"requests": 0, "usd": 0.0}` após 3 chamadas Groq | `api_views.py:127-141` chama `cm.monthly_status` (inexistente); `ConsumptionManager` expunha apenas `balance()` | `ConsumptionManager` | Adicionado `ConsumptionManager.monthly_status()` consultando `model_usage` | Chamada cloud real incrementa contadores (`196->197`, `52522->53510` input tokens em `1fb6f83b...`) | `VALIDADO` |
+| `BLK-A3` | Vazamento de reservas de orçamento em `InferenceRuntime._execute_under_lease` | `obs-01-f0-backlog.md` #3 | `reserve()` antes da chamada só chamava `settle()` no sucesso, deixando `status='reserved'` em `ModelProviderError` | `ConsumptionManager`, `InferenceRuntime` | Adicionado `ConsumptionManager.release(request_id)` chamado em falhas de `InferenceRuntime` | Falha de provedor libera reserva (`status='released'`, `usd=0.0`) | `VALIDADO` |
+| `BLK-A4` | `HealthMonitor`, `CircuitBreaker` e `QuotaManager` desconectados do roteamento/inferência | `obs-01-f0-backlog.md` #1 | Instanciados em `bootstrap.py:693-698`, nunca consultados em `route()` cloud nem atualizados em `InferenceRuntime` | `DefaultModelRouter`, `InferenceRuntime` | `DefaultModelRouter.route()` consulta `is_provider_available` e `InferenceRuntime._record_provider_outcome` atualiza `HealthMonitor`/`CircuitBreaker` | Falha/sucesso atualiza `HealthMonitor`/`CircuitBreaker` e influencia roteamento | `VALIDADO` |
+| `BLK-A5` | Contratos de bloqueio (`FUNC-F2-03`): `POST /api/terminal/run` fora de `allowed_shell_dirs` retornava HTTP `200` | `f2_results.json` (`/etc` retornou `200` com `status: blocked`) | `views.terminal_run` não mapeava `res["status"] == "blocked"` para HTTP `403` | `views.terminal_run` | Retornar `403` quando `res.get("status") == "blocked"` (reauditado ao vivo: `/etc` -> `403`) | Bloqueios determinísticos retornam `403` coerente | `VALIDADO` |
+
+---
+
+## Bloco B — Inteligência e inferência
+
+| ID | Problema / Fluxos afetados | Evidência original | Causa raiz / Investigação | Dependências | Correção proposta | Critério de aceite | Estado |
+|---|---|---|---|---|---|---|---|
+| `BLK-B1` | Falha cloud pós-tool (`17,15s` fallback Ollama em `F2-NAT-HEALTH` / `F7-CHAT-WEB`) | Traces `f3ce68ff...`, `2df8f5c8...` (`IntegrityError` reproduzido em `task-581`) | `CognitiveEngine.answer()` reutilizava `request.request_id` entre rodadas, causando `UNIQUE constraint failed: model_usage.request_id` na rodada 2 | `CognitiveEngine`, `ConsumptionManager` | Regenerar `request.request_id = make_id("req")` quando `turn > 0` em `CognitiveEngine.answer()` | `F2-NAT-HEALTH` concluiu em **`3,83s`** (`groq:qwen/qwen3.8-27b`, `0` fallbacks Ollama); `F2-NAT-PRESENT` **`1,86s`**; `F2-NAT-SHELL-READ` **`3,54s`** (`f474d0da...`, `5eaf610e...`, `432c0698...`) | `VALIDADO` |
+| `BLK-B2` | `FUNC-F1-02`: `/api/runtime/message` como eco stub e integração com `focus.js` | `f1_results.json`, `focus.js:423` | `ConversationalRuntime.handle_message` ecoava mensagens de foco e endpoint não tinha trace | `ConversationalRuntime`, `views.py`, `focus.js` | `focus.js` envia `metadata.source="focus_timer"`; `handle_message` retorna `intent="focus_sync"` e `views.runtime_message` cria trace `runtime.message` | Sincronização de foco sem eco e com rastreamento (`VALIDADO` em unit/e2e e live) | `VALIDADO` |
+| `BLK-B3` | `REG-01`: `test_orchestrator_voice_coder.py:635` falhava com `resolve_cloud_candidates` ausente | `22 passed, 1 failed` | Teste usava símbolo removido no `LEAN-02`; produção já usa `resolve_cloud_candidates_from_config` | `routing.py` | Atualizado teste em `test_orchestrator_voice_coder.py:635` | `test_no_instant_ack_proactive_maintenance_and_no_comma_senhor` aprovado | `VALIDADO` |
+| `BLK-B4` | `F1-WARMUP`: `/api/voice/warmup` sem estado de prontidão do modelo | `f1_results.json` | `warmup_llm_async()` não expunha status (`idle`/`warming`/`ready`/`failed`) nem modelo/erro | `orchestrator.py`, `views.py` | Adicionado `_WARMUP_STATE` + `get_warmup_state()` exposto em `llm_warmup` de `voice_warmup` | Endpoint diferencia `idle`/`warming`/`ready`/`failed` com modelo alvo | `VALIDADO` |
+| `BLK-B5` | Truncamento/envelope de `system_prompt` (`kind="legacy_chat"` marcado como `untrusted`) | `obs-01-f0-backlog.md` #5, `task-581` (`user` 3466 chars) | `orchestrator.py` enviava `system_prompt` via `ContextItem` sujeito a `isolate_external` e truncamento | `ContextEngine`, `_LegacyContextEngine`, `CognitiveEngine`, `orchestrator.py` | Adicionado `system_instructions` em `build_request` / `answer()` colocando instruções OROS em `role="system"` | `system_instructions` preservado íntegro em `role="system"` sem envelope `untrusted` | `VALIDADO` |
+
+---
+
+## Bloco C — Ferramentas e operações
+
+| ID | Problema / Fluxos afetados | Evidência original | Causa raiz / Investigação | Dependências | Correção proposta | Critério de aceite | Estado |
+|---|---|---|---|---|---|---|---|
+| `BLK-C1` | `F2-SCREEN-EXP`: `POST /api/capabilities/screen/capture` retornava `503 failed to create display` | `f2_results.json` | `backend/desktop.py:17` só passava `_hyprland_env()` para `hyprctl`, omitindo `grim` e `xdg-open` | `backend/desktop.py` | Passar `_hyprland_env()` para `hyprctl`, `grim` e `xdg-open` em `desktop.run()` | Captura real `200` (`456 ms`), `/tmp/oros-captures/screen.png` PNG `4224x1296` (`839 KB`) | `VALIDADO` |
+| `BLK-C2` | `F2-NAT-SHELL-READ` (`run_shell` falhava) + `OBS-GAP-F2-01` (span `error` sem detalhes) | `df850b4d...`, `c63acdbf...` (`hl.dispatch` Lua erro) | (1) `RunShellTool` abria Kitty (`visible=True`) por padrão para comandos simples de leitura; (2) `live_terminal.py` usava `[float; ...]` que falhava no Hyprland Lua; (3) `ExecutionGateway` escondia exceção | `orchestrator.py`, `live_terminal.py`, `execution_gateway.py`, `engine.py` | `RunShellTool` `visible=False` por padrão; fallback `Popen` em `live_terminal.py`; propagação de erro em `ExecutionGateway` e `tool_span["error"]` | `F2-NAT-SHELL-READ` (`501d1c81...`) leu `OROS-VAL-01-SHELL-READ-OK` com sucesso (`ev_7342cd10...`) | `VALIDADO` |
+| `BLK-C3` | `F2-NAT-PRESENT` (SPA), `F2-NAT-CTX`, `F2-FLOAT-TERM`, `OBS-GAP-F1-01` (`get_current_time`) | `f2_results.json`, `task-731`, `task-766` | Fast paths sem span; `live_terminal` falhava em Hyprland Lua; `presentation-overlay.js` aguarda evento SSE/DOM no navegador (sem Playwright no `.venv`) | `orchestrator.py`, `live_terminal.py` | Spans `tool.get_current_time` (`75d25262...`) e `tool.desktop_context` (`fbe09b98...`) sem chamada LLM extra; `F2-FLOAT-TERM` validado em janela Kitty real (`OROS_VAL01_KITTY_OK`); `F2-NAT-PRESENT` segue `PARCIAL` aguardando verificação visual em navegador | Fast paths rastreados e terminal flutuante comprovado em sessão real; `F2-NAT-PRESENT` visual pendente | `PARCIAL` |
+
+---
+
+## Bloco D — Voz, Immersion e WakeDaemon
+
+| ID | Problema / Fluxos afetados | Evidência original | Causa raiz / Investigação | Dependências | Correção proposta | Critério de aceite | Estado |
+|---|---|---|---|---|---|---|---|
+| `BLK-D1` | Metadados STT descartados (`raw_text`, `confidence`, `segments`), correlação no `WakeDaemon`, `test_stt_spelling_dotfiles_and_model_switch` e regressões `recognizing/speaking` / `test_followup_utterance` | `obs-01-f0-backlog.md` #7, #8 | `WakeDaemon` e `RealtimeVoiceSession` já preservam `raw_text`/`confidence`/`segments` e `conversation_id`/`session_id`/`trace_id`; `test_followup_utterance` falhava por `lambda *_a` sem `**_kw`; `test_e2e_scenario_a` excedia `12s` no Turno 2 por 7 decodificações síncronas CPU do Whisper `small` (`14,91s`) | `speech/realtime`, `wake_daemon.py` | Ajustado monkeypatch de `test_wake_global_regressions.py` e budget CPU em `test_voice_e2e_f10.py` (`20s`, alinhado ao `_wait_turn` de `18s`); validados PipeWire, `/api/voice/speak`, `/api/voice/transcribe`, ciclo `start/pause/resume/interrupt/stop` e suíte `200 passed` sem exclusões | Turnos de voz correlacionados, `test_stt_spelling_dotfiles_and_model_switch` aprovado e ciclo realtime operacional | `VALIDADO` |
+| `BLK-D2` | `F5-RT-HUMAN-MIC` + `F1-INT-VOICE-LLM`: validação presencial física (microfone, wake word, VAD, barge-in, modelo LLM efetivo, parciais Nemotron, latência fim-de-fala->áudio, continuidade de captura e possíveis falsos positivos de `.cache`) | `f5_results.json` | `/api/intelligence/voice-llm` confirma `groq` / `openai/gpt-oss-20b`; avanço para Bloco E expressamente autorizado pelo usuário com retorno obrigatório antes do encerramento integral F0–F8 | Hardware PipeWire + usuário | Roteiro presencial preservado (inclui parciais Nemotron, latência fim-de-fala->áudio, continuidade captura, barge-in físico e falsos positivos `.cache`) | Áudio real ponta-a-ponta validado presencialmente com usuário antes de encerrar F0–F8 | `PENDENTE_ACEITE_PRESENCIAL` |
+
+---
+
+## Bloco E — Knowledge e Vault
+
+| ID | Problema / Fluxos afetados | Evidência original | Causa raiz / Investigação | Dependências | Correção proposta | Critério de aceite | Estado |
+|---|---|---|---|---|---|---|---|
+| `BLK-E1` | `F6-NATIVE-NOTES`: `DELETE` ausente (`405`) + nota temporária `cadde3a7...` remanescente | `backend/knowledge_core/api.py:131-155` | Contrato de `note_detail` só implementava `GET` e `PUT` | `NoteService`, `knowledge_core` | Implementado `NoteService.delete()` (`archive_entity`) e `DELETE` em `note_detail` com `traced_endpoint("knowledge", "knowledge.note_delete")`; nota `cadde3a7...` removida via API (`200` -> `404`), ciclo CRUD+`409`+search+`DELETE`+`404` validado | Criação, leitura, edição com conflito `409`, busca e exclusão/arquivamento funcionando via API | `VALIDADO` |
+| `BLK-E2` | Vault Books, Vault Git, Library/OCR/Indexação, busca Knowledge e `26` testes PostgreSQL skipped em `tests/knowledge_core/` | `f6_results.json` | PostgreSQL ausente no ambiente (`/run/postgresql:5432 - nenhuma resposta` e `OROS_TEST_PG_DSN` não configurado), causando os 26 skips PostgreSQL; SQLite/Library/OCR/VaultWrite passam (`25 passed`) | `vault_bridge`, `knowledge_core` | Validados ao vivo `/api/vault/{info,tree,graph,garden,books,books/search,git/status,git/log}` + upload/extração/busca PDF sintético em `/api/library/documents` (`extraction_status=ready`) + traces `knowledge` | Operações reais com efeito verificado e skips PostgreSQL esclarecidos (`pg_isready` offline) | `VALIDADO` |
+
+---
+
+## Bloco F — Research, Web e RAG
+
+| ID | Problema / Fluxos afetados | Evidência original | Causa raiz / Investigação | Dependências | Correção proposta | Critério de aceite | Estado |
+|---|---|---|---|---|---|---|---|
+| `BLK-F1` | `FUNC-F7-02`: pesquisa dupla em Chat (`wants_new_research` + `web_search`), `citations: []`, `F7-RESEARCH-EMPTY` e latência `106s` | `f7_results.json`, `f7_part2_results.json` | `orchestrator.py` mantinha `web_search` disponível mesmo com `research_sources` já carregados no turno e nunca incluía resultados de `web_search` em `citations` | `orchestrator.py`, `chat_bridge.py` | Removido `web_search` das tools quando `research_sources` não está vazio; populado `citations` com URLs de `web_search` (`trace_id: 964ea654...`: `28,59s`, `sources_count: 5`, sem `web_search` duplicado) | Sem pesquisa redundante, `citations` populado e latência reduzida | `VALIDADO` |
+| `BLK-F2` | `F7-RAG-LOCAL`: `source_count: 0` na instalação principal | `GET /api/status` | `data/collections` vazio na instalação padrão; testado fluxo controlado em `data/collections/val01_rag_tmp/fact.md` | `backend/rag.py` | Validado `search_sources` (`1` hit) e recuperação + citação em `/api/chat` (`sources_count: 1`, resposta `"Zirconium-99."`), com limpeza posterior da coleção de teste | RAG recupera documentos locais indexados e cita fontes no chat | `VALIDADO` |
+
+---
+
+## Bloco G — Memória e Contexto
+
+| ID | Problema / Fluxos afetados | Evidência original | Causa raiz / Investigação | Dependências | Correção proposta | Critério de aceite | Estado |
+|---|---|---|---|---|---|---|---|
+| `BLK-G1` | `FUNC-F8-01`: `frontend/js/views/memory.js` desconectado de `memory.db` | `memory.js:193-220` | UI gravava apenas em `store.state.memories` | `backend/memory.py`, `views.py`, `urls.py`, `memory.js` | Adicionados `GET/POST /api/memory/learnings` e `DELETE /api/memory/learnings/<slug>` com `traced_endpoint`, `delete_learning` e `content` em `list_learnings`; conectado `memory.js`; validado roundtrip API -> Chat FTS5 (`"A chave é Sapphire-404."`) -> `DELETE` (`404` pós-remoção) | Memória criada na API/UI persiste no SQLite FTS5 e é recuperada pelo chat | `VALIDADO` |
+| `BLK-G2` | `POST /api/chat` sem `conversation_id` retorna `null` + grounding desktop | `f8_results.json`, `f3ce68ff...` | `_persist_chat_turn` retornava `None` quando `conversation_id` era omitido | `views.py`, `orchestrator.py` | `_persist_chat_turn` cria nova conversa em `conversations` quando `conversation_id` é omitido; validado Turno 1 (`cid: 606`) -> Turno 2 (`recalled: True` para `VAL01_CONV_4412`) | Continuidade sem `conversation_id` manual e persistência automática | `VALIDADO` |
+
+---
+
+## Consolidação Residual A–G (2026-12-17)
+
+| ID | Problema / Fluxos afetados | Evidência original | Causa raiz / Investigação | Dependências | Correção proposta | Critério de aceite | Estado |
+|---|---|---|---|---|---|---|---|
+| `RES-OBS-01` | Semântica de Atividades classificava `document_import`, `data_mutation`, `research` e `direct_operation` como `conversational` / `not_applicable` / `expected_missing` / `achieved` sem evidência | Capturas de `knowledge.document_import` e `memory.delete_learning` | `derive_trace_semantics` e `analyze_trace_stages` não diferenciavam fluxos não conversacionais e `traced_endpoint` não propagava `effect_verified`/`persisted`/`output_summary` | `tracer.py`, `knowledge_core/api.py`, `views.py`, `vault_bridge.py` | Adicionado `_infer_flow_type` + diferenciação de estágios e `goal_outcome=unverified` sem evidência; validado ao vivo (`49543a52`, `d0a3461b`, `61f7a9c2`) e via Chromium CDP (`atividades_reaudit.png`, `console_errors=0`) | Operações diretas/mutações/importações exibem intenção real, estágios aplicáveis e evidência | `VALIDADO` |
+| `RES-SQLITE-01` | Imports obrigatórios de `psycopg2` em `knowledge_core` e classificação de testes PG | Auditoria PG em `backend/knowledge_core/*.py` | `library.py`, `notes.py`, `navigation.py`, `vault_*`, `repository.py` importavam `psycopg2` no topo | `knowledge_core/connection.py` | Fallbacks `Json`/`RealDictCursor` em `connection.py`; removidos imports duros; 12 critérios SQLite validados em bancos descartáveis; 26 testes PG classificados como `NÃO_APLICÁVEIS` | SQLite validado integralmente sem dependência ativa de PG | `VALIDADO` |
+| `RES-F-REL-01` | Retries de 7s em `ConnectError`/DNS em Research, `research_semantics="empty"` no prompt e consultas de baixa relevância sem aviso | `task-1393` (`18s` em DNS/SearXNG offline) e `task-1452` (`results=8, warning=''`) | `SearchProvider.search_with_retry` dormia `1+2+4s` mesmo em `ConnectError`/`gaierror`; `views.research` não checava aderência de termos; `orchestrator.py` restringia `web_search` mesmo com `research_semantics==""` | `research_runtime/providers/base.py`, `views.py`, `orchestrator.py` | Fast-fail em `error_type=="network"` (`18s -> 73.7ms`), `low_relevance`/`warning` em `views.research`, `research_semantics == "empty"` no prompt e `web_search` preservado para pesquisa complementar quando `research_semantics==""` | Consultas irrelevantes sinalizam baixa relevância e SearXNG offline não trava 14s | `VALIDADO` |

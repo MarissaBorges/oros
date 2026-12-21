@@ -6,10 +6,7 @@ from contextlib import closing
 from typing import Any
 from uuid import UUID, uuid4
 
-import psycopg2
-from psycopg2.extras import Json, RealDictCursor
-
-from .connection import connect, is_sqlite, sqlite_path
+from .connection import Json, RealDictCursor, connect, is_sqlite, sqlite_path
 from .migrations import apply_migrations
 
 

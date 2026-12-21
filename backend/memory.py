@@ -194,12 +194,33 @@ def list_learnings(limit: int = 30, db_path: Path = MEMORY_DB) -> list[dict[str,
     conn = _connect(db_path)
     try:
         rows = conn.execute(
-            "SELECT slug, topic, tags, file_path, updated_at FROM learnings ORDER BY updated_at DESC LIMIT ?",
+            "SELECT slug, topic, content, tags, file_path, updated_at FROM learnings ORDER BY updated_at DESC LIMIT ?",
             (max(1, min(limit, 100)),),
         ).fetchall()
         return [
-            {"slug": r[0], "topic": r[1], "tags": r[2], "file_path": r[3], "updated_at": r[4]}
+            {"slug": r[0], "topic": r[1], "content": (r[2] or "")[:1800], "tags": r[3], "file_path": r[4], "updated_at": r[5]}
             for r in rows
         ]
     finally:
         conn.close()
+
+
+def delete_learning(
+    slug: str,
+    *,
+    memory_dir: Path = MEMORY_DIR,
+    db_path: Path = MEMORY_DB,
+) -> dict[str, Any]:
+    clean_slug = _slugify(slug)
+    conn = _connect(db_path)
+    try:
+        cur = conn.execute("DELETE FROM learnings WHERE slug = ?", (clean_slug,))
+        conn.execute("DELETE FROM learnings_fts WHERE slug = ?", (clean_slug,))
+        conn.commit()
+        removed = cur.rowcount > 0
+    finally:
+        conn.close()
+    md_path = memory_dir / f"{clean_slug}.md"
+    if md_path.is_file():
+        md_path.unlink(missing_ok=True)
+    return {"ok": removed, "slug": clean_slug, "deleted": removed}

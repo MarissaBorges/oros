@@ -1,4 +1,4 @@
-/* Filament orb adapted from oros_orbe_azul_luminoso.html. */
+/* Shared filament orb used by dashboard, immersion, and boot welcome. */
 export function mountLuminousOrb(svgEl, options = {}) {
     if (!svgEl) return { setState() {}, setAudioLevel() {}, setSpeechLevel() {}, setPreset() {}, refreshColors() {}, syncMotion() {}, resize() {}, ping() {}, burst() {}, destroy() {} };
     const canvas = document.createElement("canvas");
@@ -175,12 +175,18 @@ export function mountLuminousOrb(svgEl, options = {}) {
             return a + (b - a) * t;
         }
 
+        let drawingScale = 1;
         function resize() {
-            sim.width = canvas.clientWidth;
-            sim.height = canvas.clientHeight;
-            canvas.width = Math.floor(sim.width * sim.dpr);
-            canvas.height = Math.floor(sim.height * sim.dpr);
-            ctx.setTransform(sim.dpr, 0, 0, sim.dpr, 0, 0);
+            const width = canvas.clientWidth;
+            const height = canvas.clientHeight;
+            drawingScale = options.densityReferenceSize
+                ? Math.max(1, Math.min(width, height) / options.densityReferenceSize)
+                : 1;
+            sim.width = width / drawingScale;
+            sim.height = height / drawingScale;
+            canvas.width = Math.floor(width * sim.dpr);
+            canvas.height = Math.floor(height * sim.dpr);
+            ctx.setTransform(sim.dpr * drawingScale, 0, 0, sim.dpr * drawingScale, 0, 0);
 
             const minDim = Math.min(sim.width, sim.height);
             sim.baseRadius = minDim * 0.30;
@@ -494,8 +500,8 @@ export function mountLuminousOrb(svgEl, options = {}) {
     }
     function onPointerMove(event) {
         const rect = canvas.getBoundingClientRect();
-        sim.pointer.x = event.clientX - rect.left;
-        sim.pointer.y = event.clientY - rect.top;
+        sim.pointer.x = (event.clientX - rect.left) * sim.width / (rect.width || canvas.clientWidth || 1);
+        sim.pointer.y = (event.clientY - rect.top) * sim.height / (rect.height || canvas.clientHeight || 1);
         sim.pointer.active = event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
     }
     function onVoiceLevel(event) {

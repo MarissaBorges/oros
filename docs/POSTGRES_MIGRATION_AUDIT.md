@@ -1,6 +1,8 @@
 # Migração do Knowledge Core para SQLite — concluída
 
-**Estado: `completed`**. A migração foi concluída em 2026-12-16. O Knowledge Core (entidades, notas, vaults, biblioteca, relacionamentos) agora usa SQLite como banco padrão, compartilhando o arquivo `data/database/oros.sqlite3` com os demais serviços (Spector, Intelligence, aprovações, etc.).
+> **Diretriz oficial (OROS-VAL-01, 2026-12-17):** O **SQLite é o banco operacional oficial e único exigido** na arquitetura atual do OROS. O suporte a PostgreSQL é **NÃO_APLICÁVEL** na arquitetura operacional corrente: nenhum fluxo ativo depende de PostgreSQL, os módulos de `backend/knowledge_core/` foram desacoplados de `import psycopg2` obrigatório (usando `Json`/`RealDictCursor` via `connection.py`), e os `26` testes exclusivos de PostgreSQL em `tests/knowledge_core/` ficam classificados como **`NÃO_APLICÁVEIS`** (não contabilizados como aprovados).
+
+**Estado: `completed`**. A migração foi concluída em 2026-12-16. O Knowledge Core (entidades, notas, vaults, biblioteca, relacionamentos) usa SQLite como banco padrão, compartilhando a persistência local com os demais serviços.
 
 ## Decisão arquitetural
 

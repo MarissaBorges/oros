@@ -14,7 +14,7 @@ from .live_terminal import _hyprland_env
 
 
 def run(command: list[str], timeout: int = 15) -> dict:
-    env = _hyprland_env() if command and Path(command[0]).name == "hyprctl" else None
+    env = _hyprland_env() if command and Path(command[0]).name in ("hyprctl", "grim", "xdg-open") else None
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, env=env)
         return {
@@ -46,6 +46,7 @@ def active_windows() -> list[dict]:
             "pid": client.get("pid"),
             "visible": client.get("visible"),
             "floating": client.get("floating"),
+            "fullscreen": bool(client.get("fullscreen", 0)),
         }
         for client in clients
     ]
@@ -63,7 +64,11 @@ def find_window(query: str) -> dict | None:
 def focus_window(address: str) -> dict:
     if not address or not address.startswith("0x"):
         return {"ok": False, "error": "Invalid Hyprland window address"}
-    return run(["hyprctl", "dispatch", "focuswindow", f"address:{address}"])
+    res = run(["hyprctl", "dispatch", "focuswindow", f"address:{address}"])
+    if not res.get("ok") and "hl.dispatch" in f"{res.get('stdout', '')}{res.get('stderr', '')}":
+        # Hyprland Lua builds require hl.dsp.focus({ window = "address:..." }).
+        return run(["hyprctl", "dispatch", f'hl.dsp.focus({{ window = "address:{address}" }})'])
+    return res
 
 
 def open_url(url: str) -> dict:

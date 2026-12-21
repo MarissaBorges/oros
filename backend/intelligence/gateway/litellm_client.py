@@ -244,7 +244,7 @@ class LiteLLMAdapter(ModelExecutionAdapter, StreamingModelProvider):
                     ttft_ms=first_ms,
                 )
         except Exception as exc:
-            raise LiteLLMError("Falha no streaming via LiteLLM") from exc
+            raise LiteLLMError(f"Falha no streaming via LiteLLM ({type(exc).__name__}: {str(exc)[:180]})") from exc
         yield LlmStreamChunk(
             request_id=request.request_id,
             provider=self.provider_id,

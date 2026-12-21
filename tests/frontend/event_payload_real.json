@@ -1,0 +1,726 @@
+{
+  "schema_version": 1,
+  "event_id": "cheguei",
+  "execution_id": "exe_36be7f45ccad4fd1",
+  "activation_id": "act_bb512efecece4984",
+  "trace_id": "6e9bc82e8e3f4139bccc24e545f398c6",
+  "status": "partial",
+  "scenes": [
+    {
+      "id": "welcome",
+      "type": "welcome",
+      "module_id": "welcome",
+      "status": "completed",
+      "data": {
+        "title": "Bem-vindo de volta"
+      },
+      "narration": [
+        {
+          "id": "welcome_01",
+          "text": "Bem-vindo de volta."
+        }
+      ],
+      "semantic_markers": [
+        {
+          "kind": "module_complete",
+          "module_id": "welcome"
+        }
+      ],
+      "sources": [],
+      "external_calls": [],
+      "timestamp": "2026-12-18T15:32:57.738121Z",
+      "errors": []
+    },
+    {
+      "id": "news",
+      "type": "news",
+      "module_id": "news",
+      "status": "completed",
+      "data": {
+        "query": "notícias gerais",
+        "items": [
+          {
+            "title": "Meta loses legal challenge against Ofcom's Online Safety Act fines",
+            "url": "https://www.bbc.co.uk/news/articles/cm4gnnnyq5pzo?at_medium=RSS&at_campaign=rss",
+            "snippet": "Meta claims the regulator's ability to fine companies based on global revenue is \"disproportionate\".",
+            "published_at": "2026-12-18T15:20:54+00:00",
+            "feed": "bbc_news",
+            "trust": "untrusted"
+          },
+          {
+            "title": "Boy detained for 15 years for school murder attempt",
+            "url": "https://www.bbc.co.uk/news/articles/c6e9kklepmvgo?at_medium=RSS&at_campaign=rss",
+            "snippet": "The boy, who is 16, had a hatred of women and was obsessed with killers, his trial heard.",
+            "published_at": "2026-12-18T15:20:50+00:00",
+            "feed": "bbc_news",
+            "trust": "untrusted"
+          },
+          {
+            "title": "Ukraine strikes Russian bridge to Crimea, Russia says",
+            "url": "https://www.bbc.co.uk/news/articles/cvglrr7804rro?at_medium=RSS&at_campaign=rss",
+            "snippet": "Train services were temporarily suspended, Russia's transport ministry said, but the extent of the damage is unclear.",
+            "published_at": "2026-12-18T15:16:26+00:00",
+            "feed": "bbc_news",
+            "trust": "untrusted"
+          },
+          {
+            "title": "Britain can't be a 'museum state', says Burnham on Lords plans",
+            "url": "https://www.bbc.co.uk/news/articles/c9rkggkp74lpo?at_medium=RSS&at_campaign=rss",
+            "snippet": "The PM tells the BBC his proposals would better represent the whole country - but the Tories say they are a \"distraction\".",
+            "published_at": "2026-12-18T14:47:37+00:00",
+            "feed": "bbc_news",
+            "trust": "untrusted"
+          },
+          {
+            "title": "US man who faced nine execution dates told by judge he can walk free from court",
+            "url": "https://www.bbc.co.uk/news/articles/cmkgvvgqwwwno?at_medium=RSS&at_campaign=rss",
+            "snippet": "Richard Glossip was convicted of murder in 1997 and his battle to prove his innocence had received celebrity backing.",
+            "published_at": "2026-12-18T14:43:54+00:00",
+            "feed": "bbc_news",
+            "trust": "untrusted"
+          }
+        ],
+        "result_count": 5,
+        "trust": "untrusted"
+      },
+      "narration": [],
+      "semantic_markers": [
+        {
+          "kind": "module_complete",
+          "module_id": "news"
+        }
+      ],
+      "sources": [
+        {
+          "url": "https://www.bbc.co.uk/news/articles/cm4gnnnyq5pzo?at_medium=RSS&at_campaign=rss",
+          "title": "Meta loses legal challenge against Ofcom's Online Safety Act fines",
+          "timestamp": "2026-12-18T15:20:54+00:00",
+          "feed": "bbc_news",
+          "trust": "untrusted"
+        },
+        {
+          "url": "https://www.bbc.co.uk/news/articles/c6e9kklepmvgo?at_medium=RSS&at_campaign=rss",
+          "title": "Boy detained for 15 years for school murder attempt",
+          "timestamp": "2026-12-18T15:20:50+00:00",
+          "feed": "bbc_news",
+          "trust": "untrusted"
+        },
+        {
+          "url": "https://www.bbc.co.uk/news/articles/cvglrr7804rro?at_medium=RSS&at_campaign=rss",
+          "title": "Ukraine strikes Russian bridge to Crimea, Russia says",
+          "timestamp": "2026-12-18T15:16:26+00:00",
+          "feed": "bbc_news",
+          "trust": "untrusted"
+        },
+        {
+          "url": "https://www.bbc.co.uk/news/articles/c9rkggkp74lpo?at_medium=RSS&at_campaign=rss",
+          "title": "Britain can't be a 'museum state', says Burnham on Lords plans",
+          "timestamp": "2026-12-18T14:47:37+00:00",
+          "feed": "bbc_news",
+          "trust": "untrusted"
+        },
+        {
+          "url": "https://www.bbc.co.uk/news/articles/cmkgvvgqwwwno?at_medium=RSS&at_campaign=rss",
+          "title": "US man who faced nine execution dates told by judge he can walk free from court",
+          "timestamp": "2026-12-18T14:43:54+00:00",
+          "feed": "bbc_news",
+          "trust": "untrusted"
+        }
+      ],
+      "external_calls": [
+        {
+          "tool": "rss",
+          "sources": [
+            "bbc_news"
+          ],
+          "cache_hit": false
+        }
+      ],
+      "timestamp": "2026-12-18T15:32:58.242571Z",
+      "errors": []
+    },
+    {
+      "id": "technology",
+      "type": "technology",
+      "module_id": "technology",
+      "status": "completed",
+      "data": {
+        "query": "atualizações tecnológicas inteligência artificial, software, Linux",
+        "items": [
+          {
+            "title": "Global post-election report",
+            "url": "https://openai.com/index/global-post-election-report",
+            "snippet": "OpenAI reviews how ChatGPT helped voters find reliable information in 2026. The report covers efforts to curb AI misuse and protect election systems.",
+            "published_at": "2026-12-17T17:00:00+00:00",
+            "feed": "openai_news",
+            "trust": "untrusted"
+          },
+          {
+            "title": "PerfectTed is making AI everyone’s advantage",
+            "url": "https://openai.com/business/customer-stories/perfectted",
+            "snippet": "Discover how PerfectTed uses ChatGPT, Codex and the OpenAI API to unlock creativity, automate workflows and empower its team to scale a global matcha brand.",
+            "published_at": "2026-12-17T00:00:00+00:00",
+            "feed": "openai_news",
+            "trust": "untrusted"
+          },
+          {
+            "title": "How Deutsche Telekom turns conversation into connection",
+            "url": "https://openai.com/business/customer-stories/deutsche-telekom-iaw",
+            "snippet": "Discover how Deutsche Telekom uses OpenAI models and Codex to build real-time AI translation into phone calls, breaking language barriers and accelerating innovation.",
+            "published_at": "2026-12-16T00:00:00+00:00",
+            "feed": "openai_news",
+            "trust": "untrusted"
+          },
+          {
+            "title": "How Brex is testing Daybreak to speed up security reviews",
+            "url": "https://openai.com/business/customer-stories/brex-daybreak-security-reviews",
+            "snippet": "Brex is testing Daybreak in application security. Its Head of Trust shares what engineers learned about prioritizing alerts during early reviews.",
+            "published_at": "2026-12-16T00:00:00+00:00",
+            "feed": "openai_news",
+            "trust": "untrusted"
+          },
+          {
+            "title": "The judgement bubble",
+            "url": "https://openai.com/index/the-judgement-bubble",
+            "snippet": "Hemanth Asirvatham and Elliott Mokski explore why the cost of taking advice leaves room for human judgement, even with superintelligent AI.",
+            "published_at": "2026-12-15T18:00:00+00:00",
+            "feed": "openai_news",
+            "trust": "untrusted"
+          }
+        ],
+        "result_count": 5,
+        "trust": "untrusted"
+      },
+      "narration": [],
+      "semantic_markers": [
+        {
+          "kind": "module_complete",
+          "module_id": "technology"
+        }
+      ],
+      "sources": [
+        {
+          "url": "https://openai.com/index/global-post-election-report",
+          "title": "Global post-election report",
+          "timestamp": "2026-12-17T17:00:00+00:00",
+          "feed": "openai_news",
+          "trust": "untrusted"
+        },
+        {
+          "url": "https://openai.com/business/customer-stories/perfectted",
+          "title": "PerfectTed is making AI everyone’s advantage",
+          "timestamp": "2026-12-17T00:00:00+00:00",
+          "feed": "openai_news",
+          "trust": "untrusted"
+        },
+        {
+          "url": "https://openai.com/business/customer-stories/deutsche-telekom-iaw",
+          "title": "How Deutsche Telekom turns conversation into connection",
+          "timestamp": "2026-12-16T00:00:00+00:00",
+          "feed": "openai_news",
+          "trust": "untrusted"
+        },
+        {
+          "url": "https://openai.com/business/customer-stories/brex-daybreak-security-reviews",
+          "title": "How Brex is testing Daybreak to speed up security reviews",
+          "timestamp": "2026-12-16T00:00:00+00:00",
+          "feed": "openai_news",
+          "trust": "untrusted"
+        },
+        {
+          "url": "https://openai.com/index/the-judgement-bubble",
+          "title": "The judgement bubble",
+          "timestamp": "2026-12-15T18:00:00+00:00",
+          "feed": "openai_news",
+          "trust": "untrusted"
+        }
+      ],
+      "external_calls": [
+        {
+          "tool": "rss",
+          "sources": [
+            "openai_news"
+          ],
+          "cache_hit": false
+        }
+      ],
+      "timestamp": "2026-12-18T15:32:58.372783Z",
+      "errors": []
+    },
+    {
+      "id": "email",
+      "type": "email",
+      "module_id": "email",
+      "status": "unavailable",
+      "data": {
+        "available": false,
+        "reason": "No configured provider is available for this module"
+      },
+      "narration": [],
+      "semantic_markers": [],
+      "sources": [],
+      "external_calls": [],
+      "timestamp": "2026-12-18T15:32:58.390666Z",
+      "errors": [
+        "No configured provider is available; no substitute data was generated"
+      ]
+    },
+    {
+      "id": "weekly_focus",
+      "type": "weekly_focus",
+      "module_id": "weekly_focus",
+      "status": "completed",
+      "data": {
+        "objectives": []
+      },
+      "narration": [],
+      "semantic_markers": [
+        {
+          "kind": "module_complete",
+          "module_id": "weekly_focus"
+        }
+      ],
+      "sources": [
+        {
+          "type": "oros_focus",
+          "timestamp": "2026-12-18T15:32:58.390746+00:00"
+        }
+      ],
+      "external_calls": [],
+      "timestamp": "2026-12-18T15:32:58.401383Z",
+      "errors": []
+    },
+    {
+      "id": "daily_tasks",
+      "type": "daily_tasks",
+      "module_id": "daily_tasks",
+      "status": "completed",
+      "data": {
+        "tasks": []
+      },
+      "narration": [],
+      "semantic_markers": [
+        {
+          "kind": "module_complete",
+          "module_id": "daily_tasks"
+        }
+      ],
+      "sources": [
+        {
+          "type": "oros_tasks",
+          "timestamp": "2026-12-18T15:32:58.390797+00:00"
+        }
+      ],
+      "external_calls": [],
+      "timestamp": "2026-12-18T15:32:58.400765Z",
+      "errors": []
+    },
+    {
+      "id": "progress",
+      "type": "progress",
+      "module_id": "progress",
+      "status": "completed",
+      "data": {
+        "objectives": [],
+        "tasks": {
+          "completed": 0,
+          "total": 0
+        }
+      },
+      "narration": [],
+      "semantic_markers": [
+        {
+          "kind": "module_complete",
+          "module_id": "progress"
+        }
+      ],
+      "sources": [
+        {
+          "type": "oros_focus_and_tasks",
+          "timestamp": "2026-12-18T15:32:58.428271+00:00"
+        }
+      ],
+      "external_calls": [],
+      "timestamp": "2026-12-18T15:32:58.437909Z",
+      "errors": []
+    },
+    {
+      "id": "motivation",
+      "type": "motivation",
+      "module_id": "motivation",
+      "status": "completed",
+      "data": {
+        "message": "Escolha uma prioridade e avance um passo de cada vez.",
+        "method": "deterministic_template"
+      },
+      "narration": [
+        {
+          "id": "motivation_01",
+          "text": "Escolha uma prioridade e avance um passo de cada vez."
+        }
+      ],
+      "semantic_markers": [
+        {
+          "kind": "module_complete",
+          "module_id": "motivation"
+        }
+      ],
+      "sources": [],
+      "external_calls": [],
+      "timestamp": "2026-12-18T15:32:58.428368Z",
+      "errors": []
+    }
+  ],
+  "modules": [
+    {
+      "module_id": "welcome",
+      "status": "completed",
+      "availability": "available",
+      "data": {
+        "title": "Bem-vindo de volta"
+      },
+      "narration": [
+        {
+          "id": "welcome_01",
+          "text": "Bem-vindo de volta."
+        }
+      ],
+      "sources": [],
+      "external_calls": [],
+      "errors": [],
+      "latency_ms": 0.007119000656530261,
+      "tokens_used": 0,
+      "cache_hit": false,
+      "started_at": "2026-12-18T15:32:57.738114Z",
+      "finished_at": "2026-12-18T15:32:57.738121Z"
+    },
+    {
+      "module_id": "news",
+      "status": "completed",
+      "availability": "available",
+      "data": {
+        "query": "notícias gerais",
+        "items": [
+          {
+            "title": "Meta loses legal challenge against Ofcom's Online Safety Act fines",
+            "url": "https://www.bbc.co.uk/news/articles/cm4gnnnyq5pzo?at_medium=RSS&at_campaign=rss",
+            "snippet": "Meta claims the regulator's ability to fine companies based on global revenue is \"disproportionate\".",
+            "published_at": "2026-12-18T15:20:54+00:00",
+            "feed": "bbc_news",
+            "trust": "untrusted"
+          },
+          {
+            "title": "Boy detained for 15 years for school murder attempt",
+            "url": "https://www.bbc.co.uk/news/articles/c6e9kklepmvgo?at_medium=RSS&at_campaign=rss",
+            "snippet": "The boy, who is 16, had a hatred of women and was obsessed with killers, his trial heard.",
+            "published_at": "2026-12-18T15:20:50+00:00",
+            "feed": "bbc_news",
+            "trust": "untrusted"
+          },
+          {
+            "title": "Ukraine strikes Russian bridge to Crimea, Russia says",
+            "url": "https://www.bbc.co.uk/news/articles/cvglrr7804rro?at_medium=RSS&at_campaign=rss",
+            "snippet": "Train services were temporarily suspended, Russia's transport ministry said, but the extent of the damage is unclear.",
+            "published_at": "2026-12-18T15:16:26+00:00",
+            "feed": "bbc_news",
+            "trust": "untrusted"
+          },
+          {
+            "title": "Britain can't be a 'museum state', says Burnham on Lords plans",
+            "url": "https://www.bbc.co.uk/news/articles/c9rkggkp74lpo?at_medium=RSS&at_campaign=rss",
+            "snippet": "The PM tells the BBC his proposals would better represent the whole country - but the Tories say they are a \"distraction\".",
+            "published_at": "2026-12-18T14:47:37+00:00",
+            "feed": "bbc_news",
+            "trust": "untrusted"
+          },
+          {
+            "title": "US man who faced nine execution dates told by judge he can walk free from court",
+            "url": "https://www.bbc.co.uk/news/articles/cmkgvvgqwwwno?at_medium=RSS&at_campaign=rss",
+            "snippet": "Richard Glossip was convicted of murder in 1997 and his battle to prove his innocence had received celebrity backing.",
+            "published_at": "2026-12-18T14:43:54+00:00",
+            "feed": "bbc_news",
+            "trust": "untrusted"
+          }
+        ],
+        "result_count": 5,
+        "trust": "untrusted"
+      },
+      "narration": [],
+      "sources": [
+        {
+          "url": "https://www.bbc.co.uk/news/articles/cm4gnnnyq5pzo?at_medium=RSS&at_campaign=rss",
+          "title": "Meta loses legal challenge against Ofcom's Online Safety Act fines",
+          "timestamp": "2026-12-18T15:20:54+00:00",
+          "feed": "bbc_news",
+          "trust": "untrusted"
+        },
+        {
+          "url": "https://www.bbc.co.uk/news/articles/c6e9kklepmvgo?at_medium=RSS&at_campaign=rss",
+          "title": "Boy detained for 15 years for school murder attempt",
+          "timestamp": "2026-12-18T15:20:50+00:00",
+          "feed": "bbc_news",
+          "trust": "untrusted"
+        },
+        {
+          "url": "https://www.bbc.co.uk/news/articles/cvglrr7804rro?at_medium=RSS&at_campaign=rss",
+          "title": "Ukraine strikes Russian bridge to Crimea, Russia says",
+          "timestamp": "2026-12-18T15:16:26+00:00",
+          "feed": "bbc_news",
+          "trust": "untrusted"
+        },
+        {
+          "url": "https://www.bbc.co.uk/news/articles/c9rkggkp74lpo?at_medium=RSS&at_campaign=rss",
+          "title": "Britain can't be a 'museum state', says Burnham on Lords plans",
+          "timestamp": "2026-12-18T14:47:37+00:00",
+          "feed": "bbc_news",
+          "trust": "untrusted"
+        },
+        {
+          "url": "https://www.bbc.co.uk/news/articles/cmkgvvgqwwwno?at_medium=RSS&at_campaign=rss",
+          "title": "US man who faced nine execution dates told by judge he can walk free from court",
+          "timestamp": "2026-12-18T14:43:54+00:00",
+          "feed": "bbc_news",
+          "trust": "untrusted"
+        }
+      ],
+      "external_calls": [
+        {
+          "tool": "rss",
+          "sources": [
+            "bbc_news"
+          ],
+          "cache_hit": false
+        }
+      ],
+      "errors": [],
+      "latency_ms": 504.28816999919945,
+      "tokens_used": 0,
+      "cache_hit": false,
+      "started_at": "2026-12-18T15:32:57.738283Z",
+      "finished_at": "2026-12-18T15:32:58.242571Z"
+    },
+    {
+      "module_id": "technology",
+      "status": "completed",
+      "availability": "available",
+      "data": {
+        "query": "atualizações tecnológicas inteligência artificial, software, Linux",
+        "items": [
+          {
+            "title": "Global post-election report",
+            "url": "https://openai.com/index/global-post-election-report",
+            "snippet": "OpenAI reviews how ChatGPT helped voters find reliable information in 2026. The report covers efforts to curb AI misuse and protect election systems.",
+            "published_at": "2026-12-17T17:00:00+00:00",
+            "feed": "openai_news",
+            "trust": "untrusted"
+          },
+          {
+            "title": "PerfectTed is making AI everyone’s advantage",
+            "url": "https://openai.com/business/customer-stories/perfectted",
+            "snippet": "Discover how PerfectTed uses ChatGPT, Codex and the OpenAI API to unlock creativity, automate workflows and empower its team to scale a global matcha brand.",
+            "published_at": "2026-12-17T00:00:00+00:00",
+            "feed": "openai_news",
+            "trust": "untrusted"
+          },
+          {
+            "title": "How Deutsche Telekom turns conversation into connection",
+            "url": "https://openai.com/business/customer-stories/deutsche-telekom-iaw",
+            "snippet": "Discover how Deutsche Telekom uses OpenAI models and Codex to build real-time AI translation into phone calls, breaking language barriers and accelerating innovation.",
+            "published_at": "2026-12-16T00:00:00+00:00",
+            "feed": "openai_news",
+            "trust": "untrusted"
+          },
+          {
+            "title": "How Brex is testing Daybreak to speed up security reviews",
+            "url": "https://openai.com/business/customer-stories/brex-daybreak-security-reviews",
+            "snippet": "Brex is testing Daybreak in application security. Its Head of Trust shares what engineers learned about prioritizing alerts during early reviews.",
+            "published_at": "2026-12-16T00:00:00+00:00",
+            "feed": "openai_news",
+            "trust": "untrusted"
+          },
+          {
+            "title": "The judgement bubble",
+            "url": "https://openai.com/index/the-judgement-bubble",
+            "snippet": "Hemanth Asirvatham and Elliott Mokski explore why the cost of taking advice leaves room for human judgement, even with superintelligent AI.",
+            "published_at": "2026-12-15T18:00:00+00:00",
+            "feed": "openai_news",
+            "trust": "untrusted"
+          }
+        ],
+        "result_count": 5,
+        "trust": "untrusted"
+      },
+      "narration": [],
+      "sources": [
+        {
+          "url": "https://openai.com/index/global-post-election-report",
+          "title": "Global post-election report",
+          "timestamp": "2026-12-17T17:00:00+00:00",
+          "feed": "openai_news",
+          "trust": "untrusted"
+        },
+        {
+          "url": "https://openai.com/business/customer-stories/perfectted",
+          "title": "PerfectTed is making AI everyone’s advantage",
+          "timestamp": "2026-12-17T00:00:00+00:00",
+          "feed": "openai_news",
+          "trust": "untrusted"
+        },
+        {
+          "url": "https://openai.com/business/customer-stories/deutsche-telekom-iaw",
+          "title": "How Deutsche Telekom turns conversation into connection",
+          "timestamp": "2026-12-16T00:00:00+00:00",
+          "feed": "openai_news",
+          "trust": "untrusted"
+        },
+        {
+          "url": "https://openai.com/business/customer-stories/brex-daybreak-security-reviews",
+          "title": "How Brex is testing Daybreak to speed up security reviews",
+          "timestamp": "2026-12-16T00:00:00+00:00",
+          "feed": "openai_news",
+          "trust": "untrusted"
+        },
+        {
+          "url": "https://openai.com/index/the-judgement-bubble",
+          "title": "The judgement bubble",
+          "timestamp": "2026-12-15T18:00:00+00:00",
+          "feed": "openai_news",
+          "trust": "untrusted"
+        }
+      ],
+      "external_calls": [
+        {
+          "tool": "rss",
+          "sources": [
+            "openai_news"
+          ],
+          "cache_hit": false
+        }
+      ],
+      "errors": [],
+      "latency_ms": 634.1715760027,
+      "tokens_used": 0,
+      "cache_hit": false,
+      "started_at": "2026-12-18T15:32:57.738609Z",
+      "finished_at": "2026-12-18T15:32:58.372783Z"
+    },
+    {
+      "module_id": "email",
+      "status": "unavailable",
+      "availability": "not_configured",
+      "data": {
+        "available": false,
+        "reason": "No configured provider is available for this module"
+      },
+      "narration": [],
+      "sources": [],
+      "external_calls": [],
+      "errors": [
+        "No configured provider is available; no substitute data was generated"
+      ],
+      "latency_ms": 0.006356000085361302,
+      "tokens_used": 0,
+      "cache_hit": false,
+      "started_at": "2026-12-18T15:32:58.390659Z",
+      "finished_at": "2026-12-18T15:32:58.390666Z"
+    },
+    {
+      "module_id": "weekly_focus",
+      "status": "completed",
+      "availability": "empty",
+      "data": {
+        "objectives": []
+      },
+      "narration": [],
+      "sources": [
+        {
+          "type": "oros_focus",
+          "timestamp": "2026-12-18T15:32:58.390746+00:00"
+        }
+      ],
+      "external_calls": [],
+      "errors": [],
+      "latency_ms": 10.634270998707507,
+      "tokens_used": 0,
+      "cache_hit": false,
+      "started_at": "2026-12-18T15:32:58.390746Z",
+      "finished_at": "2026-12-18T15:32:58.401383Z"
+    },
+    {
+      "module_id": "daily_tasks",
+      "status": "completed",
+      "availability": "empty",
+      "data": {
+        "tasks": []
+      },
+      "narration": [],
+      "sources": [
+        {
+          "type": "oros_tasks",
+          "timestamp": "2026-12-18T15:32:58.390797+00:00"
+        }
+      ],
+      "external_calls": [],
+      "errors": [],
+      "latency_ms": 9.965438999643084,
+      "tokens_used": 0,
+      "cache_hit": false,
+      "started_at": "2026-12-18T15:32:58.390797Z",
+      "finished_at": "2026-12-18T15:32:58.400765Z"
+    },
+    {
+      "module_id": "progress",
+      "status": "completed",
+      "availability": "empty",
+      "data": {
+        "objectives": [],
+        "tasks": {
+          "completed": 0,
+          "total": 0
+        }
+      },
+      "narration": [],
+      "sources": [
+        {
+          "type": "oros_focus_and_tasks",
+          "timestamp": "2026-12-18T15:32:58.428271+00:00"
+        }
+      ],
+      "external_calls": [],
+      "errors": [],
+      "latency_ms": 9.638049003115157,
+      "tokens_used": 0,
+      "cache_hit": false,
+      "started_at": "2026-12-18T15:32:58.428271Z",
+      "finished_at": "2026-12-18T15:32:58.437909Z"
+    },
+    {
+      "module_id": "motivation",
+      "status": "completed",
+      "availability": "available",
+      "data": {
+        "message": "Escolha uma prioridade e avance um passo de cada vez.",
+        "method": "deterministic_template"
+      },
+      "narration": [
+        {
+          "id": "motivation_01",
+          "text": "Escolha uma prioridade e avance um passo de cada vez."
+        }
+      ],
+      "sources": [],
+      "external_calls": [],
+      "errors": [],
+      "latency_ms": 0.0037940008041914552,
+      "tokens_used": 0,
+      "cache_hit": false,
+      "started_at": "2026-12-18T15:32:58.428364Z",
+      "finished_at": "2026-12-18T15:32:58.428368Z"
+    }
+  ],
+  "errors": [
+    "No configured provider is available; no substitute data was generated"
+  ],
+  "created_at": "2026-12-18T15:32:57.689045Z",
+  "updated_at": "2026-12-18T15:32:58.456011Z"
+}

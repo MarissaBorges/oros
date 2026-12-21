@@ -121,6 +121,7 @@ class WindowedStreamingAsrEngine:
         self._sample_rate = 16000
         self._window_pcm = bytearray()
         self._bytes_since_partial = 0
+        self._last_partial_decode_ms = 0.0
         self._last_partial_text = ""
         self._last_detected_lang = "pt"
         self._last_lang_prob: float | None = None
@@ -156,6 +157,7 @@ class WindowedStreamingAsrEngine:
             self._cancel_token = cancel_token
             self._window_pcm = bytearray()
             self._bytes_since_partial = 0
+            self._last_partial_decode_ms = 0.0
             self._last_partial_text = ""
             self._last_detected_lang = "pt" if self._language == "auto" else self._language
             self._last_lang_prob = None
@@ -266,7 +268,12 @@ class WindowedStreamingAsrEngine:
 
             cfg = self._config.get().voice.asr
             bytes_per_sec = self._sample_rate * 2
-            partial_trigger_bytes = max(3200, int(bytes_per_sec * cfg.partial_interval_ms / 1000.0))
+            # Adapt partial cadence to hardware decode time so CPU Whisper never thrashes back-to-back.
+            effective_interval_ms = max(
+                float(cfg.partial_interval_ms),
+                min(2500.0, self._last_partial_decode_ms * 1.5),
+            )
+            partial_trigger_bytes = max(3200, int(bytes_per_sec * effective_interval_ms / 1000.0))
             max_window_bytes = int(bytes_per_sec * cfg.max_window_seconds)
             overlap_bytes = int(bytes_per_sec * cfg.window_overlap_ms / 1000.0)
 
@@ -304,7 +311,9 @@ class WindowedStreamingAsrEngine:
         detected_lang = str(decoded.get("language") or self._last_detected_lang)
         lang_prob = decoded.get("language_probability")
 
+        latency_ms = float(decoded.get("processing_ms") or 0.0)
         with self._lock:
+            self._last_partial_decode_ms = latency_ms
             if slide_window and raw_window:
                 # Commit stabilized prefix and retain acoustic overlap tail to avoid phoneme clipping
                 self._merger.commit_window(raw_window, keep_tail_words=2)
@@ -318,7 +327,6 @@ class WindowedStreamingAsrEngine:
                 return []
             self._last_partial_text = merged_text
 
-        latency_ms = float(decoded.get("processing_ms") or 0.0)
         if self._metrics is not None and hasattr(self._metrics, "record_voice_event_metric"):
             self._metrics.record_voice_event_metric("asr_partial_ms", latency_ms)
 

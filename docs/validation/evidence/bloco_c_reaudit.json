@@ -1,0 +1,120 @@
+{
+  "F2-SCREEN-EXP": {
+    "status": 200,
+    "ms": 456.2,
+    "ok": true,
+    "path": "/tmp/oros-captures/screen.png",
+    "png_bytes": 0,
+    "is_png": false,
+    "error": null
+  },
+  "F2-WIN-EXP": {
+    "status": 200,
+    "count": 2,
+    "first": "zen"
+  },
+  "F2-WIN-FOCUS": {
+    "status": 202,
+    "ok": false
+  },
+  "F2-NAT-SHELL-READ": {
+    "status": 200,
+    "ms": 4973.4,
+    "model": "groq:qwen/qwen3.8-27b",
+    "usage": {
+      "prompt_tokens": 7422,
+      "completion_tokens": 344,
+      "total_tokens": 7766
+    },
+    "tools_used": [
+      {
+        "name": "list_projects",
+        "ok": true
+      },
+      {
+        "name": "run_shell",
+        "ok": false,
+        "status": "failed",
+        "error": "Execution failed (RuntimeError: Tool execution error: {\"ok\": false, \"visible_terminal\": false, \"error\": \"error: 3 [string \\\"return hl.dispatch(exec [float; size 980 620;...\\\"]:1: ']' expected near ';'\\n\\n → Note: dispatch in lua is a shorthand for hl.dispatch(...), your syntax might need to be updated.\", \"session_id\": \"e8142353db7b\"})",
+        "call_id": "0fwny7va6",
+        "action_ref": "act_32941157611d4d36"
+      },
+      {
+        "name": "run_shell",
+        "ok": false,
+        "status": "failed",
+        "error": "Execution failed (RuntimeError: Tool execution error: {\"ok\": false, \"visible_terminal\": false, \"error\": \"error: 3 [string \\\"return hl.dispatch(exec [float; size 980 620;...\\\"]:1: ']' expected near ';'\\n\\n → Note: dispatch in lua is a shorthand for hl.dispatch(...), your syntax might need to be updated.\", \"session_id\": \"8300e09a8140\"})",
+        "call_id": "5cxj772ya",
+        "action_ref": "act_ea2c3aaebe2e49d2"
+      },
+      {
+        "name": "run_shell",
+        "ok": false,
+        "status": "failed",
+        "error": "Execution failed (RuntimeError: Tool execution error: {\"ok\": false, \"visible_terminal\": false, \"error\": \"error: 3 [string \\\"return hl.dispatch(exec [float; size 980 620;...\\\"]:1: ']' expected near ';'\\n\\n → Note: dispatch in lua is a shorthand for hl.dispatch(...), your syntax might need to be updated.\", \"session_id\": \"c6944672f35e\"})",
+        "call_id": "g79xa3bck",
+        "action_ref": "act_6dde6d113ea94894"
+      }
+    ],
+    "answer": "O terminal flutuante está falhando ao abrir — o erro é interno do Hyprland (Lua: `hl.dispatch` com sintaxe inválida), não do comando em si. O `run_shell` não consegue criar a janela visível, então nenhuma leitura foi executada.\n\nPosso tentar de novo, mas enquanto o bug do Hyprland persistir, a ferramenta vai continuar falhando. Quer que eu tente mais uma vez, ou prefere rodar o `cat` manualmente no seu terminal?",
+    "trace_id": "c63acdbfb1b64018bc7208515b8012b8"
+  },
+  "F2-NAT-HEALTH": {
+    "status": 200,
+    "ms": 4584.5,
+    "model": "groq:qwen/qwen3.8-27b",
+    "usage": {
+      "prompt_tokens": 4092,
+      "completion_tokens": 158,
+      "total_tokens": 4250
+    },
+    "tools_used": [
+      {
+        "name": "system_health",
+        "ok": true
+      },
+      {
+        "name": "system_health",
+        "ok": true,
+        "status": "completed",
+        "error": null,
+        "call_id": "5bpjv1af1",
+        "action_ref": "act_639f655d2d07499d",
+        "evidence_id": "ev_c85cf568ae904f77"
+      }
+    ],
+    "answer": "O disco raiz está em 66% de uso, com cerca de 34 GB disponíveis.\n\nHá 6 serviços falhos no sistema:\n1. `daily-update.service` (Atualização Silenciosa do Sistema)\n2. 4 serviços temporários do `makepkg` (provavelmente compilações de pacotes AUR que falharam)\n3. `sshd.service` (OpenSSH Daemon)\n\nAlém dis",
+    "trace_id": "0c9331d8dceb4860ba21c4816a8df4cb"
+  },
+  "F1-TIME-PREINJ": {
+    "status": 200,
+    "ms": 549.4,
+    "trace_id": "75d25262570b405faaf08e2537207215",
+    "spans": [
+      "chat.turn",
+      "orchestrator.context_retrieval",
+      "rag.search",
+      "memory.search",
+      "tool.get_current_time",
+      "model.stream_infer",
+      "chat.persist"
+    ],
+    "answer": "São 14:00."
+  },
+  "F2-NAT-CTX": {
+    "status": 200,
+    "ms": 711.6,
+    "trace_id": "fbe09b98b9d14b578295d7f5aca0a895",
+    "spans": [
+      "chat.turn",
+      "orchestrator.context_retrieval",
+      "rag.search",
+      "memory.search",
+      "tool.get_current_time",
+      "tool.desktop_context",
+      "model.infer",
+      "chat.persist"
+    ],
+    "answer": "Não tenho como afirmar qual janela está *ativa* — os dados ao vivo listam as duas abertas, mas não indicam foco. O que sei:\n\n- **zen**: \"Observabilidade e Auditoria\" (workspace 2)\n- **kitty**: tmux (w"
+  }
+}

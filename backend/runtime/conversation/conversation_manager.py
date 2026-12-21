@@ -38,6 +38,7 @@ _CANCEL_RE = re.compile(r"\bcancelar\s+(?:a\s+)?tarefa\s+([a-zA-Z0-9_-]+)", re.I
 _PAUSE_RE = re.compile(r"\bpausar\s+(?:a\s+)?tarefa\s+([a-zA-Z0-9_-]+)", re.I)
 _RESUME_RE = re.compile(r"\bretomar\s+(?:a\s+)?tarefa\s+([a-zA-Z0-9_-]+)", re.I)
 _ACTIVITY_RE = re.compile(r"^\s*(?:vou|comecei|estou\s+(?:fazendo|trabalhando)|quero\s+(?:desenvolver|criar|fazer))\b", re.I)
+_EVENT_TRIGGER_HANDLER = "__event_trigger__"
 
 
 @dataclass(frozen=True)
@@ -77,6 +78,7 @@ class ConversationManager:
         direct_responder: DirectResponder | None = None,
         focus_guardian: FocusGuardian | None = None,
         metrics_collector: Any | None = None,
+        event_trigger_service: Any | None = None,
     ) -> None:
         self.context = context
         self.background_runtime = background_runtime
@@ -85,6 +87,7 @@ class ConversationManager:
         self.direct_responder = direct_responder
         self.focus_guardian = focus_guardian
         self.metrics_collector = metrics_collector
+        self.event_trigger_service = event_trigger_service
         self._triggers: list[_BackgroundTrigger] = []
         self.register_background_trigger(
             (
@@ -134,12 +137,14 @@ class ConversationManager:
         created = self.context.conversations.create_session("Conversa O.R.O.S.")
         return created["id"]
 
-    def _match_trigger(self, message: str) -> _BackgroundTrigger | None:
+    def _match_trigger(self, message: str, *, source: str | None = None) -> _BackgroundTrigger | None:
         folded = message.casefold()
         for trigger in self._triggers:
             if any(kw in folded for kw in trigger.keywords):
                 if self.background_runtime.has_handler(trigger.handler_name):
                     return trigger
+        if self.event_trigger_service is not None and self.event_trigger_service.match_phrase(message, source=source) is not None:
+            return _BackgroundTrigger((), _EVENT_TRIGGER_HANDLER, 1, {})
         return None
 
     def handle_message(
@@ -177,13 +182,30 @@ class ConversationManager:
         active_tasks = [t for t in all_tasks if t.state in _ACTIVE_STATES]
 
         explicit_handler = meta.get("handler_name")
-        trigger = None if explicit_handler or commitment is not None else self._match_trigger(clean_msg)
+        trigger_source = str(meta.get("trigger_source") or "text")
+        trigger = None if explicit_handler or commitment is not None else self._match_trigger(clean_msg, source=trigger_source)
 
         intent = "direct"
         task_id: str | None = None
         reply = ""
 
-        if explicit_handler or trigger is not None:
+        if meta.get("source") == "focus_timer":
+            intent = "focus_sync"
+            reply = f"Foco sincronizado: {clean_msg}"
+        elif trigger is not None and trigger.handler_name == _EVENT_TRIGGER_HANDLER:
+            outcome = self.event_trigger_service.activate_phrase(
+                clean_msg,
+                source=trigger_source,
+                context={"session_id": sid},
+            )
+            if outcome and outcome.get("accepted"):
+                intent = "event_trigger"
+                reply = f"Ativação do evento enviada (ID {outcome['activation']['activation_id']}); a execução ainda não foi iniciada."
+            else:
+                intent = "event_trigger_suppressed"
+                reason = (outcome or {}).get("reason", "trigger_unavailable")
+                reply = f"O gatilho não foi ativado: {reason}."
+        elif explicit_handler or trigger is not None:
             handler_name = str(explicit_handler or trigger.handler_name)  # type: ignore[union-attr]
             priority = int(
                 meta.get(

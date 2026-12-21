@@ -8,6 +8,7 @@ const STATUS_META = {
   completed: { label: "Concluída", badge: "badge-ok" },
   unverified: { label: "Não verificada", badge: "badge-warning" },
   failed: { label: "Falha", badge: "badge-danger" },
+  blocked: { label: "Suprimida", badge: "badge-warning" },
   cancelled: { label: "Cancelada", badge: "" },
   incomplete: { label: "Interrompida", badge: "badge-warning" },
 };
@@ -158,6 +159,8 @@ export function render(container, { store, esc }) {
             String(data.event_type || "").startsWith("observability.") ||
             String(data.event_type || "").startsWith("task.") ||
             String(data.event_type || "").startsWith("policy.")
+            || String(data.event_type || "").startsWith("event.trigger_")
+            || String(data.event_type || "").startsWith("system.")
           ) {
             refresh();
           }

@@ -632,7 +632,7 @@ def test_no_instant_ack_proactive_maintenance_and_no_comma_senhor(monkeypatch) -
     with monkeypatch.context() as m:
         emitted: list[dict] = []
         m.setattr(orch_mod, "search_sources", lambda *_a, **_kw: [])
-        m.setattr(orch_mod, "resolve_cloud_candidates", lambda *_a, **_kw: [])
+        m.setattr(orch_mod, "resolve_cloud_candidates_from_config", lambda *_a, **_kw: [])
         m.setattr(orch_mod, "get_ollama_models", lambda: (False, []))
         m.setattr(orch_mod, "ask_huggingface", lambda *_a, **_kw: ("Disco saudável, Senhor.", None))
         orch_res = orch_mod.run_orchestrator("analise a saúde do sistema", on_event=emitted.append)

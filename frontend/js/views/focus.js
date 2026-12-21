@@ -422,6 +422,7 @@ export function render(container, { store, shell, esc }) {
       store.emitEvent("FOCUS", f.running ? "focus.started" : "focus.paused", { remainingSec: f.remainingSec }, 1.2);
       apiPost("/api/runtime/message", {
         message: f.running ? `Iniciando bloco de foco de ${f.durationMin} minutos: ${activeObj?.title || "Foco"}` : "Pausando bloco de foco",
+        metadata: { source: "focus_timer", running: f.running, duration_min: f.durationMin },
       }).catch(() => {});
       store.save();
       ensureTicker();

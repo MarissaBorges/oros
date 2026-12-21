@@ -254,7 +254,7 @@ def normalize_spoken_tech_text(text: str) -> str:
     # arquivo) does "ponto cache" / glued "passaponto-cache" mean ".cache".
     # Elsewhere "ponto" + "cache" stays literal (no global phonetic swap).
     out = re.sub(
-        r"\b(?:(pasta|diret[óo]rio|arquivo)\s+)?passaponto[\s\-]*cache\b",
+        r"\b(?:(pasta|diret[óo]rio|arquivo)\s+)?passaponto[\s\-]*(?:cache|caixa|caixe|queix)\b",
         lambda m: f"{m.group(1)} .cache" if m.group(1) else "pasta .cache",
         out,
         flags=re.IGNORECASE,

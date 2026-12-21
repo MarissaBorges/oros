@@ -119,6 +119,8 @@ class OrosApplication:
         tracer: ExecutionTracer | None = None,
         metrics: MetricsCollector | None = None,
         evidence_auditor: EvidenceAuditor | None = None,
+        event_trigger_service: Any | None = None,
+        event_runner: Any | None = None,
         recover_on_start: bool | None = None,
     ) -> None:
         self.context = context
@@ -177,6 +179,8 @@ class OrosApplication:
         self.tracer = tracer
         self.metrics = metrics
         self.evidence_auditor = evidence_auditor
+        self.event_trigger_service = event_trigger_service
+        self.event_runner = event_runner
         self._recover_on_start = recover_on_start
         self.state = LifecycleState.CREATED
         self._lock = threading.Lock()
@@ -199,6 +203,10 @@ class OrosApplication:
                 else self._recover_on_start
             )
             self.background_runtime.start(recover=should_recover)
+            if self.event_runner is not None:
+                self.event_runner.start()
+            if self.event_trigger_service is not None:
+                self.event_trigger_service.start()
             if self.knowledge_core is not None:
                 try:
                     self.vault_monitor = VaultMonitor(VaultIndex(self.knowledge_core))
@@ -237,6 +245,10 @@ class OrosApplication:
                     self.voice_runtime.stop_session()
                 if self.model_lifecycle is not None:
                     self.model_lifecycle.stop()
+                if self.event_trigger_service is not None:
+                    self.event_trigger_service.stop()
+                if self.event_runner is not None:
+                    self.event_runner.stop()
                 self.background_runtime.stop()
                 self.context.event_bus.publish(
                     Event(

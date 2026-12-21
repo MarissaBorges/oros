@@ -119,6 +119,40 @@ def get_active_tracer() -> ExecutionTracer | None:
     return _ACTIVE_TRACER
 
 
+def _infer_flow_type(trace_dict: dict[str, Any], spans: list[dict[str, Any]]) -> str:
+    """Classify the real flow contract without fabricating spans."""
+    meta = trace_dict.get("metadata") or {}
+    explicit = str(meta.get("flow_type") or "").strip().lower()
+    if explicit:
+        return explicit
+    channel = str(trace_dict.get("channel") or "").strip().lower()
+    names = [str(s.get("name") or "") for s in spans]
+    for s in spans:
+        ft = str((s.get("attributes") or {}).get("flow_type") or "").strip().lower()
+        if ft:
+            return ft
+    if any(n in ("knowledge.document_import", "knowledge.document_extract") or n.startswith("ingest.") for n in names):
+        return "document_import"
+    if any(
+        n in ("knowledge.note_create", "knowledge.note_update", "knowledge.note_delete", "memory.save_learning", "memory.delete_learning", "vault.write", "vault.delete", "vault.rename")
+        for n in names
+    ):
+        return "data_mutation"
+    if channel == "research" or any(n.startswith("research.") for n in names):
+        return "research"
+    if channel == "sentinel" or any(n.startswith("sentinel.") for n in names):
+        return "autonomous"
+    if channel == "background" or any(n.startswith("background.") for n in names):
+        return "background"
+    if any(n.startswith("config.") or n.startswith("system.config") or n == "voice.llm_config" for n in names):
+        return "configuration"
+    if any(n.startswith("tool.") or n.startswith("terminal.") or n == "orchestrator.dunst" or n.startswith("guardian.") for n in names):
+        return "tool_execution"
+    if channel in ("knowledge", "memory", "vault", "terminal", "runtime", "system"):
+        return "direct_operation"
+    return "conversational"
+
+
 @contextmanager
 def traced_endpoint(
     channel: str,
@@ -128,49 +162,69 @@ def traced_endpoint(
     input_summary: str | None = None,
     attributes: dict[str, Any] | None = None,
     metadata: dict[str, Any] | None = None,
+    flow_type: str | None = None,
 ) -> Iterator[dict[str, Any] | None]:
     """Wrap an operation in a child span if inside a trace, or a root trace otherwise."""
     tracer = _ACTIVE_TRACER
     if tracer is None:
         yield None
         return
+    inferred_flow = flow_type or _infer_flow_type({"channel": channel, "metadata": metadata or {}}, [{"name": name, "attributes": attributes or {}}])
+    span_attrs = dict(attributes or {})
+    span_attrs.setdefault("flow_type", inferred_flow)
     existing = _TRACE_CTX.get().trace_id
     if existing:
-        with tracer.span(name, component=component, attributes=attributes) as sp:
+        with tracer.span(name, component=component, attributes=span_attrs) as sp:
             yield sp
         return
+    trace_meta = dict(metadata or {})
+    trace_meta.setdefault("flow_type", inferred_flow)
     tid = tracer.start_trace(
         channel=channel,
         origin=channel,
         title=(input_summary or name)[:140],
         input_summary=input_summary,
-        metadata=metadata,
+        metadata=trace_meta,
     )
     with trace_scope(trace_id=tid, channel=channel, origin=channel):
         try:
-            with tracer.span(name, component=component, attributes=attributes) as sp:
+            with tracer.span(name, component=component, attributes=span_attrs) as sp:
                 yield sp
         except Exception as exc:
-            tracer.finish_trace(tid, status="failed", error=str(exc))
+            tracer.finish_trace(tid, status="failed", error=str(exc), verification_status="failed")
             raise
     if isinstance(sp, dict):
         st = sp.get("status")
+        attrs = sp.get("attributes") or {}
+        out_sum = str(attrs.get("output_summary") or "").strip() or None
+        err_msg = str(sp.get("error") or attrs.get("error") or "").strip() or None
         if st == "awaiting_approval":
             tracer.update_trace(
                 tid,
                 status="awaiting_approval",
-                task_id=sp.get("task_id"),
-                approval_id=sp.get("approval_id"),
+                task_id=sp.get("task_id") or attrs.get("task_id"),
+                approval_id=sp.get("approval_id") or attrs.get("approval_id"),
             )
-        else:
-            tracer.finish_trace(
-                tid,
-                status="failed" if st == "error" else "completed",
-                verification_status="not_applicable",
-                output_summary=str(sp.get("attributes", {}).get("output_summary") or "") or None,
-            )
+            return
+        verif = str(attrs.get("verification_status") or "").strip()
+        if not verif:
+            if st == "error" or err_msg:
+                verif = "failed"
+            elif st == "blocked":
+                verif = "not_applicable"
+            elif attrs.get("effect_verified") is True:
+                verif = "verified"
+            else:
+                verif = "unverified"
+        tracer.finish_trace(
+            tid,
+            status="failed" if (st == "error" or err_msg) else "completed",
+            error=err_msg,
+            verification_status=verif,
+            output_summary=out_sum,
+        )
     else:
-        tracer.finish_trace(tid, status="completed", verification_status="not_applicable")
+        tracer.finish_trace(tid, status="completed", verification_status="unverified")
 
 
 def current_trace_context() -> TraceContext:
@@ -1050,6 +1104,16 @@ def derive_trace_semantics(trace_dict: dict[str, Any]) -> dict[str, Any]:
     offered_operational = [t for t in offered_tools if t in _OPERATIONAL_TOOLS]
     has_dunst = any(s.get("name") == "orchestrator.dunst" for s in spans)
     explicit_intent = str(meta.get("intent") or "").strip().lower()
+    flow_type = _infer_flow_type(trace_dict, spans)
+    non_conv_flows = {
+        "document_import",
+        "data_mutation",
+        "research",
+        "configuration",
+        "autonomous",
+        "background",
+        "direct_operation",
+    }
     has_executed_op = bool(
         tool_spans
         or bg_spans
@@ -1061,13 +1125,18 @@ def derive_trace_semantics(trace_dict: dict[str, Any]) -> dict[str, Any]:
     )
     if has_executed_op or explicit_intent == "operational":
         request_intent = "operational"
+    elif flow_type in non_conv_flows and explicit_intent != "conversational":
+        request_intent = flow_type
     elif offered_operational and explicit_intent != "conversational":
         request_intent = "indeterminate"
     else:
         request_intent = "conversational"
     is_operational = request_intent == "operational"
+    is_non_conv = request_intent in non_conv_flows
+    has_blocked_span = has_guardian_block or any(s.get("status") == "blocked" for s in spans)
+    has_failed_span = trace_status == "failed" or any(s.get("status") == "error" for s in spans)
 
-    if has_guardian_block or any((t.get("status") == "blocked") for t in tools_used):
+    if has_blocked_span or any((t.get("status") == "blocked") for t in tools_used):
         execution_state = "blocked"
         authorization_state = "blocked_policy"
     elif trace_status == "awaiting_approval" or (has_guardian_req and not has_guardian_approved and not has_guardian_rejected):
@@ -1084,6 +1153,14 @@ def derive_trace_semantics(trace_dict: dict[str, Any]) -> dict[str, Any]:
         )
         execution_state = "failed" if any_failed else "executed"
         authorization_state = "approved" if has_guardian_approved else "not_applicable"
+    elif is_non_conv:
+        if has_failed_span:
+            execution_state = "failed"
+        elif spans:
+            execution_state = "executed"
+        else:
+            execution_state = "not_executed"
+        authorization_state = "approved" if has_guardian_approved else "not_applicable"
     elif is_operational:
         execution_state = "not_executed_no_tool_call"
         authorization_state = "not_triggered"
@@ -1093,6 +1170,16 @@ def derive_trace_semantics(trace_dict: dict[str, Any]) -> dict[str, Any]:
     else:
         execution_state = "not_applicable"
         authorization_state = "not_applicable"
+
+    has_evidence = bool(
+        trace_dict.get("evidences")
+        or any((s.get("attributes") or {}).get("effect_verified") is True for s in spans)
+        or verif_status == "verified"
+    )
+    has_output = bool(
+        str(trace_dict.get("output_summary") or "").strip()
+        or any(str((s.get("attributes") or {}).get("output_summary") or "").strip() for s in spans)
+    )
 
     if trace_status == "incomplete":
         goal_outcome = "incomplete"
@@ -1107,6 +1194,10 @@ def derive_trace_semantics(trace_dict: dict[str, Any]) -> dict[str, Any]:
     elif execution_state == "indeterminate":
         goal_outcome = "indeterminate"
     elif verif_status == "unverified":
+        goal_outcome = "unverified"
+    elif is_non_conv and not has_evidence:
+        goal_outcome = "unverified"
+    elif request_intent == "conversational" and trace_status == "completed" and not has_output and spans:
         goal_outcome = "unverified"
     else:
         goal_outcome = "achieved"
@@ -1183,9 +1274,17 @@ def analyze_trace_stages(trace_dict: dict[str, Any]) -> list[dict[str, str]]:
     has_tool = any(n.startswith("tool.") for n in span_names)
     has_approval = bool(trace_dict.get("approval_id")) or "guardian.approval_requested" in span_names
     sem = trace_dict.get("semantics") or derive_trace_semantics(trace_dict)
+    flow_type = _infer_flow_type(trace_dict, spans)
     is_operational = sem.get("request_intent") == "operational"
-    is_voice = channel in ("immersion_voice", "wake_daemon", "voice")
-
+    is_non_conv = flow_type in (
+        "document_import",
+        "data_mutation",
+        "research",
+        "configuration",
+        "autonomous",
+        "background",
+        "direct_operation",
+    )
     def _has_prefix(prefixes: tuple[str, ...]) -> bool:
         return any(any(n == p or n.startswith(p) for p in prefixes) for n in span_names)
 
@@ -1200,6 +1299,12 @@ def analyze_trace_stages(trace_dict: dict[str, Any]) -> list[dict[str, str]]:
             return "interrupted"
         return "expected_missing"
 
+    is_voice = channel in ("immersion_voice", "wake_daemon", "voice")
+    has_ctx = _has_prefix(("orchestrator.context_retrieval", "voice.context_retrieval"))
+    has_infer = _has_prefix(("model.infer", "model.stream_infer", "voice.llm_stream"))
+    ctx_applicable = (not is_non_conv and not _has_prefix(("orchestrator.dunst",))) or has_ctx
+    infer_applicable = (not is_non_conv and not _has_prefix(("orchestrator.dunst", "voice.confidence_gate"))) or has_infer
+
     stages: list[dict[str, str]] = []
     if is_voice:
         stt_span = next((s for s in spans if s.get("name") in ("voice.stt", "wake.stt")), None)
@@ -1212,19 +1317,20 @@ def analyze_trace_stages(trace_dict: dict[str, Any]) -> list[dict[str, str]]:
     stages.append({
         "stage": "context",
         "label": "Contexto / Roteamento",
-        "status": _status_for(
-            _has_prefix(("orchestrator.context_retrieval", "voice.context_retrieval")),
-            applicable=not _has_prefix(("orchestrator.dunst",)),
-        ),
+        "status": _status_for(has_ctx, applicable=ctx_applicable),
     })
     stages.append({
         "stage": "inference",
         "label": "Inferência LLM",
-        "status": _status_for(
-            _has_prefix(("model.infer", "model.stream_infer", "voice.llm_stream")),
-            applicable=not _has_prefix(("orchestrator.dunst", "voice.confidence_gate")),
-        ),
+        "status": _status_for(has_infer, applicable=infer_applicable),
     })
+    if is_non_conv:
+        op_executed = bool(spans) and trace_status != "incomplete"
+        stages.append({
+            "stage": "operation",
+            "label": "Operação Direta",
+            "status": _status_for(op_executed, applicable=True, interrupted_if_missing=trace_status == "incomplete"),
+        })
     stages.append({
         "stage": "tool_execution",
         "label": "Execução de Ferramenta",
@@ -1249,12 +1355,21 @@ def analyze_trace_stages(trace_dict: dict[str, Any]) -> list[dict[str, str]]:
             applicable=bool(trace_dict.get("task_id")) and trace_status != "awaiting_approval",
         ),
     })
+    has_persist = _has_prefix(("chat.persist", "voice.persist", "wake.persist", "task.outcome_delivered")) or (
+        flow_type in ("data_mutation", "document_import", "configuration")
+        and any(bool((s.get("attributes") or {}).get("persisted")) for s in spans)
+    )
+    persist_applicable = (
+        (not is_non_conv or flow_type in ("data_mutation", "document_import", "configuration"))
+        and trace_status not in ("incomplete", "cancelled")
+        and not has_error
+    )
     stages.append({
         "stage": "persistence",
         "label": "Persistência",
         "status": _status_for(
-            _has_prefix(("chat.persist", "voice.persist", "wake.persist", "task.outcome_delivered")),
-            applicable=trace_status not in ("incomplete", "cancelled") and not has_error,
+            has_persist,
+            applicable=persist_applicable,
             interrupted_if_missing=trace_status == "incomplete",
         ),
     })

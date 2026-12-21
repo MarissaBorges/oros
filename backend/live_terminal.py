@@ -252,13 +252,12 @@ def _trim_output(text: str, max_chars: int = 24000) -> str:
     return f"{head}\n\n... [saída intermediária truncada] ...\n\n{tail}"
 
 
-def build_floating_terminal_launch_cmd(
+def _build_terminal_argv(
     session_id: str,
     *,
     title: str = "OROS Terminal",
     terminal_bin: str = "",
 ) -> list[str]:
-    """Build `hyprctl dispatch exec` argv opening a centered floating terminal for session_id."""
     term = terminal_bin or find_terminal_emulator()
     if not term:
         raise RuntimeError("Nenhum emulador de terminal suportado encontrado.")
@@ -268,7 +267,7 @@ def build_floating_terminal_launch_cmd(
     safe_title = (title or "OROS Terminal").strip()[:80]
 
     if "kitty" in term_name:
-        term_cmd = [
+        return [
             term,
             "--class",
             TERMINAL_CLASS,
@@ -278,17 +277,25 @@ def build_floating_terminal_launch_cmd(
             "confirm_os_window_close=0",
             *runner_cmd,
         ]
-    elif "foot" in term_name:
-        term_cmd = [term, "--app-id", TERMINAL_CLASS, "--title", safe_title, *runner_cmd]
-    elif "alacritty" in term_name:
-        term_cmd = [term, "--class", TERMINAL_CLASS, "--title", safe_title, "-e", *runner_cmd]
-    elif "ghostty" in term_name:
-        term_cmd = [term, f"--class={TERMINAL_CLASS}", f"--title={safe_title}", "-e", *runner_cmd]
-    elif "wezterm" in term_name:
-        term_cmd = [term, "start", "--class", TERMINAL_CLASS, "--", *runner_cmd]
-    else:
-        term_cmd = [term, "-e", *runner_cmd]
+    if "foot" in term_name:
+        return [term, "--app-id", TERMINAL_CLASS, "--title", safe_title, *runner_cmd]
+    if "alacritty" in term_name:
+        return [term, "--class", TERMINAL_CLASS, "--title", safe_title, "-e", *runner_cmd]
+    if "ghostty" in term_name:
+        return [term, f"--class={TERMINAL_CLASS}", f"--title={safe_title}", "-e", *runner_cmd]
+    if "wezterm" in term_name:
+        return [term, "start", "--class", TERMINAL_CLASS, "--", *runner_cmd]
+    return [term, "-e", *runner_cmd]
 
+
+def build_floating_terminal_launch_cmd(
+    session_id: str,
+    *,
+    title: str = "OROS Terminal",
+    terminal_bin: str = "",
+) -> list[str]:
+    """Build `hyprctl dispatch exec` argv opening a centered floating terminal for session_id."""
+    term_cmd = _build_terminal_argv(session_id, title=title, terminal_bin=terminal_bin)
     rule = f"[float; size 980 620; center] {shlex.join(term_cmd)}"
     return ["hyprctl", "dispatch", "exec", rule]
 
@@ -312,13 +319,8 @@ def _focus_terminal_window(env: dict[str, str]) -> None:
             if cls == TERMINAL_CLASS:
                 addr = str(client.get("address") or "")
                 if addr.startswith("0x"):
-                    subprocess.run(
-                        ["hyprctl", "dispatch", "focuswindow", f"address:{addr}"],
-                        capture_output=True,
-                        text=True,
-                        timeout=3,
-                        env=env,
-                    )
+                    from backend.desktop import focus_window
+                    focus_window(addr)
                 return
     except Exception:
         return
@@ -383,8 +385,18 @@ def launch_floating_terminal(
         return {"ok": False, "visible_terminal": False, "error": str(exc), "session_id": sid}
 
     if proc.returncode != 0:
-        err = (proc.stderr or proc.stdout or "Falha ao abrir janela via hyprctl").strip()
-        return {"ok": False, "visible_terminal": False, "error": err, "session_id": sid}
+        try:
+            term_cmd = _build_terminal_argv(sid, title=title)
+            subprocess.Popen(
+                term_cmd,
+                env=env,
+                start_new_session=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except Exception as exc2:
+            err = (proc.stderr or proc.stdout or str(exc2) or "Falha ao abrir janela via hyprctl").strip()
+            return {"ok": False, "visible_terminal": False, "error": err, "session_id": sid}
 
     time.sleep(0.15)
     _focus_terminal_window(env)

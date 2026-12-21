@@ -154,6 +154,14 @@ class OROSResearchRuntime:
                 )
         self._sessions: dict[str, ResearchSession] = {}
 
+    def _is_offline_strict(self) -> bool:
+        try:
+            if self.config_manager is None:
+                return False
+            return str(getattr(self.config_manager.get().system, "offline_mode", "") or "").lower() == "strict"
+        except Exception:
+            return False
+
     # ------------------------------------------------------------------ Query Planner
     def plan_queries(self, query: str) -> list[PlannedQuery]:
         """Decompõe a pergunta em consultas lexicais e semânticas (heurística leve).
@@ -308,6 +316,18 @@ class OROSResearchRuntime:
         Yields tuplas (event_name, data) que o endpoint SSE pode enviar ao frontend.
         """
         if session.status != "running":
+            return
+        if self._is_offline_strict():
+            session.status = "blocked"
+            session.semantics = SearchResultSemantics.UNAVAILABLE.value
+            session.completed_at = utc_now().isoformat()
+            yield ("error", {
+                "session_id": session.id,
+                "status": "blocked",
+                "semantics": session.semantics,
+                "error": "blocked_offline",
+                "sources": [],
+            })
             return
 
         # 1. Busca via MultiProvider (fontes independentes via APIs oficiais)

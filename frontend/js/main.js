@@ -9,6 +9,7 @@ import { initRealtimeVoiceController } from "./realtime-voice.js";
 import { initGlobalWakeController } from "./global-wake.js";
 import { initRemoteVoiceController, isRemoteOrigin } from "./remote-voice.js";
 import { mountPresentationOverlay } from "./presentation-overlay.js";
+import { mountEventPresentation } from "./event-presentation.js";
 
 import { render as renderDashboard } from "./views/dashboard.js";
 import { render as renderImmersion } from "./views/immersion.js";
@@ -65,7 +66,8 @@ async function boot() {
   const globalWake = remote ? null : initGlobalWakeController({ lifeState, rtVoice });
   const remoteVoice = remote ? initRemoteVoiceController({ lifeState }) : null;
   const presentation = mountPresentationOverlay();
-  window.orosTestApp = { store, lifeState, shell, bgEngine, rtVoice, globalWake, remoteVoice, presentation };
+  const eventPresentation = mountEventPresentation();
+  window.orosTestApp = { store, lifeState, shell, bgEngine, rtVoice, globalWake, remoteVoice, presentation, eventPresentation };
   window.orosApp = window.orosTestApp;
 
   store.hydratePreferencesFromBackend();

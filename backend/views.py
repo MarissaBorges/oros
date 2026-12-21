@@ -25,7 +25,7 @@ _REAL_GUARDIAN = Guardian
 from .loaders.gitloader import download_repo
 from .loaders.scraper import scraper_docs
 from .openjarvis_bridge import runtime_info
-from .orchestrator import run_orchestrator, scan_projects, warmup_llm_async
+from .orchestrator import get_warmup_state, run_orchestrator, scan_projects, warmup_llm_async
 from .rag import get_ollama_models, invalidate_source_cache, search_sources, select_best_chat_model
 from .research import create_report, extract as research_extract, search as research_search
 from .research_runtime.runtime import ExtractedSource, OROSResearchRuntime, ResearchSession
@@ -196,13 +196,23 @@ _research_runtime: OROSResearchRuntime | None = None
 research_logger = logging.getLogger("oros.research.stream")
 
 
+def _is_strict_offline() -> bool:
+    try:
+        from backend.app.bootstrap import get_application
+
+        cm = get_application().context.config_manager
+        return str(getattr(cm.get().system, "offline_mode", "") or "").lower() == "strict"
+    except Exception:
+        return False
+
+
 def _get_research_runtime() -> OROSResearchRuntime:
     """Instância compartilhada (lazy) do OROSResearchRuntime."""
     global _research_runtime
     if _research_runtime is None:
-        from backend.config.config_manager import ConfigManager
+        from backend.app.bootstrap import get_application
 
-        cm = ConfigManager()
+        cm = get_application().context.config_manager
         cfg = cm.get()
         _research_runtime = OROSResearchRuntime(
             config_manager=cm,
@@ -328,6 +338,33 @@ def _run_chat_turn(
     *,
     origin: str = "chat",
 ) -> dict:
+    from backend.app.bootstrap import get_application
+
+    event_trigger_service = get_application().event_trigger_service
+    if event_trigger_service is not None:
+        outcome = event_trigger_service.activate_phrase(
+            question,
+            source="voice" if voice_mode else "text",
+            context={"conversation_id": conversation_id} if conversation_id else {},
+        )
+        if outcome is not None:
+            accepted = bool(outcome.get("accepted"))
+            activation = outcome.get("activation")
+            return {
+                "answer": (
+                    f"Ativação do evento enviada (ID {activation['activation_id']}); a execução ainda não foi iniciada."
+                    if accepted else f"O gatilho não foi ativado: {outcome.get('reason', 'conditions_failed')}."
+                ),
+                "steps": [],
+                "sources": [],
+                "tools_used": [],
+                "model": "deterministic-trigger",
+                "runtime": "OROS Event Dispatcher",
+                "event_activation": activation,
+                "trigger_outcome": outcome,
+                "conversation_id": conversation_id,
+                "latency_ms": 0,
+            }
     if chat_bridge.wants_screen_news(question):
         try:
             return _screen_news_turn(question, int(conversation_id) if conversation_id else None, on_event)
@@ -425,12 +462,17 @@ def _load_db_history(conversation_id: int | None, limit: int = 12) -> list[dict]
 
 
 def _persist_chat_turn(conversation_id: int | None, question: str, result: dict) -> int | None:
-    if not conversation_id:
-        return None
     connection = _chat_db()
     try:
         now = time.time()
-        cid = int(conversation_id)
+        if not conversation_id:
+            cursor = connection.execute(
+                "INSERT INTO conversations(title,created_at,updated_at) VALUES(?,?,?)",
+                (question[:48].replace("\n", " ") or "Nova conversa", now, now),
+            )
+            cid = cursor.lastrowid
+        else:
+            cid = int(conversation_id)
         connection.execute(
             "INSERT INTO messages(conversation_id,role,content,payload,created_at) VALUES(?,?,?,?,?)",
             (cid, "user", question, None, now),
@@ -1025,6 +1067,8 @@ def _format_research_output(query: str, session, max_results: int, save_to_vault
 def research(request):
     if request.method != "POST":
         return JsonResponse({"error": "Use POST."}, status=405)
+    if _is_strict_offline():
+        return JsonResponse({"ok": False, "error": "blocked_offline", "results": [], "extracted": []}, status=403)
     payload = _json(request)
     query = str(payload.get("query", "")).strip()
     if not query:
@@ -1048,17 +1092,38 @@ def research(request):
             _save_research_session(session)
 
             formatted = _format_research_output(query, session, max_results, save_to_vault)
+            q_tokens = [w for w in query.lower().split() if len(w) >= 4]
+            has_relevance = (
+                not q_tokens
+                or any(
+                    any(tok in f"{r.get('title', '')} {r.get('snippet', '')}".lower() for tok in q_tokens)
+                    for r in formatted["results"]
+                )
+            )
+            warning_msg = (
+                "A fonte web não retornou resultados para essa consulta."
+                if not formatted["results"]
+                else (
+                    "As fontes retornadas não contêm os termos principais da consulta (baixa relevância)."
+                    if not has_relevance
+                    else ""
+                )
+            )
             if isinstance(sp, dict):
+                rcount = len(formatted.get("results") or [])
                 sp["attributes"]["runtime"] = "oros_research_runtime"
-                sp["attributes"]["results_count"] = len(formatted.get("results") or [])
-                sp["attributes"]["output_summary"] = f"{len(formatted.get('results') or [])} resultados"
+                sp["attributes"]["results_count"] = rcount
+                sp["attributes"]["low_relevance"] = bool(formatted["results"] and not has_relevance)
+                sp["attributes"]["effect_verified"] = bool(rcount > 0 and has_relevance)
+                sp["attributes"]["output_summary"] = f"{rcount} resultados" + (" (baixa relevância)" if formatted["results"] and not has_relevance else "")
             return JsonResponse({
                 "ok": True,
                 "query": query,
                 "session_id": session_id,
                 **formatted,
                 "evidence_graph": session.evidence_graph,
-                "warning": "A fonte web não retornou resultados para essa consulta." if not formatted["results"] else "",
+                "low_relevance": bool(formatted["results"] and not has_relevance),
+                "warning": warning_msg,
                 "runtime": "oros_research_runtime",
             })
         except Exception as exc:
@@ -1107,6 +1172,8 @@ def research_stream(request):
     """
     if request.method != "POST":
         return JsonResponse({"error": "Use POST."}, status=405)
+    if _is_strict_offline():
+        return JsonResponse({"ok": False, "error": "blocked_offline"}, status=403)
     payload = _json(request)
     query = str(payload.get("query", "")).strip()
     if not query:
@@ -1426,7 +1493,7 @@ def voice_warmup(request):
         return JsonResponse({"error": "Use POST."}, status=405)
     started = warmup_stt_async()
     llm_warming = warmup_llm_async()
-    return JsonResponse({"ok": True, "warming": started, "llm_warming": llm_warming, **voice_status()})
+    return JsonResponse({"ok": True, "warming": started, "llm_warming": llm_warming, "llm_warmup": get_warmup_state(), **voice_status()})
 
 
 @csrf_exempt
@@ -1626,7 +1693,8 @@ def terminal_run(request):
         if isinstance(tsp, dict):
             tsp["attributes"]["returncode"] = res.get("returncode")
             tsp["attributes"]["output_summary"] = f"rc={res.get('returncode')}"
-        return JsonResponse(res)
+        status_code = 403 if res.get("status") == "blocked" else 200
+        return JsonResponse(res, status=status_code)
 
 
 @csrf_exempt
@@ -1636,6 +1704,96 @@ def project_snapshot(request):
 
 
 @csrf_exempt
+@csrf_exempt
+def memory_learnings(request):
+    from .memory import list_learnings, save_learning, search_memory
+    from .observability.tracing import traced_endpoint
+
+    if request.method == "GET":
+        q = (request.GET.get("q") or "").strip()
+        if q:
+            with traced_endpoint(
+                "memory",
+                "memory.search",
+                component="memory.api",
+                input_summary=q,
+                attributes={"query": q},
+                flow_type="direct_operation",
+            ) as sp:
+                items = search_memory(q)
+                if isinstance(sp, dict):
+                    sp["attributes"].update({
+                        "hits": len(items),
+                        "effect_verified": True,
+                        "output_summary": f"{len(items)} resultado(s) para '{q}'",
+                    })
+        else:
+            items = list_learnings()
+        return JsonResponse({"ok": True, "learnings": items})
+    if request.method == "POST":
+        payload = _json(request)
+        topic = str(payload.get("topic") or payload.get("title") or "").strip()
+        content = str(payload.get("content") or payload.get("body") or "").strip()
+        tags = str(payload.get("tags") or payload.get("tier") or "").strip()
+        with traced_endpoint(
+            "memory",
+            "memory.save_learning",
+            component="memory.api",
+            input_summary=topic,
+            attributes={"topic": topic, "tags": tags},
+            flow_type="data_mutation",
+        ) as sp:
+            res = save_learning(topic, content, tags=tags)
+            ok = bool(res.get("ok"))
+            if isinstance(sp, dict):
+                sp["attributes"].update({
+                    "slug": res.get("slug"),
+                    "ok": ok,
+                    "persisted": ok,
+                    "effect_verified": ok,
+                    "output_summary": f"Memória salva: {res.get('slug')}" if ok else f"Falha ao salvar memória: {res.get('error')}",
+                    "evidence": {"kind": "memory_file", "summary": f"slug={res.get('slug')}", "payload": {"slug": res.get("slug"), "ok": ok}} if ok else None,
+                })
+                if not ok:
+                    sp["status"] = "error"
+                    sp["error"] = str(res.get("error") or "save_learning failed")
+            status = 201 if ok else 400
+            return JsonResponse(res, status=status)
+    return JsonResponse({"ok": False, "error": "Use GET or POST."}, status=405)
+
+
+@csrf_exempt
+def memory_learning_detail(request, slug: str):
+    from .memory import delete_learning
+    from .observability.tracing import traced_endpoint
+
+    if request.method == "DELETE":
+        with traced_endpoint(
+            "memory",
+            "memory.delete_learning",
+            component="memory.api",
+            input_summary=slug,
+            attributes={"slug": slug},
+            flow_type="data_mutation",
+        ) as sp:
+            res = delete_learning(slug)
+            deleted = bool(res.get("deleted"))
+            if isinstance(sp, dict):
+                sp["attributes"].update({
+                    "slug": slug,
+                    "deleted": deleted,
+                    "persisted": deleted,
+                    "effect_verified": deleted,
+                    "output_summary": f"Memória excluída: {slug}" if deleted else f"Memória não encontrada: {slug}",
+                    "evidence": {"kind": "memory_deleted", "summary": f"slug={slug} deleted={deleted}", "payload": {"slug": slug, "deleted": deleted}} if deleted else None,
+                })
+                if not deleted:
+                    sp["status"] = "error"
+                    sp["error"] = "learning not found"
+            return JsonResponse(res, status=200 if deleted else 404)
+    return JsonResponse({"ok": False, "error": "Use DELETE."}, status=405)
+
+
 def chat_history(request):
     connection = _chat_db()
     try:
@@ -1977,6 +2135,228 @@ def _run_traced_chat_turn(parsed: dict, *, on_event=None) -> dict:
 
 
 @csrf_exempt
+def event_definitions(request):
+    from backend.app.bootstrap import get_application
+
+    runner = get_application().event_runner
+    if request.method == "GET":
+        response = JsonResponse({"ok": True, "events": [item.model_dump(mode="json") for item in runner.list_events()]})
+        response["Cache-Control"] = "no-store"
+        return response
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use GET or POST."}, status=405)
+    payload = _json(request)
+    if not isinstance(payload, dict):
+        return JsonResponse({"ok": False, "error": "JSON object required."}, status=400)
+    from sqlite3 import IntegrityError
+
+    try:
+        event = runner.create_event(payload)
+    except (ValueError, TypeError) as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    except IntegrityError:
+        return JsonResponse({"ok": False, "error": "Event id already exists."}, status=409)
+    return JsonResponse({"ok": True, "event": event.model_dump(mode="json")}, status=201)
+
+
+@csrf_exempt
+def event_definition_detail(request, event_id: str):
+    from backend.app.bootstrap import get_application
+
+    runner = get_application().event_runner
+    if request.method == "GET":
+        event = runner.get_event(event_id)
+        if event is None:
+            return JsonResponse({"ok": False, "error": "Event not found."}, status=404)
+        response = JsonResponse({"ok": True, "event": event.model_dump(mode="json")})
+        response["Cache-Control"] = "no-store"
+        return response
+    if request.method in {"PUT", "PATCH"}:
+        payload = _json(request)
+        if not isinstance(payload, dict):
+            return JsonResponse({"ok": False, "error": "JSON object required."}, status=400)
+        if runner.get_event(event_id) is None:
+            return JsonResponse({"ok": False, "error": "Event not found."}, status=404)
+        try:
+            if request.method == "PATCH":
+                event = runner.update_event(event_id, payload)
+                if event is None:
+                    return JsonResponse({"ok": False, "error": "Event not found."}, status=404)
+            else:
+                payload["id"] = event_id
+                event = runner.save_event(payload)
+        except (ValueError, TypeError) as exc:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+        return JsonResponse({"ok": True, "event": event.model_dump(mode="json")})
+    if request.method == "DELETE":
+        return JsonResponse({"ok": True}) if runner.delete_event(event_id) else JsonResponse({"ok": False, "error": "Event not found."}, status=404)
+    return JsonResponse({"ok": False, "error": "Use GET, PUT, PATCH or DELETE."}, status=405)
+
+
+@csrf_exempt
+def event_modules(request):
+    if request.method != "GET":
+        return JsonResponse({"ok": False, "error": "Use GET."}, status=405)
+    from backend.app.bootstrap import get_application
+
+    return JsonResponse({"ok": True, "modules": get_application().event_runner.list_modules()})
+
+
+@csrf_exempt
+def event_execute(request, event_id: str):
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use POST."}, status=405)
+    from backend.app.bootstrap import get_application
+    from backend.contracts.event_triggers import TriggerType
+
+    app = get_application()
+    definition = app.event_runner.get_event(event_id)
+    if definition is None:
+        return JsonResponse({"ok": False, "error": "Event not found."}, status=404)
+    if not definition.enabled:
+        return JsonResponse({"ok": False, "error": "Event is disabled."}, status=409)
+    trigger = next((item for item in app.event_trigger_service.list() if item.enabled and item.event_id == event_id and item.type == TriggerType.MANUAL), None)
+    if trigger is None:
+        return JsonResponse({"ok": False, "error": "No enabled manual trigger is configured for this event."}, status=409)
+    try:
+        outcome = app.event_trigger_service.activate_manual(trigger.id, context={"requested_via": "authenticated_api"})
+    except (KeyError, ValueError) as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=409)
+    activation_id = (outcome.get("activation") or {}).get("activation_id")
+    return JsonResponse({"ok": True, **outcome, "execution_id": app.event_runner.find_execution(activation_id) if activation_id else None}, status=202 if outcome.get("accepted") else 409)
+
+
+@csrf_exempt
+def event_execution_detail(request, execution_id: str, action: str | None = None):
+    from backend.app.bootstrap import get_application
+
+    runner = get_application().event_runner
+    if action == "cancel":
+        if request.method != "POST":
+            return JsonResponse({"ok": False, "error": "Use POST."}, status=405)
+        if not runner.cancel_execution(execution_id):
+            return JsonResponse({"ok": False, "error": "Execution not found or already terminal."}, status=409)
+        return JsonResponse({"ok": True, "execution_id": execution_id, "status": "cancelled"}, status=202)
+    if action is not None or request.method != "GET":
+        return JsonResponse({"ok": False, "error": "Use GET or POST cancel."}, status=405)
+    payload = runner.get_execution(execution_id)
+    if payload is None:
+        return JsonResponse({"ok": False, "error": "Execution not found."}, status=404)
+    response = JsonResponse({"ok": True, "presentation": payload.model_dump(mode="json")})
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@csrf_exempt
+def event_presentation_close(request):
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use POST."}, status=405)
+    if getattr(request, "remote_auth_id", None) != "local":
+        return JsonResponse({"ok": False, "error": "Local session required."}, status=403)
+    from backend.app.bootstrap import get_application
+
+    threading.Timer(0.3, get_application().event_runner.presentation_window.close).start()
+    return JsonResponse({"ok": True})
+
+
+def event_presentation_monitors(request):
+    if request.method != "GET":
+        return JsonResponse({"ok": False, "error": "Use GET."}, status=405)
+    if getattr(request, "remote_auth_id", None) != "local":
+        return JsonResponse({"ok": False, "error": "Local session required."}, status=403)
+    from backend.events.presentation_window import PresentationWindow
+
+    return JsonResponse({"ok": True, "monitors": [
+        {"name": monitor["name"], "physicalWidth": monitor.get("physicalWidth"), "physicalHeight": monitor.get("physicalHeight")}
+        for monitor in PresentationWindow.available_monitors() if monitor.get("name")
+    ]})
+
+
+@csrf_exempt
+def event_execution_by_activation(request):
+    if request.method != "GET":
+        return JsonResponse({"ok": False, "error": "Use GET."}, status=405)
+    activation_id = str(request.GET.get("activation_id") or "").strip()
+    if not activation_id:
+        return JsonResponse({"ok": False, "error": "activation_id is required."}, status=400)
+    from backend.app.bootstrap import get_application
+
+    payload = get_application().event_runner.get_execution_by_activation(activation_id)
+    if payload is None:
+        return JsonResponse({"ok": False, "error": "Execution not found."}, status=404)
+    response = JsonResponse({"ok": True, "presentation": payload.model_dump(mode="json")})
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@csrf_exempt
+def event_triggers(request):
+    """Authenticated management API for EVT-01 trigger definitions."""
+    from backend.app.bootstrap import get_application
+
+    service = get_application().event_trigger_service
+    if request.method == "GET":
+        response = JsonResponse({"ok": True, "triggers": [item.model_dump(mode="json") for item in service.list()]})
+        response["Cache-Control"] = "no-store"
+        return response
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use GET or POST."}, status=405)
+    payload = _json(request)
+    if not isinstance(payload, dict):
+        return JsonResponse({"ok": False, "error": "JSON object required."}, status=400)
+    try:
+        trigger = service.create(payload)
+    except (ValueError, TypeError) as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse({"ok": True, "trigger": trigger.model_dump(mode="json")}, status=201)
+
+
+@csrf_exempt
+def event_trigger_detail(request, trigger_id: str):
+    from backend.app.bootstrap import get_application
+
+    service = get_application().event_trigger_service
+    if request.method == "GET":
+        trigger = service.get(trigger_id)
+        if trigger is None:
+            return JsonResponse({"ok": False, "error": "Trigger not found."}, status=404)
+        response = JsonResponse({"ok": True, "trigger": trigger.model_dump(mode="json")})
+        response["Cache-Control"] = "no-store"
+        return response
+    if request.method in {"PUT", "PATCH"}:
+        payload = _json(request)
+        if not isinstance(payload, dict):
+            return JsonResponse({"ok": False, "error": "JSON object required."}, status=400)
+        try:
+            trigger = service.update(trigger_id, payload)
+        except (ValueError, TypeError) as exc:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+        return JsonResponse({"ok": True, "trigger": trigger.model_dump(mode="json")}) if trigger else JsonResponse({"ok": False, "error": "Trigger not found."}, status=404)
+    if request.method == "DELETE":
+        return JsonResponse({"ok": True}) if service.delete(trigger_id) else JsonResponse({"ok": False, "error": "Trigger not found."}, status=404)
+    return JsonResponse({"ok": False, "error": "Use GET, PUT, PATCH or DELETE."}, status=405)
+
+
+@csrf_exempt
+def event_trigger_activation(request, trigger_id: str, action: str):
+    if request.method != "POST" or action not in {"enable", "disable", "activate"}:
+        return JsonResponse({"ok": False, "error": "Use POST with enable, disable or activate."}, status=405)
+    from backend.app.bootstrap import get_application
+
+    service = get_application().event_trigger_service
+    try:
+        if action == "activate":
+            outcome = service.activate_manual(trigger_id)
+            return JsonResponse({"ok": True, **outcome}, status=202 if outcome.get("accepted") else 409)
+        trigger = service.set_enabled(trigger_id, action == "enable")
+    except KeyError:
+        trigger = None
+    except ValueError as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse({"ok": True, "trigger": trigger.model_dump(mode="json")}) if trigger else JsonResponse({"ok": False, "error": "Trigger not found."}, status=404)
+
+
+@csrf_exempt
 def chat(request):
     parsed, err = _parse_chat_request(request)
     if err is not None:
@@ -2025,6 +2405,8 @@ def chat_stream(request):
 def ingest_docs(request):
     if request.method != "POST":
         return JsonResponse({"error": "Use POST."}, status=405)
+    if _is_strict_offline():
+        return JsonResponse({"ok": False, "error": "blocked_offline"}, status=403)
     payload = _json(request)
     url = str(payload.get("url", "")).strip()
     if not url:
@@ -2052,6 +2434,8 @@ def ingest_docs(request):
 def ingest_repo(request):
     if request.method != "POST":
         return JsonResponse({"error": "Use POST."}, status=405)
+    if _is_strict_offline():
+        return JsonResponse({"ok": False, "error": "blocked_offline"}, status=403)
     payload = _json(request)
     url = str(payload.get("url", "")).strip()
     if not url.startswith(("https://github.com/", "http://github.com/")):
@@ -2090,11 +2474,20 @@ def runtime_message(request):
     session_id = payload.get("session_id")
     metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else None
     app = get_application()
-    result = app.conversational_runtime.handle_message(
-        message,
-        session_id=str(session_id) if session_id else None,
-        metadata=metadata,
-    )
+    from .observability.tracing import traced_endpoint
+
+    with traced_endpoint(
+        "runtime",
+        "runtime.message",
+        component="api.views",
+        input_summary=message,
+        attributes={"session_id": str(session_id) if session_id else None},
+    ):
+        result = app.conversational_runtime.handle_message(
+            message,
+            session_id=str(session_id) if session_id else None,
+            metadata=metadata,
+        )
     return JsonResponse({"ok": True, **asdict(result)})
 
 

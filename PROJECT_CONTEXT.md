@@ -65,10 +65,11 @@
 - Planned: Cloud enhancements, semantic memory, broad MCP ecosystem ([docs/ROADMAP.md](docs/ROADMAP.md)).
 
 ## 9. Constraints and non-goals
-- Enforce all 10 O.R.O.S. principles (`etapa_1_oros.md` §22): evidence-backed completion, no self-permission, user autonomy, honesty, model-agnostic core, non-blocking runtime, rollback-safe evolution, purposeful modularity, honest status, user goals central.
+- Enforce all 10 O.R.O.S. principles documented in the project context: evidence-backed completion, no self-permission, user autonomy, honesty, model-agnostic core, non-blocking runtime, rollback-safe evolution, purposeful modularity, honest status, user goals central.
 - Keep policy enforcement outside the model; context isolation alone cannot guarantee prompt injection resistance.
 
 ## 10. Important decisions
+- [ADR-0008: EVT-01 reuses the OROS EventBus and task runtime](.session-manager/decisions/0008-evt-01-reuses-the-oros-eventbus-and-task-runtime.md) (accepted, 2026-12-18)
 - [ADR-0001](.session-manager/decisions/0001-in-place-backend-evolution.md): In-place modular evolution inside `backend/`.
 - [ADR-0002](.session-manager/decisions/0002-pydantic-v2-contracts-and-yaml-config.md): Strict Pydantic v2 schemas and layered YAML settings.
 - [ADR-0003](.session-manager/decisions/0003-local-model-selection-and-resource-aware-routing.md): `qwen2.5:3b` resident + `qwen3:4b-instruct` on-demand, Q8_0 KV, resource-aware routing.

@@ -1,6 +1,6 @@
 # Relatório de Substituição dos Testes Baseados em Gravação (F08 & F27)
 
-> Referências: [AUDIT_REPORT.md](AUDIT_REPORT.md) · [etapa_2_oros.md](../../etapa_2_oros.md) §8, §13 (`E2-09`, `E2-10`) · [fase-2-7-validation.md](../../.session-manager/notes/fase-2-7-validation.md)
+> Referências: [AUDIT_REPORT.md](AUDIT_REPORT.md) · [VOICE_RUNTIME_ARCHITECTURE.md](VOICE_RUNTIME_ARCHITECTURE.md), [LIMITATIONS_AND_PENDENCIES.md](LIMITATIONS_AND_PENDENCIES.md) · [fase-2-7-validation.md](../../.session-manager/notes/fase-2-7-validation.md)
 
 ---
 

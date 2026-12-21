@@ -10,8 +10,7 @@ from contextlib import closing
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
-import psycopg2
-from psycopg2.extras import RealDictCursor
+from .connection import RealDictCursor
 
 from .vault_index import ATTACHMENT_SUFFIXES
 

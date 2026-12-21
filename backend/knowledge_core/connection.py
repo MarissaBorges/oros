@@ -10,12 +10,16 @@ from typing import Any
 
 try:
     import psycopg2
-    from psycopg2.extras import Json
+    from psycopg2.extras import Json, RealDictCursor
     PSYCOPG2_AVAILABLE = True
 except ImportError:  # pragma: no cover - optional dependency
     psycopg2 = None
-    Json = None
+    RealDictCursor = object  # type: ignore[assignment,misc]
     PSYCOPG2_AVAILABLE = False
+
+    class Json:  # type: ignore[no-redef]
+        def __init__(self, adapted: Any) -> None:
+            self.adapted = adapted
 
 
 def is_sqlite(dsn: str) -> bool:

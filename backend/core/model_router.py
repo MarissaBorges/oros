@@ -60,10 +60,12 @@ class DefaultModelRouter:
         Se nenhum módulo do orchestrator estiver configurado, considera
         disponível (não altera o comportamento atual do router).
         """
+        half_open = False
         if self._circuit_breaker is not None:
             if not self._circuit_breaker.allow_request(provider_id):
                 return False
-        if self._health_monitor is not None:
+            half_open = bool(self._circuit_breaker.entry(provider_id).half_open_trial)
+        if self._health_monitor is not None and not half_open:
             snap = self._health_monitor.snapshot(provider_id)
             if snap.state.blocks_new_requests():
                 return False
@@ -231,14 +233,15 @@ class DefaultModelRouter:
             cfg.models.default_provider == "openai" and not preferred
         ):
             api_provider = str(request.metadata.get("api_provider") or preferred or "openai").strip().lower()
-            return RoutingDecision(
-                selected_profile=profile,
-                provider_name=api_provider,
-                runtime_name="openai",
-                model_name=request.model_name or cfg.spector.openai_model,
-                reason="explicit OpenAI provider selection" if api_provider == "openai" else f"explicit cloud provider selection ({api_provider})",
-                preserved_context=True,
-            )
+            if self.is_provider_available(api_provider):
+                return RoutingDecision(
+                    selected_profile=profile,
+                    provider_name=api_provider,
+                    runtime_name="openai",
+                    model_name=request.model_name or cfg.spector.openai_model,
+                    reason="explicit OpenAI provider selection" if api_provider == "openai" else f"explicit cloud provider selection ({api_provider})",
+                    preserved_context=True,
+                )
         probe_data = self._vram_probe() if self._vram_probe is not None else {}
 
         whisper_active = bool(request.metadata.get("whisper_active", False))

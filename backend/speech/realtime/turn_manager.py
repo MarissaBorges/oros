@@ -199,13 +199,15 @@ class VoiceTurnManager:
         # Route deterministic triggers / task controls / focus commitments via ConversationManager
         # only when they resolve deterministically without invoking a blocking LLM responder.
         all_tasks = self._conversation.background_runtime.list_tasks()
-        trigger = self._conversation._match_trigger(clean_msg)
+        trigger = self._conversation._match_trigger(clean_msg, source="voice")
         control = self._conversation._handle_task_control(clean_msg, all_tasks)
         if trigger is not None or control is not None:
             saved_direct = self._conversation.direct_responder
             try:
                 self._conversation.direct_responder = None
-                turn_res = self._conversation.handle_message(clean_msg, session_id=sid)
+                turn_res = self._conversation.handle_message(
+                    clean_msg, session_id=sid, metadata={"trigger_source": "voice"}
+                )
             finally:
                 self._conversation.direct_responder = saved_direct
             yield self._emit_terminal_chunk(

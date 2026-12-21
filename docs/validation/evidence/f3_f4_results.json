@@ -1,0 +1,191 @@
+{
+  "f3": [
+    {
+      "flow_id": "F3-LIST",
+      "status_code": 200,
+      "pending_count": 0,
+      "audit_count": 100
+    },
+    {
+      "flow_id": "F3-CREATE-P0",
+      "status_code": 200,
+      "body": {
+        "ok": true,
+        "id": "1819670492854cdaac2258e06729edb0",
+        "risk_level": 0,
+        "permission": "P0",
+        "status": "approved",
+        "allowed": true,
+        "blocked": false,
+        "reason": "Read-only action",
+        "matched_rule_id": null,
+        "expires_at": 1797515503.6192715,
+        "task_id": "",
+        "tool_name": "",
+        "args_sha256": "",
+        "origin": "",
+        "conversation_id": null,
+        "handler_args": null
+      }
+    },
+    {
+      "flow_id": "F3-REJECT",
+      "create_status": 200,
+      "create_body": {
+        "ok": true,
+        "id": "1a7baae97a484e2b82a6729891ea1476",
+        "risk_level": 0,
+        "permission": "P0",
+        "status": "pending",
+        "allowed": false,
+        "blocked": false,
+        "reason": "Permitted at level P0",
+        "matched_rule_id": null,
+        "expires_at": 1797515503.665256,
+        "task_id": "",
+        "tool_name": "",
+        "args_sha256": "",
+        "origin": "",
+        "conversation_id": null,
+        "handler_args": null
+      },
+      "reject_status": 200,
+      "reject_body": {
+        "ok": true,
+        "id": "1a7baae97a484e2b82a6729891ea1476",
+        "status": "rejected"
+      }
+    },
+    {
+      "flow_id": "F3-REVOKE",
+      "create_status": 200,
+      "approve_status": 200,
+      "approve_body": {
+        "ok": true,
+        "id": "d2d52c9a45c94f00bd99521bd7792c6c",
+        "status": "approved",
+        "approved_by": "operator",
+        "task_id": null
+      },
+      "revoke_status": 200,
+      "revoke_body": {
+        "ok": true,
+        "id": "d2d52c9a45c94f00bd99521bd7792c6c",
+        "status": "revoked"
+      }
+    },
+    {
+      "flow_id": "F3-RULES",
+      "get_status": 200,
+      "create_status": 400,
+      "create_body": {
+        "ok": false,
+        "error": "2 validation errors for GuardCommandRule\nmode\n  Input should be 'trusted', 'blocked' or 'require_approval' [type=literal_error, input_value='', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.14/v/literal_error\nmatch\n  Input should be 'executable', 'prefix' or 'exact' [type=literal_error, input_value='contains', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.14/v/literal_error"
+      },
+      "test_status": 400,
+      "test_body": "{\"ok\": false, \"error\": \"command is required.\"}",
+      "auth_blocked_body": {
+        "ok": true,
+        "id": "a4407e2d33914b8c803444391ba38b44",
+        "risk_level": 1,
+        "permission": "P2",
+        "status": "pending",
+        "allowed": false,
+        "blocked": false,
+        "reason": "Unknown action requires explicit authorization",
+        "matched_rule_id": null,
+        "expires_at": 1797515504.0196576,
+        "task_id": "",
+        "tool_name": "",
+        "args_sha256": "",
+        "origin": "",
+        "conversation_id": null,
+        "handler_args": null
+      },
+      "delete_status": null
+    },
+    {
+      "flow_id": "F3-PRE-AUTH-GATE",
+      "status_code": 202,
+      "body": {
+        "ok": false,
+        "requires_approval": true,
+        "approval": {
+          "id": "e7b03bc470f242078ebdac59e63425ea",
+          "risk_level": 1,
+          "permission": "P1",
+          "status": "pending",
+          "allowed": false,
+          "blocked": false,
+          "reason": "terminal:P1",
+          "matched_rule_id": null,
+          "expires_at": 1797515504.1397798,
+          "task_id": "tsk_6c217db701f646d0",
+          "tool_name": "terminal_command",
+          "args_sha256": "ecb15a30419a4e53ad8f76dee1a8e1fb625d7628d27050844d2032cd72a35ea6",
+          "origin": "terminal",
+          "conversation_id": null,
+          "handler_args": {
+            "command": "touch",
+            "args": [
+              "/home/borges/dev/_oros_val01_tmp/pre_auth.txt"
+            ],
+            "working_dir": "/home/borges/dev/_oros_val01_tmp",
+            "timeout_seconds": 60.0,
+            "max_output_bytes": 262144
+          }
+        }
+      },
+      "file_exists_before_approve": false,
+      "trace_id": "aebf4e09048b46bfbe3212aa85186859",
+      "trace_status": "awaiting_approval"
+    }
+  ],
+  "f4": [
+    {
+      "flow_id": "F4-P2-E2E",
+      "approval_id": null,
+      "task_id": null,
+      "approve_status": null,
+      "approve_body": null,
+      "task_final_status": null,
+      "task_evidences_count": 0,
+      "file_exists_after_approve": false,
+      "trace_id": "aebf4e09048b46bfbe3212aa85186859",
+      "trace_final_status": "awaiting_approval",
+      "trace_spans": [
+        "terminal.run"
+      ]
+    },
+    {
+      "flow_id": "F4-TASKS-LIST",
+      "status_code": 200,
+      "tasks_count": 36
+    },
+    {
+      "flow_id": "F4-TASKS-SUBMIT",
+      "submit_status": 400,
+      "task_id": null,
+      "task_final_status": null,
+      "evidences_count": 0,
+      "trace_id": null
+    },
+    {
+      "flow_id": "F4-TASKS-CONCURRENT",
+      "tid1": null,
+      "tid2": null,
+      "status1": null,
+      "status2": null,
+      "ev1": 0,
+      "ev2": 0
+    },
+    {
+      "flow_id": "F4-NOTIF-OBS",
+      "notifications_status": 200,
+      "notifications_count": 3,
+      "audit_status": 200,
+      "sse_ok": true,
+      "sse_first_line": "data: {\"type\": \"connected\", \"replayed_from\": null, \"resync_required\": false}"
+    }
+  ]
+}

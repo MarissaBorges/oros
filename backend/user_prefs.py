@@ -20,6 +20,11 @@ DEFAULT_USER_PREFS: dict[str, Any] = {
     "bgSpeed": 100,
     "bootMode": "synaptic",
     "bootOnLoad": False,
+    "eventLoaderVersion": "core",
+    "eventLoaderIndicator": "stream",
+    "eventFullscreen": True,
+    "eventSuspendSecondary": False,
+    "eventDisplayMonitor": "auto",
     "accent": "#00f0ff",
     "accent2": "#3b82f6",
     "customAccent": False,
@@ -44,6 +49,19 @@ DEFAULT_USER_PREFS: dict[str, Any] = {
     "asrEngine": "nemotron",
     "voiceContinuous": True,
     "autoSpeak": True,
+    "doNotDisturb": False,
+    "weatherLatitude": "",
+    "weatherLongitude": "",
+    "googleAccount": "",
+    "theNewsSender": "",
+    "techDropsSender": "",
+    "technologyPublicSource": "off",
+    "newsPublicSource": "bbc_news",
+    "newsWeightPreferences": 30,
+    "newsWeightContext": 25,
+    "newsWeightFreshness": 20,
+    "newsWeightSource": 15,
+    "newsWeightNovelty": 10,
 }
 
 _PREFS_LOCK = threading.Lock()
@@ -77,7 +95,31 @@ def _sanitize_updates(raw: dict[str, Any]) -> dict[str, Any]:
             model_val = str(value or "").strip().lower()
             clean[key] = model_val if model_val in {"small", "base", "tiny", "medium"} else "small"
             continue
+        if key == "eventLoaderVersion":
+            if value in {"core", "horizontal"}:
+                clean[key] = value
+            continue
+        if key == "eventDisplayMonitor":
+            if isinstance(value, str) and (value == "auto" or (len(value) <= 32 and value.replace("-", "").replace("_", "").isalnum())):
+                clean[key] = value
+            continue
+        if key == "eventLoaderIndicator":
+            if value in {"stream", "lattice", "flux", "harmonic"}:
+                clean[key] = value
+            continue
         default_val = DEFAULT_USER_PREFS[key]
+        if key in {"weatherLatitude", "weatherLongitude"}:
+            if value == "":
+                clean[key] = ""
+                continue
+            try:
+                coordinate = float(value)
+                bound = 90 if key == "weatherLatitude" else 180
+                if -bound <= coordinate <= bound:
+                    clean[key] = str(coordinate)
+            except (TypeError, ValueError):
+                pass
+            continue
         if isinstance(default_val, bool):
             clean[key] = bool(value)
         elif isinstance(default_val, int):

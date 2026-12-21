@@ -1,0 +1,63 @@
+{
+  "flows": [
+    {
+      "flow_id": "F6-NATIVE-NOTES",
+      "list_status": 200,
+      "list_count": 1,
+      "create_status": 201,
+      "note_id": null,
+      "detail_status": null,
+      "delete_status": null
+    },
+    {
+      "flow_id": "F6-KNOW-SEARCH",
+      "search_status": 200,
+      "search_hits": 0,
+      "inventory_status": 200,
+      "inventory_keys": [
+        "ok",
+        "vault",
+        "files"
+      ]
+    },
+    {
+      "flow_id": "F6-LIBRARY",
+      "status_code": 200,
+      "docs_count": 0
+    },
+    {
+      "flow_id": "F6-VAULT-BRIDGE",
+      "info_status": 200,
+      "tree_status": 200,
+      "notes_status": 200,
+      "notes_count": 431,
+      "templates_status": 200,
+      "bases_status": 200,
+      "canvas_status": 200,
+      "neg_git_config_status": 403,
+      "neg_git_config_body": "{\"ok\": false, \"error\": \"Diret\\u00f3rio de sistema protegido\"}"
+    },
+    {
+      "flow_id": "F6-VAULT-GRAPH",
+      "graph_status": 200,
+      "graph_nodes": 431,
+      "garden_status": 200
+    },
+    {
+      "flow_id": "F6-VAULT-BOOKS",
+      "books_status": 200,
+      "books_body": "{\"folder\": \"03 Estudos/Livros\", \"templateFile\": \"Templates/tpl livros.md\", \"books\": [{\"path\": \"03 Estudos/Livros/Crime E Castigo - Fi\\u00f3dor Dostoi\\u00e8vski.md\", \"title\": \"Crime E Castigo\", \"author",
+      "status_code": 405,
+      "status_body": "{\"error\": \"Use PATCH.\"}",
+      "search_status": 200,
+      "search_body": "{\"items\": [{\"title\": \"Building web applications with Python and Neo4j\", \"author\": \"Sumit Gupta\", \"categories\": \"Computers\", \"publishDate\": \"2015-07-16\", \"totalPage\": \"184\", \"coverUrl\": \"http://books.g"
+    },
+    {
+      "flow_id": "F6-VAULT-GIT",
+      "git_status_code": 200,
+      "git_status_body": "{\"isRepo\": true, \"branch\": \"main\", \"ahead\": 0, \"behind\": 0, \"clean\": false, \"files\": [{\"status\": \"M\", \"path\": \"HomePage.md\"}, {\"status\": \"??\", \"path\": \"00 Entrada/Estudos Harness Engineering OROS 3.0.",
+      "git_log_code": 200,
+      "git_config_code": 405
+    }
+  ]
+}

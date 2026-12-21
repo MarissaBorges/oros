@@ -176,6 +176,17 @@ class CredentialManager:
         )
         return credential_id
 
+    def add_named_credential(self, *, provider_id: str, credential_id: str, key: str) -> None:
+        """Persist an encrypted credential under a stable internal identifier."""
+        if not self._repo.is_provider_added(provider_id):
+            raise ValueError("Provider is not registered")
+        self._repo.add_credential(
+            credential_id=credential_id,
+            provider_id=provider_id,
+            encrypted_key=encrypt_secret(key, master_key=self._master_key()),
+            masked_key=mask_secret(key),
+        )
+
     def get_credential(self, credential_id: str) -> Optional[CredentialRecord]:
         return self._repo.get_credential(credential_id)
 
@@ -200,6 +211,9 @@ class CredentialManager:
         keys: list[str] = []
         seen: set[str] = set()
         for record in self._repo.get_credential_by_provider(provider_id):
+            # OAuth bundles must never be forwarded as API keys to inference providers.
+            if record.credential_id.startswith("google-oauth-"):
+                continue
             if record.is_active and record.auth_state != "invalid":
                 decrypted = self.get_decrypted_key(record.credential_id).strip()
                 if decrypted and decrypted not in seen:

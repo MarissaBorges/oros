@@ -61,7 +61,7 @@ FRAME_BYTES = FRAME_SAMPLES * SAMPLE_WIDTH
 WAKE_PATTERN = re.compile(
     r"^[\s.,!?;:—-]*"
     r"(?:(?:oi|ol[aá]|ei|hey|ok(?:ay)?|fala|escuta|[oô]|bom\s+dia|boa\s+tarde|boa\s+noite|e\s+a[ií])[\s,!.:;—-]+){0,2}"
-    r"(?:oros|óros|orós|horos|hóros|horóis|horois|horus|hórus|joros|auros|aorus|ôros|olá[\s\-]+los|jarvis)\b",
+    r"(?:oros|óros|orós|ôros|orus|órus|ôrus|horos|hóros|horóis|horois|horus|hórus|joros|auros|aorus|olá[\s\-]+los|jarvis)\b",
     re.IGNORECASE,
 )
 
@@ -718,6 +718,11 @@ class WakeDaemon:
             self._active_until = 0.0
             return
         if not stt.get("ok") or stt.get("empty"):
+            print(
+                f"[OROS Wake] STT skipped: ok={stt.get('ok')} empty={stt.get('empty')} "
+                f"dur={stt.get('duration_s')} err={stt.get('error', '')}",
+                flush=True,
+            )
             return
         text = (stt.get("text") or "").strip()
         if len(text) < 2:
@@ -833,7 +838,7 @@ class WakeDaemon:
                 if not calibrated:
                     calibration_samples.append(rms)
                     if len(calibration_samples) >= 4:
-                        noise_floor = float(np.median(calibration_samples))
+                        noise_floor = min(0.04, float(np.median(calibration_samples)))
                         calibrated = True
                         print(f"[OROS Wake] Calibrated noise_floor={noise_floor:.4f}", flush=True)
                     continue

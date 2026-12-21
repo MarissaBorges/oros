@@ -45,6 +45,7 @@ class BackgroundExecutionRuntime:
         self._worker = BackgroundWorker(supervisor)
         self._lock = threading.RLock()
         self._handlers: dict[str, TaskHandler] = {}
+        self._tick_handlers: list[Any] = []
         self._running = False
         self._stop_event = threading.Event()
         self._executor: ThreadPoolExecutor | None = None
@@ -65,6 +66,13 @@ class BackgroundExecutionRuntime:
     def has_handler(self, name: str) -> bool:
         with self._lock:
             return name in self._handlers
+
+    def register_tick_handler(self, handler: Any) -> None:
+        if not callable(handler):
+            raise ValueError("Tick handler must be callable")
+        with self._lock:
+            if handler not in self._tick_handlers:
+                self._tick_handlers.append(handler)
 
     def start(self, *, recover: bool | None = None) -> "BackgroundExecutionRuntime":
         with self._lock:
@@ -512,6 +520,13 @@ class BackgroundExecutionRuntime:
     def _dispatch_loop(self) -> None:
         while not self._stop_event.is_set():
             try:
+                with self._lock:
+                    tick_handlers = tuple(self._tick_handlers)
+                for handler in tick_handlers:
+                    try:
+                        handler()
+                    except Exception as exc:
+                        self.context.logger.error("runtime.tick_handler_error", str(exc))
                 dispatched = self._dispatch_once()
                 if not dispatched:
                     self.job_queue.wait_for_work(timeout=0.03)

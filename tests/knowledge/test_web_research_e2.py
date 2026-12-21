@@ -147,7 +147,7 @@ def test_research_mode_refuses_web_search_without_gateway(tmp_path: Path):
         app.stop()
 
 
-def test_web_search_runs_in_strict_offline_mode_without_fabricating_sources(tmp_path: Path):
+def test_web_search_is_blocked_in_strict_offline_mode(tmp_path: Path):
     vault_dir = tmp_path / "vault"
     vault_dir.mkdir(parents=True, exist_ok=True)
     called = False
@@ -174,17 +174,14 @@ def test_web_search_runs_in_strict_offline_mode_without_fabricating_sources(tmp_
         )
         session = app.research_mode.start_session("Offline estrito")
         outcome = app.research_mode.web_search(session["id"], "pydantic strict")
-        assert called is True
-        assert outcome["ok"] is True
-        assert outcome.get("error") is None
-        assert len(outcome["results"]) == 1
-        res = outcome["results"][0]
-        assert res["title"] == "Fake"
-        assert res["url"] == "https://example.org"
-        assert res["snippet"] == "fake"
+        assert called is False
+        assert outcome["ok"] is False
+        assert outcome["allowed"] is False
+        assert outcome["results"] == []
+        assert outcome.get("error")
 
         recovered = app.research_mode.resume_session(session["id"])
-        assert len(recovered.sources) == 1
+        assert len(recovered.sources) == 0
     finally:
         app.stop()
 

@@ -65,7 +65,7 @@ def test_research_session_creates_all_six_markdown_files_and_recovers_full_state
             session_id,
             hyp1["id"],
             reason="Whisper Base erra termos técnicos como O.R.O.S. e NOMOS.",
-            source_refs=["etapa_2_oros.md"],
+            source_refs=["docs/voice/VOICE_RUNTIME_ARCHITECTURE.md"],
         )
 
         step = app.research_mode.research(

@@ -1201,7 +1201,11 @@ def vault_note_v2(request):
 
                     _complete_inline_task(authorization.get("task_id"), source="vault_delete", outcome=res)
                 if isinstance(vsp, dict):
-                    vsp["attributes"]["output_summary"] = f"trashed:{relative_path}"
+                    vsp["attributes"].update({
+                        "output_summary": f"trashed:{relative_path}",
+                        "persisted": True,
+                        "effect_verified": bool(res.get("ok", True)),
+                    })
                 return JsonResponse(res)
         relative_path = str(payload.get("path", relative_path)).strip()
         if not relative_path:
@@ -1220,7 +1224,11 @@ def vault_note_v2(request):
         ) as vsp:
             res = svc.write_note(relative_path, content, create_only=create_only, mode=mode)
             if isinstance(vsp, dict):
-                vsp["attributes"]["output_summary"] = f"wrote:{relative_path}"
+                vsp["attributes"].update({
+                    "output_summary": f"wrote:{relative_path}",
+                    "persisted": True,
+                    "effect_verified": bool(res.get("ok", True)),
+                })
             status_code = 201 if request.method == "POST" else 200
             return JsonResponse(res, status=status_code)
     except Exception as exc:

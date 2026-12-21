@@ -214,7 +214,7 @@ class SearchProvider(ABC):
             return "timeout"
         if "rate limit" in exc_msg or "429" in exc_msg:
             return "rate_limit"
-        if "connection" in exc_name.lower() or "connection" in exc_msg:
+        if "connect" in exc_name.lower() or "connect" in exc_msg or "name resolution" in exc_msg or "network" in exc_msg or "gaierror" in exc_name.lower():
             return "network"
         if "40" in exc_msg or "50" in exc_msg:
             return "api_error"
@@ -269,6 +269,8 @@ class SearchProvider(ABC):
                 last_result = result
 
             if attempt < self.retry_policy.max_retries:
+                if last_result and last_result.error_type == "network":
+                    break
                 delay = self.retry_policy.delay(attempt)
                 exc_msg = last_result.error if last_result and last_result.error else "erro desconhecido"
                 logger.warning(

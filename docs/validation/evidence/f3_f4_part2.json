@@ -1,0 +1,67 @@
+{
+  "F3-RULES": {
+    "blocked_create_status": 201,
+    "blocked_test": {
+      "ok": true,
+      "decision": "blocked",
+      "permission": "P4",
+      "risk_level": 2,
+      "reason": "Blocked by Guard rule 'rule_81b3fa642ec64728'",
+      "matched_rule_id": "rule_81b3fa642ec64728",
+      "matched_rule_mode": "blocked"
+    },
+    "blocked_del_status": 200,
+    "trusted_create_status": 201,
+    "trusted_test": {
+      "ok": true,
+      "decision": "allowed_by_rule",
+      "permission": "P0",
+      "risk_level": 0,
+      "reason": "Authorized by trusted Guard rule 'rule_7a0706cf608e473f'",
+      "matched_rule_id": "rule_7a0706cf608e473f",
+      "matched_rule_mode": "trusted"
+    },
+    "trusted_del_status": 200
+  },
+  "F4-P2-E2E": {
+    "gate_status": 202,
+    "approval_id": "2606b3ae59844a55924eafe60f464141",
+    "task_id": null,
+    "exists_before_approve": false,
+    "approve_status": 200,
+    "approve_body": {
+      "ok": true,
+      "id": "2606b3ae59844a55924eafe60f464141",
+      "status": "approved",
+      "approved_by": "operator",
+      "task_id": "tsk_db132776af754b7e"
+    },
+    "task_final_status": null,
+    "task_evidences_count": 0,
+    "exists_after_approve": false,
+    "trace_id": "3e3c6142cdd4403f94ea19bf74eb35fc",
+    "trace_final_status": "awaiting_approval",
+    "trace_verif_status": "not_applicable",
+    "trace_spans": [
+      [
+        "terminal.run",
+        "awaiting_approval"
+      ]
+    ]
+  },
+  "F4-TASKS-SUBMIT": {
+    "create_status": 200,
+    "task_id": "tsk_f2cb371712a0488f",
+    "approve_status": 200,
+    "task_final_status": null,
+    "evidences_count": 0,
+    "trace_id": null
+  },
+  "F4-TASKS-P4-NEG": {
+    "status_code": 403,
+    "body": {
+      "ok": false,
+      "error": "Tarefas P4 não podem ser executadas pelo módulo Tasks."
+    }
+  }
+}

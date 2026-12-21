@@ -1,0 +1,472 @@
+{
+  "flows": [
+    {
+      "flow_id": "F5-VOICE-CFG",
+      "status_code": 200,
+      "voice_status": {
+        "ok": true,
+        "stt": {
+          "available": true,
+          "engine": "nemotron",
+          "model": "nemotron-0.6b",
+          "stt_model": "base",
+          "available_models": [
+            "small",
+            "base"
+          ],
+          "device": "cpu",
+          "compute_type": "fp32",
+          "loaded": false,
+          "loading": false,
+          "error": ""
+        },
+        "tts": {
+          "available": true,
+          "engines": {
+            "edge": true,
+            "piper_local": true,
+            "elevenlabs": false
+          },
+          "active_voice": "en-AU-WilliamMultilingualNeural",
+          "default_voice": "en-AU-WilliamMultilingualNeural",
+          "local_models_count": 3,
+          "voices": [
+            {
+              "id": "en-AU-WilliamMultilingualNeural",
+              "label": "William HD (Masculina · Tom Britânico / JARVIS · Padrão)",
+              "engine": "edge",
+              "local": false
+            },
+            {
+              "id": "pt-BR-AntonioNeural",
+              "label": "Antônio HD (Masculina · PT-BR Nativa & Natural)",
+              "engine": "edge",
+              "local": false
+            },
+            {
+              "id": "pt-BR-ThalitaMultilingualNeural",
+              "label": "Thalita HD (Feminina · PT-BR Multilíngue)",
+              "engine": "edge",
+              "local": false
+            },
+            {
+              "id": "en-US-AndrewMultilingualNeural",
+              "label": "Andrew HD (Masculina · Natural & Confiante)",
+              "engine": "edge",
+              "local": false
+            },
+            {
+              "id": "en-US-BrianMultilingualNeural",
+              "label": "Brian HD (Masculina · Calma & Conversacional)",
+              "engine": "edge",
+              "local": false
+            },
+            {
+              "id": "fr-FR-RemyMultilingualNeural",
+              "label": "Remy HD (Masculina · Suave & Culto)",
+              "engine": "edge",
+              "local": false
+            },
+            {
+              "id": "en-US-AvaMultilingualNeural",
+              "label": "Ava HD (Feminina · Expressiva & Natural)",
+              "engine": "edge",
+              "local": false
+            },
+            {
+              "id": "en-US-EmmaMultilingualNeural",
+              "label": "Emma HD (Feminina · Clara & Amigável)",
+              "engine": "edge",
+              "local": false
+            },
+            {
+              "id": "pt-BR-FranciscaNeural",
+              "label": "Francisca (Feminina · PT-BR Clássica)",
+              "engine": "edge",
+              "local": false
+            },
+            {
+              "id": "piper:pt_BR-cadu-medium",
+              "label": "Cadu ⚡ Instantâneo (~150ms · 100% Local Offline PT-BR)",
+              "engine": "piper",
+              "local": true,
+              "path": "/home/borges/dev/oros/data/voices/pt_BR-cadu-medium.onnx",
+              "size_mb": 60.3
+            },
+            {
+              "id": "piper:pt_BR-faber-medium",
+              "label": "Faber ⚡ Instantâneo (~150ms · 100% Local Offline PT-BR)",
+              "engine": "piper",
+              "local": true,
+              "path": "/home/borges/dev/oros/data/voices/pt_BR-faber-medium.onnx",
+              "size_mb": 60.3
+            },
+            {
+              "id": "piper:pt_BR-jeff-medium",
+              "label": "Jeff ⚡ Instantâneo (~150ms · Grave Local Offline PT-BR)",
+              "engine": "piper",
+              "local": true,
+              "path": "/home/borges/dev/oros/data/voices/pt_BR-jeff-medium.onnx",
+              "size_mb": 60.3
+            },
+            {
+              "id": "elevenlabs:JBFqnCBsd6RMkjVDRZzb",
+              "label": "ElevenLabs · George (Britânico JARVIS · API)",
+              "engine": "elevenlabs",
+              "local": false,
+              "configured": false
+            },
+            {
+              "id": "elevenlabs:pNInz6obpgDQGcFmaJgB",
+              "label": "ElevenLabs · Adam (Profunda & Natural · API)",
+              "engine": "elevenlabs",
+              "local": false,
+              "configured": false
+            },
+            {
+              "id": "elevenlabs:EXAVITQu4vr4xnSDxMaL",
+              "label": "ElevenLabs · Sarah (Natural & Suave · API)",
+              "engine": "elevenlabs",
+              "local": false,
+              "configured": false
+            }
+          ],
+          "config": {
+            "voice": "en-AU-WilliamMultilingualNeural",
+            "rate": "+2%",
+            "elevenlabs_voice_id": "JBFqnCBsd6RMkjVDRZzb",
+            "stt_model": "base",
+            "asr_engine": "nemotron",
+            "elevenlabs_configured": false
+          },
+          "active_voice_config": {
+            "provider_id": "edge",
+            "voice_id": "en-AU-WilliamMultilingualNeural",
+            "language": "en",
+            "locale": "en-AU",
+            "speech_rate": 1.02,
+            "pitch": 0.0,
+            "volume": 1.0,
+            "stability_enabled": true,
+            "audio_profile": "default",
+            "provider_parameters": {}
+          }
+        },
+        "ffmpeg": true,
+        "active_voice_config": {
+          "provider_id": "edge",
+          "voice_id": "en-AU-WilliamMultilingualNeural",
+          "language": "en",
+          "locale": "en-AU",
+          "speech_rate": 1.02,
+          "pitch": 0.0,
+          "volume": 1.0,
+          "stability_enabled": true,
+          "audio_profile": "default",
+          "provider_parameters": {}
+        }
+      },
+      "config_status": 200,
+      "config_body": {
+        "ok": true,
+        "voice": "en-AU-WilliamMultilingualNeural",
+        "rate": "+2%",
+        "elevenlabs_voice_id": "JBFqnCBsd6RMkjVDRZzb",
+        "stt_model": "base",
+        "asr_engine": "nemotron",
+        "elevenlabs_configured": false,
+        "active_voice_config": {
+          "provider_id": "edge",
+          "voice_id": "en-AU-WilliamMultilingualNeural",
+          "language": "en",
+          "locale": "en-AU",
+          "speech_rate": 1.02,
+          "pitch": 0.0,
+          "volume": 1.0,
+          "stability_enabled": true,
+          "audio_profile": "default",
+          "provider_parameters": {}
+        }
+      }
+    },
+    {
+      "flow_id": "F5-TTS",
+      "speak_status": 200,
+      "speak_ctype": "audio/mpeg",
+      "speak_bytes": 13104,
+      "speak_latency_ms": 6381.9,
+      "stream_status": 200,
+      "stream_chunks": 7,
+      "stream_bytes": 12384
+    },
+    {
+      "flow_id": "F5-STT",
+      "neg_status": 200,
+      "neg_body": "{\"ok\": true, \"text\": \"\", \"empty\": true, \"duration_ms\": 0}",
+      "pos": {
+        "status_code": 200,
+        "body": {
+          "ok": true,
+          "text": "Oro's valid a cow concluder.",
+          "raw_text": "Oro's valid a cow concluder.",
+          "empty": false,
+          "language": "pt",
+          "duration_s": 2.18,
+          "processing_ms": 26588,
+          "confidence": 0.94,
+          "requires_confirmation": false,
+          "confirmation_prompt": null,
+          "edits_count": 0,
+          "engine": "nemotron",
+          "model": "nemotron-0.6b",
+          "device": "cpu",
+          "compute_type": "fp32"
+        }
+      }
+    },
+    {
+      "flow_id": "F5-RT-STATUS-DEV",
+      "status_code": 200,
+      "rt_status": {
+        "ok": true,
+        "status": {
+          "session_id": "idle",
+          "active": false,
+          "paused": false,
+          "state": "idle",
+          "profile": {
+            "configured_profile": "hybrid",
+            "active_profile": "hybrid",
+            "asr_provider": "local",
+            "asr_model": "base",
+            "tts_provider": "edge",
+            "tts_model": "en-AU-WilliamMultilingualNeural",
+            "llm_provider": "api",
+            "llm_fallback": "local",
+            "api_key_configured": true,
+            "fallback_active": false,
+            "fallback_reason": null,
+            "last_transition_at": "2026-12-17T13:50:41.430625Z"
+          },
+          "turn_id": 0,
+          "generation_id": 0,
+          "language": "auto",
+          "detected_language": null,
+          "mic_active": false,
+          "aec_backend": "software_nlms",
+          "partial_transcript": "",
+          "final_transcript": "",
+          "assistant_reply": "",
+          "last_error": null,
+          "metrics": {
+            "capture_frames": 0,
+            "dropped_capture_frames": 0,
+            "vad_speech_segments": 0,
+            "asr_partials": 0,
+            "asr_finals": 0,
+            "llm_turns": 0,
+            "tts_segments": 0,
+            "barge_in_count": 0,
+            "cancellations": 0,
+            "provider_failures": 0,
+            "profile_switches": 0,
+            "last_partial_latency_ms": null,
+            "last_final_latency_ms": null,
+            "last_ttft_ms": null,
+            "last_ttfa_ms": null,
+            "last_barge_in_latency_ms": null
+          },
+          "updated_at": "2026-12-17T13:50:41.430663Z"
+        },
+        "metrics": {
+          "capture_ms": {
+            "count": 0,
+            "avg": null,
+            "median": null,
+            "p95": null,
+            "max": null
+          },
+          "vad_ms": {
+            "count": 0,
+            "avg": null,
+            "median": null,
+            "p95": null,
+            "max": null
+          },
+          "asr_partial_ms": {
+            "count": 0,
+            "avg": null,
+            "median": null,
+            "p95": null,
+            "max": null
+          },
+          "asr_final_ms": {
+            "count": 0,
+            "avg": null,
+            "median": null,
+            "p95": null,
+            "max": null
+          },
+          "llm_ttft_ms": {
+            "count": 0,
+            "avg": null,
+            "median": null,
+            "p95": null,
+            "max": null
+          },
+          "tts_first_audio_ms": {
+            "count": 0,
+            "avg": null,
+            "median": null,
+            "p95": null,
+            "max": null
+          },
+          "tts_segment_ms": {
+            "count": 0,
+            "avg": null,
+            "median": null,
+            "p95": null,
+            "max": null
+          },
+          "barge_in_ms": {
+            "count": 0,
+            "avg": null,
+            "median": null,
+            "p95": null,
+            "max": null
+          },
+          "cpu_percent": 29.41,
+          "ram_percent": 71.44,
+          "vram_used_mb": 0.0,
+          "dropped_frames": 0,
+          "queue_depths": {},
+          "cancellations": 0,
+          "provider_failures": 0,
+          "profile_switches": 0,
+          "turn_timeline": {
+            "clock": "monotonic_process",
+            "playback_marker": "pcm_write_not_audible",
+            "turns": [],
+            "summary": {
+              "endpoint_ms": {
+                "count": 0,
+                "p50": null,
+                "p95": null
+              },
+              "asr_handoff_ms": {
+                "count": 0,
+                "p50": null,
+                "p95": null
+              },
+              "llm_handoff_ms": {
+                "count": 0,
+                "p50": null,
+                "p95": null
+              },
+              "llm_first_text_ms": {
+                "count": 0,
+                "p50": null,
+                "p95": null
+              },
+              "text_to_tts_submit_ms": {
+                "count": 0,
+                "p50": null,
+                "p95": null
+              },
+              "tts_first_pcm_ms": {
+                "count": 0,
+                "p50": null,
+                "p95": null
+              },
+              "playback_queue_ms": {
+                "count": 0,
+                "p50": null,
+                "p95": null
+              },
+              "speech_to_playback_write_ms": {
+                "count": 0,
+                "p50": null,
+                "p95": null
+              }
+            }
+          }
+        }
+      },
+      "devices_status": 200,
+      "devices_count": 6,
+      "profile_status": 200,
+      "profile_body": {
+        "ok": true,
+        "profile": {
+          "configured_profile": "hybrid",
+          "active_profile": "hybrid",
+          "asr_provider": "local",
+          "asr_model": "base",
+          "tts_provider": "edge",
+          "tts_model": "en-AU-WilliamMultilingualNeural",
+          "llm_provider": "api",
+          "llm_fallback": "local",
+          "api_key_configured": true,
+          "fallback_active": false,
+          "fallback_reason": null,
+          "last_transition_at": "2026-12-17T13:50:41.526194Z"
+        }
+      }
+    },
+    {
+      "flow_id": "F5-RT-SESSION",
+      "start": [
+        200,
+        "{\"ok\": true, \"status\": {\"session_id\": \"vsess_b75cf935948c4697\", \"active\": true, \"paused\": false, \"state\": \"listening\", \"profile\": {\"configured_profile\": \"hybrid\", \"active_profile\": \"hybrid\", \"asr_provider\": \"local\", \"asr_model\": \"base\", \"tts_provider"
+      ],
+      "pause": [
+        200,
+        "{\"ok\": true, \"status\": {\"session_id\": \"vsess_b75cf935948c4697\", \"active\": true, \"paused\": true, \"state\": \"idle\", \"profile\": {\"configured_profile\": \"hybrid\", \"active_profile\": \"hybrid\", \"asr_provider\":"
+      ],
+      "resume": [
+        200,
+        "{\"ok\": true, \"status\": {\"session_id\": \"vsess_b75cf935948c4697\", \"active\": true, \"paused\": false, \"state\": \"listening\", \"profile\": {\"configured_profile\": \"hybrid\", \"active_profile\": \"hybrid\", \"asr_prov"
+      ],
+      "stop": [
+        200,
+        "{\"ok\": true, \"status\": {\"session_id\": \"vsess_b75cf935948c4697\", \"active\": false, \"paused\": false, \"state\": \"stopped\", \"profile\": {\"configured_profile\": \"hybrid\", \"active_profile\": \"hybrid\", \"asr_provi"
+      ]
+    },
+    {
+      "flow_id": "F5-WAKE",
+      "status_code": 200,
+      "body": {
+        "ok": true,
+        "running": true,
+        "pid": 188905,
+        "state": "listening",
+        "wake_word": "OROS",
+        "last_heard": "",
+        "last_reply": "",
+        "error": "",
+        "audio_level": 0.0,
+        "pitch_hz": 0.0,
+        "updated_at": 1797514719.851726
+      }
+    },
+    {
+      "flow_id": "F5-PREFS-PERS",
+      "personality_status": 200,
+      "personality_keys": [
+        "ok",
+        "custom_instructions"
+      ],
+      "prefs_status": 200,
+      "prefs_keys": [
+        "ok",
+        "preferences"
+      ]
+    },
+    {
+      "flow_id": "F5-REMOTE",
+      "login_page_status": 302,
+      "auth_neg_status": 401,
+      "auth_neg_body": "{\"ok\": false, \"error\": \"C\\u00f3digo inv\\u00e1lido.\"}"
+    }
+  ]
+}

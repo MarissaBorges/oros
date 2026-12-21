@@ -4,9 +4,28 @@ from . import remote_access, remote_voice, vault_bridge, views
 from .knowledge_core import api as knowledge_core_api
 from backend.intelligence.credentials import api as credentials_api
 from backend.intelligence import api_views as intelligence_api
+from backend.integrations import google_flows
+from backend.integrations.accounts import accounts, geometry
 
 
 urlpatterns = [
+    path("api/accounts", accounts),
+    path("api/accounts/geometry", geometry),
+    path("api/google/config", google_flows.configuration),
+    path("api/google/connect", google_flows.connect),
+    path("api/google/callback", google_flows.callback),
+    path("api/events/definitions", views.event_definitions, name="event-definitions"),
+    path("api/events/definitions/<str:event_id>", views.event_definition_detail, name="event-definition-detail"),
+    path("api/events/definitions/<str:event_id>/run", views.event_execute, name="event-execute"),
+    path("api/events/modules", views.event_modules, name="event-modules"),
+    path("api/events/executions", views.event_execution_by_activation, name="event-execution-by-activation"),
+    path("api/events/executions/<str:execution_id>", views.event_execution_detail, name="event-execution-detail"),
+    path("api/events/executions/<str:execution_id>/<str:action>", views.event_execution_detail, name="event-execution-action"),
+    path("api/events/presentation/close", views.event_presentation_close, name="event-presentation-close"),
+    path("api/events/presentation/monitors", views.event_presentation_monitors, name="event-presentation-monitors"),
+    path("api/events/triggers", views.event_triggers, name="event-triggers"),
+    path("api/events/triggers/<str:trigger_id>", views.event_trigger_detail, name="event-trigger-detail"),
+    path("api/events/triggers/<str:trigger_id>/<str:action>", views.event_trigger_activation, name="event-trigger-action"),
     path("api/knowledge/native-notes", knowledge_core_api.notes_collection, name="knowledge-native-notes"),
     path("api/knowledge/search", knowledge_core_api.knowledge_search, name="knowledge-search"),
     path("api/knowledge/entities/<uuid:entity_id>", knowledge_core_api.knowledge_entity, name="knowledge-entity"),
@@ -121,6 +140,8 @@ urlpatterns = [
     path("api/voice/status", views.voice_status_view, name="voice-status"),
     path("api/voice/config", views.voice_config_view, name="voice-config"),
     path("api/personality/config", views.personality_config_view, name="personality-config"),
+    path("api/memory/learnings", views.memory_learnings, name="memory-learnings"),
+    path("api/memory/learnings/<str:slug>", views.memory_learning_detail, name="memory-learning-detail"),
     path("api/voice/realtime/status", views.voice_realtime_status_view, name="voice-realtime-status"),
     path("api/voice/realtime/session/start", views.voice_realtime_session_start_view, name="voice-realtime-start"),
     path("api/voice/realtime/session/pause", views.voice_realtime_session_pause_view, name="voice-realtime-pause"),

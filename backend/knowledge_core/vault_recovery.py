@@ -9,7 +9,6 @@ import os
 from contextlib import closing
 from pathlib import Path
 
-import psycopg2
 
 from .vault_write import complete, file_hash, file_lock, recover_pending
 

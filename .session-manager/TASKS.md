@@ -4,6 +4,209 @@
 
 ## Active
 
+### OROS-20261221-003 — SPECTOR Refactor Fase 2: Refatoração Backend (S1–S7, S9)
+- Status: pending
+- Created: 2026-12-21T11:05:00-03:00
+- Updated: 2026-12-21T11:05:00-03:00
+- Objective: Refatorar o backend do SPECTOR para Business Opportunity Intelligence com Google Places API (New) free-tier + controlador Zero-Cost, coleta 100% determinística (sem IA) via `browser-use==0.13.14` (versão fixada, sem upgrade), 4 dimensões de inteligência, Pain Intelligence, Opportunity Score, Service Catalog, Pricing Engine e Commercial Strategy.
+- Acceptance criteria:
+  - [ ] S1: Extrair helpers de `enrichment.py` (CNPJ/UF/URL), remover buscadores redundantes e camada legada de outreach/WhatsApp/campanhas (~10k LOC), limpar `bootstrap.py`/`lifecycle.py`/`urls.py`/`views.py`/`config` e criar migração progressiva `v030_spector_opportunity_intelligence.py` sem alterar `v006`–`v026` nem `backend/research_runtime/*`
+  - [ ] S2: Estender Google Places Zero-Cost (`place_details`, `search_nearby`, `enterprise_atmosphere` reviews), corrigir `sku_catalog.yaml:207`, `reconciliation.py`, `rate_limiter.py`, fallback defaults e política de persistência ToS-safe em `business/evidence.py`
+  - [ ] S3: Integrar `browser-use==0.13.14` determinístico (sem IA, Chromium local via `BrowserSession` + `BrowserProfile` + Playwright/CDP) para fallback do Google Maps e coleta multi-fonte com orçamento rígido de passos/tempo/páginas
+  - [ ] S4: Unificar as 4 dimensões (Digital, Customer, Economic via BrasilAPI/CNPJ local, Competitive) no `ResearchController` + `OpportunitySufficiencyGate` determinístico
+  - [ ] S5: Implementar Pain Intelligence e `EvidenceValidator` determinístico (deduplicação multi-fonte, viés de plataforma, 8 critérios e problemas fora do portfólio)
+  - [ ] S6: Implementar `OpportunityEngine` (LLM via `SpectorInference`) integrado ao `ServiceCatalog` versionado + `Opportunity Score` determinístico (pesos 20/20/10/20/20/10)
+  - [ ] S7: Implementar `PricingEngine` determinístico (implantação, mensalidade, potencial 1º ano) + `CommercialStrategy` (LLM via `SpectorInference`, anti-promessa) + contrato REST/SSE do Dossiê Comercial
+  - [ ] S9: Suite de testes unitários/integração/e2e e benchmark de precisão, latência, tokens e garantia zero-cost
+- Target files: backend/spector/**, backend/app/bootstrap.py, backend/app/lifecycle.py, backend/urls.py, backend/config/schema.py, backend/config/defaults/default.yaml, backend/infrastructure/persistence/migrations/v030_spector_opportunity_intelligence.py, backend/infrastructure/persistence/migrations/__init__.py, pyproject.toml, tests/spector/**
+- Next action: Aguardar confirmação do usuário para iniciar S1 + S2 (ver `docs/spector/REFACTOR_PHASE1_AUDIT.md`).
+
+### OROS-20261221-004 — SPECTOR Refactor Fase 3: Reestruturação Frontend (S8 — Dossiê Comercial + Pain Intelligence)
+- Status: pending
+- Created: 2026-12-21T11:05:00-03:00
+- Updated: 2026-12-21T11:05:00-03:00
+- Objective: Reestruturar ambas as superfícies de frontend (`frontend/js/automations/plugins/spector.js` e templates standalone `backend/spector/dashboard.html` + `backend/spector/services.html`) e limpar `frontend/js/views/config.js`, destacando Seção 7 (Dossiê Comercial) e Seção 4 (Pain Intelligence).
+- Acceptance criteria:
+  - [ ] Remover toda a UI legada de WhatsApp/QR/outreach/campanhas de `spector.js`, `dashboard.html` e `config.js` (`auto_outreach`)
+  - [ ] Seção 7 (Dossiê Comercial) completa: Oportunidade (0–100 + breakdown ponderado Seção 6), Maturidade Digital (0–100), Evidências, Perfil Econômico ("Não confirmado" quando ausente), Principais Dores com contagem, Diagnóstico com ressalva operacional, Solução Recomendada, Implantação / Mensalidade / Potencial 1º Ano e Estratégia de Abordagem
+  - [ ] Seção 4 (Pain Intelligence) completa: resumos (analisados, negativos, dores), distribuição de problemas, origem das evidências por fonte, tabela dos 8 critérios, deduplicação/corroboração e marcação de problemas fora do portfólio
+  - [ ] Complementos: matriz de Benchmark Competitivo (Seção 5) com estados `Verificado` / `Ausente` / `Desconhecido` e badge vivo da cota Google Places Zero-Cost / fallback `browser-use 0.13.14`
+- Target files: frontend/js/automations/plugins/spector.js, frontend/js/views/config.js, frontend/css/automations.css, backend/spector/dashboard.html, backend/spector/services.html
+- Next action: Aguardar conclusão da Fase 2 (`OROS-20261221-003`).
+
+### OROS-20261221-001 — OROS integrations INT-00 shared foundation and incremental provider integrations
+- Status: in_progress
+- Created: 2026-12-21T07:56:19-03:00
+- Updated: 2026-12-21T09:18:54-03:00
+- Objective: OROS integrations INT-00 shared foundation and incremental provider integrations
+- Acceptance criteria:
+  - [ ] Audit existing shared services and implement the smallest verified integration slice with explicit provider states and progress evidence
+- Progress:
+  - INT-01B–D ainda não completas. Implementados PKCE e scope check no exchange, bloqueio do send boolean e helper MIME seguro com validação de destinatários/anexos. gmail_send não registrado, callback Django/session state e Config/EventRunner Workspace não integrados; suíte específica passou 31 testes.
+  - Implementados os dois fluxos centrais: gmail_send registrado no bootstrap com aprovação obrigatória no ExecutionGateway vinculada à conta/MIME/anexos; callback Django com cookie de sessão HttpOnly, TTL 600s e consumo SQLite atômico de uso único. Rotas locais protegidas por CSRF no início, PKCE, scopes e armazenamento INT-01A preservados. Timeout de envio retorna indeterminate sem retry. INT-01 geral permanece aberta.
+  - INT-01D parcial: config GET/DELETE local com diagnóstico sem tokens e revoke; EventRunner email/calendar somente leitura e falha sanitizada. Controles persistentes Workspace e frontend Config pendentes; nenhuma conta conectada.
+  - Implementados controles persistentes Workspace com reserva concorrente, limites conservadores, bloqueio sem Standard Tier confirmado e Retry-After; Config frontend Google integrada; coleta Gmail normalizada readonly; Calendar pagination/availability. INT-01 integral ainda aberta: demais ações Gmail e sincronização Calendar incremental/cache não completas.
+  - Criada aba Contas na Config e movida UI Google exclusivamente para ela, preservando credenciais salvas. Recuperação session-manager e exploração CodeGraph executadas. Lote INT-01–03 permanece incompleto; sem bloqueio externo demonstrado.
+- Evidence:
+  - DJANGO_SECRET_KEY=integration-test-only pytest -q tests/integrations/test_google_workspace.py tests/contracts/test_integrations.py tests/events/test_event_runner.py tests/events/test_event_triggers.py: 31 passed
+  - 49 passed: tests/integrations/test_google_flows.py tests/integrations/test_google_workspace.py tests/contracts/test_integrations.py tests/events tests/integration/test_autonomy_phase15.py; teste focal repetido após validação MIME final
+  - Executada suíte integrations Google e tests/events nesta continuação
+  - 58 passed: Google flows/workspace/usage + contracts + events + autonomy_phase15 + credentials. node --check google-config.js e git diff --check passaram. Nenhuma conta conectada.
+  - node --check frontend/js/views/config.js passou; suíte Google/usage/contracts/events/autonomy/credentials executada
+- Target files: backend/events/event_runner.py, backend/user_prefs.py, pyproject.toml
+- Next action: Inspect relevant project context and begin work
+### OROS-20261220-001 — OROS-EVT Fase A — inventariar referências e consolidar infraestrutura compartilhada da experiência
+- Status: in_progress
+- Created: 2026-12-20T22:35:14-03:00
+- Updated: 2026-12-20T22:42:07-03:00
+- Objective: OROS-EVT Fase A — inventariar referências e consolidar infraestrutura compartilhada da experiência
+- Acceptance criteria:
+  - [x] Fase A documentada com fontes de verdade, módulos existentes, referências e pendências
+  - [x] Contrato compartilhado pode ser integrado sem alterar payloads nem dados de eventos
+  - [x] Regressão focada registrada e sem regressão introduzida
+  - [ ] Inspeção visual conectada e aprovação do usuário da base compartilhada
+- Progress:
+  - Inventário e fundação compartilhada implementados; revisão visual continua pendente.
+  - Inventário e fundação compartilhada implementados; revisão visual continua pendente. dashboardConfig.operatorName existe no store frontend, mas o payload EVT ainda não o transporta.
+- Evidence:
+  - tests/events before change: 28 passed; node tests/frontend/test_event_presentation.mjs after change: 7 passed; node --check for both changed JS modules and git diff --check passed.
+- Target files: frontend/js/event-presentation.js, frontend/js/event-scene-manager.js, frontend/css/event-presentation.css, tests/frontend/test_event_presentation.mjs, docs/OROS_EVENTS_CINEMATIC_PHASE_A.md
+- Next action: Fase B: implementar Welcome usando dashboardConfig.operatorName existente; depois M04/M05 contra payloads reais, mantendo módulos sem provider como indisponíveis.
+### OROS-20261218-005 — Validar abertura imersiva, reorganizar Config e previews OROS
+- Status: in_progress
+- Created: 2026-12-18T17:32:49-03:00
+- Updated: 2026-12-18T18:07:38-03:00
+- Objective: Validar abertura imersiva, reorganizar Config e previews OROS
+- Acceptance criteria:
+  - [ ] Config agrupa boot e boas-vindas sem duplicar opções e preserva valores salvos
+  - [ ] Ajustes finos ficam em Avançado e atualizam previews correspondentes
+  - [ ] Comparativo visual inclui todos layouts sem removê-los, com conteúdo igual
+  - [ ] Fidelidade das animações, transição, tema e fullscreen verificadas ou pendências registradas
+  - [x] Recuperação independente preparada; testes físicos permanecem pendentes sem confirmação
+  - [x] TASKS.md e SESSION.md atualizados com implementação, evidências, divergências e riscos
+- Progress:
+  - Config reorganizada; monitor segue a ordem Config > primário reportado/OROS_PRIMARY_MONITOR > focado > primeiro, registrando origem e saída no log. Previews atuais de abertura usam renderizadores reais, cores dinâmicas e pausa por visibilidade; playback local não chama coleta/LLM. Roteiro de recuperação preparado. Servidor estático frontend está ativo em 127.0.0.1:8765; acesso não pôde ser verificado pela sandbox e API Django/Hyprland seguem indisponíveis.
+  - Regressão por node ID registrada: 92 outcomes repetidos do baseline; quatro antigas passaram isoladamente; 21 novas ocorrências no full run. Seis falhas events passaram na suíte focada (26 passed); 15 de integração/voz permanecem inconclusivas fora do escopo. Causa do footer ausente: quiet duplicado (-qq); rerun com addopts vazio produziu agregado 748/609/26/52/61.
+  - Comparativo de layouts ainda é miniatura representativa, não renderizador fiel. Sem screenshot, Hyprland e testes físicos; previews antigos e fidelidade visual seguem pendentes. Tarefa permanece aberta.
+  - EVT-03 imersiva (2026-12-19): investigação confirmou `DPMS disable/enable` em saídas secundárias no caminho antigo do launcher/guard; esse ciclo foi removido. `eventSuspendSecondary` continua persistido, mas a Config agora o apresenta como blackout visual por janela Chrome isolada. Guardas independentes limpam as janelas em falha do backend/Chrome; CSS dedicado ocupa viewport e oculta overflow externo. Testes focados atualizados; nenhum comando físico executado. O aviso LG de 10 bits e o apagamento simultâneo não têm logs do incidente para causa conclusiva; risco fica documentado. EVT-03 continua aberta para teste assistido.
+  - Regressão global após correção: 750 coletados, 623 passed, 26 skipped, 40 failed, 61 errors. Versus full run anterior (748; 609/26/52/61): 12 falhas anteriores passaram, sem novos node IDs falhando; baseline original tinha 742 (620/26/35/61). Comparação individual atualizada na coluna nova do CSV; falhas/errors residuais são alheias à suíte EVT-03.
+- Evidence:
+- Evidence:
+  - `docs/validation/EVT-03-REGRESSION-COMPARISON.csv`; full log `/tmp/oros_evt03_regression_addopts_20261218.txt`; baseline `/tmp/oros_evt02_res_regression.txt`.
+  - `tests/events`: 26 passed; window/preferences 5 passed; frontend Node 1 passed; four baseline-only failures passed individually; node checks, compileall and diff-check passed.
+  - `docs/validation/EVT-03-CONFIG-AND-IMMERSION.md` and `docs/validation/EVT-03-PHYSICAL-TESTS.md`; browser host and Hyprland unavailable, no visual capture or physical test.
+  - `docs/OROS_EVENTS_EVT03_AUDIT.md`: diagnóstico e evidências da substituição DPMS→blackout visual; roteiro atualizado em `docs/validation/EVT-03-PHYSICAL-TESTS.md`. `tests/events`: 28 passed; frontend de apresentação: 5 passed. Browser/Hyprland físico não disponível nesta sessão.
+- Target files: `frontend/js/views/config.js`, `frontend/js/event-motion-reference.js`, `backend/events/presentation_window.py`, `tests/events/test_presentation_window.py`, `docs/validation/EVT-03-*`, `.session-manager/{TASKS,SESSION}.md`.
+- Next action: visual acceptance and physical monitor tests with operator present; keep task open.
+### OROS-20261218-004 — Abertura visual e janela imersiva EVT-03
+- Status: in_progress
+- Created: 2026-12-18
+- Updated: 2026-12-18
+- Objective: Integrar o pacote OROS_DESIGN_SPEC à abertura de eventos e à Config, sem redesenhar cenas informativas.
+- Acceptance criteria:
+  - [x] Sequência de formação/ignição e quatro variantes horizontais do pacote conectadas ao Presentation Controller e a previews na Config.
+  - [x] Transição Dissolve + Expansion com tokens do tema e remoção do núcleo ao concluir; inspecionada em Chromium headless.
+  - [x] Launcher Chrome/Hyprland com perfil isolado, seleção manual/automática e restauração por processo de guarda implementados; precedência do monitor corrigida em OROS-20261218-005.
+  - [ ] Validar fullscreen visual, blackout visual, recuperação de falhas e preservação das sessões Chrome existentes na sessão gráfica. O ciclo DPMS foi removido no launcher em 2026-12-19.
+  - [ ] Completar previews para opções antigas das abas Boot, Animações e Dashboard; propostas de simplificação aguardam aprovação.
+- Evidence: `docs/OROS_EVENTS_EVT03_DESIGN_AUDIT.md`; capturas `/tmp/oros_evt03_visual_probe.png` e `/tmp/oros_evt03_reveal_probe.png`; suítes focadas e checks listados no relatório.
+- Blockers: validação gráfica física pendente; regressão global atual 748/609/26/52/61, comparada individualmente na task OROS-20261218-005; EVT-01-VAL-SYSTEM e EVT-01-VAL-VOICE permanecem pendentes.
+- Target files: `frontend/js/{event-motion-reference,event-intro,event-presentation,store}.js`, `frontend/js/views/config.js`, `frontend/css/event-presentation.css`, `backend/events/{presentation_window,presentation_guard,event_runner}.py`, `backend/{user_prefs,views,urls}.py`, `tests/events/test_{presentation_window,event_visual_prefs}.py`.
+- Next action: validar ciclo real de Chrome e monitores com operador presente; completar previews antigos e deliberar propostas de simplificação.
+
+### OROS-20261218-003 — OROS-EVENTS EVT-03.0/03.1 contrato e Presentation Controller
+- Status: in_progress
+- Created: 2026-12-18
+- Updated: 2026-12-18
+- Objective: Validar a integração residual EVT-02 e construir a fundação visual da EVT-03 sem iniciar a EVT-03.2.
+- Acceptance criteria:
+  - [x] Seis cruzamentos Cheguei/Bom dia × manual/texto/EventBus em SQLite isolado, com RSS real, IDs, idempotência, ordem e snapshots progressivos.
+  - [x] Controller compatível com PresentationPayload v1, navegação, pausa, encerramento, reconexão, deduplicação e cancelamento da coleta.
+  - [x] Welcome/News/Technology/Generic e superfície inicial escura com renderização segura e movimento reduzido.
+  - [ ] Validar visualmente no navegador conectado e medir reprodução audiovisual quando implementada em subetapa posterior.
+- Evidence: `docs/OROS_EVENTS_EVT03_AUDIT.md`; matriz seis caminhos em `/tmp/pytest-of-borges/pytest-44/test_six_event_activation_path0/six-paths.sqlite3` (descartável); `tests/frontend/event_payload_real.json` capturado de RSS BBC/OpenAI real; suíte focada 24 passed e frontend 4 passed.
+- Blockers: regressão global atual 748/609/26/52/61 permanece não verde; tentativa isolada com rede ficou 20 s pendente na fila e passou na repetição; `EVT-01-VAL-SYSTEM` e `EVT-01-VAL-VOICE` seguem pendentes. EVT-01/02 sem aceite integral.
+- Target files: backend/infrastructure/persistence/repositories/event_execution.py, frontend/js/event-presentation.js, frontend/css/event-presentation.css, frontend/js/main.js, frontend/index.html, tests/events/test_event_runner.py, tests/frontend/test_event_presentation.mjs, tests/frontend/event_payload_real.json, docs/OROS_EVENTS_EVT03_AUDIT.md
+- Next action: aguardar autorização para EVT-03.2; preservar pendências anteriores.
+- Validação residual: Chromium headless capturou boot e launcher, mas não a apresentação conectada; 24 testes backend/EventBus e 4 frontend passaram. Fila `pending` por 20 s não reproduzida nas repetições; causa não comprovada. Inventário e limites em `docs/OROS_EVENTS_EVT03_RESIDUAL.md`. EVT-03.2 suspensa até `OROS_DESIGN_SPEC`.
+
+### OROS-20261218-002 — Implementar OROS-EVENTS EVT-02 backend idempotente de execução e payload
+- Status: blocked
+- Created: 2026-12-18T10:37:10-03:00
+- Updated: 2026-12-18T11:31:23-03:00
+- Objective: Implementar OROS-EVENTS EVT-02 backend idempotente de execução e payload
+- Acceptance criteria:
+  - [x] activation_id é reivindicado atomicamente entre processos e retomado com segurança
+  - [x] eventos/módulos configuráveis persistem e executam por EventBus
+  - [x] payload progressivo validado, API autenticada e relatório com pendências físicas EVT-01
+  - [ ] Validar fontes externas reais ou registrar indisponibilidade e concluir os critérios restantes da EVT-02
+- Progress:
+  - EVT-02.0–02.4 fundação implementada: outbox/reserva SQLite transacional, consumo por activation_id, runtime persistente, contratos/API, módulos locais e externos com indisponibilidade honesta e payload progressivo. Pendem fontes externas sem provedor e aceite final.
+  - EVT-02-RES: RSS público BBC/OpenAI validado ao vivo e integrado por identificadores configuráveis; dados externos atuais chegaram a Cheguei/Bom dia. Estados semânticos de disponibilidade acrescentados sem mudar os estados de execução. Integrações pessoais opcionais seguem sem configuração/autorização.
+  - EVT-03.0 residual: seis caminhos completos em banco isolado; snapshots por módulo corrigidos na persistência (`updated_at`), Cheguei 9 updates e Bom dia 4; módulos externos reais/cache e 0 tokens. Aceite integral da EVT-02 continua pendente.
+- Evidence:
+  - Teste interprocesso de reserva de activation_id e claim de execução passou; recuperação da outbox/EventBus e módulo incerto sem retry testadas.
+  - `tests/events`: 20 passed; suíte focada EVT-01/EventBus/runtime/observabilidade/voz: 42 passed.
+  - Regressão completa: 742 testes — 620 passed, 26 skipped, 35 failed e 61 errors; baseline documentado tinha 733 testes e 96 falhas/erros. Nenhuma falha nova em `tests/events`.
+  - `manage.py check`, `compileall`, `git diff --check` e `node --check frontend/js/views/activity.js` passaram; busca real sem fontes verificáveis ficou `unavailable`.
+  - EVT-02-RES: Cheguei manual `exe_a71db87d57984f02` parcial com notícias/tecnologia reais; Bom dia textual `exe_1e35d3512ecd4f0a` completo; URLs BBC/OpenAI e métricas no relatório. Suíte focada com rede: 39 passed; `tests/events` depois dos ajustes: 20 passed.
+  - EVT-02-RES regressão completa: 742 coletados, 620 passed, 26 skipped, 35 failed, 61 errors; erro dominante de fixtures Spector exigindo migrações 1–18, falhas adicionais em roteamento/adapters/voz/ferramentas; identificadores atuais em `/tmp/oros_evt02_res_regression.txt`. Baseline anterior não guardou lista exata para comparação um a um.
+- Blockers:
+  - E-mail, calendário e clima sem provedor autorizado/configurado. Não foi criado conteúdo substituto. Cobertura RSS ainda limitada a BBC/OpenAI; mais fontes aguardam validação real.
+  - Regressão completa permanece não verde com 96 falhas/erros, o mesmo total do baseline, distribuídas fora de `tests/events`.
+  - EVT-01-VAL-SYSTEM e EVT-01-VAL-VOICE permanecem pendentes; EVT-01 não está concluída.
+- Target files: backend/events/event_runner.py
+- Next action: Integrar/validar fontes autorizadas restantes, tratar limitações de regressão pré-existente e encerrar aceite EVT-02; EVT-03.0/03.1 foram autorizadas condicionalmente, EVT-03.2 aguarda autorização.
+### OROS-20261218-001 — Implementar OROS-EVENTS EVT-01 trigger registry and deterministic dispatch
+- Status: in_progress
+- Created: 2026-12-18T09:17:16-03:00
+- Updated: 2026-12-18
+- Objective: Implementar OROS-EVENTS EVT-01 trigger registry and deterministic dispatch
+- Acceptance criteria:
+  - [ ] CRUD autenticado, persistência, adapters e condições deterministicamente validados
+  - [ ] Text, voice, schedule, OS and internal signals reuse existing runtime/event infrastructure
+  - [x] API rejects unauthorized mutations and does not alter unmatched conversational flow
+  - [x] Document diagnosis, decisions, evidence, blockers and pending acceptance criteria
+- Progress:
+  - Implementados contrato, migração SQLite v028, API, dispatch determinístico, adapters, condições (incluindo estado de sessão para gatilhos manuais), logind e Activities. Regressão focada: 33 passed em 37.38s; contrato manual/textual lido do EventBus persistido e ausência de chamada ao orquestrador comprovadas.
+  - Regressão completa: 733 coletados, 96 falhas/erros fora de `tests/events`; grupo predominante ligado a expectativas de migração 1–18 que já divergiam do baseline v027. Detalhes e demais categorias no relatório. EVT-01 tecnicamente apta para integração manual/textual, mas não integralmente concluída.
+- Evidence:
+  - `DJANGO_SECRET_KEY=evt01-test-only-key ./.venv/bin/python -m pytest -o addopts='' -q tests/events/test_event_triggers.py tests/unit/test_fnd_event_bus.py tests/integration/test_runtime_execution.py tests/speech/test_streaming_llm_and_turns_f04.py tests/integration/test_observability_obs01.py`: 33 passed in 37.38s
+  - `DJANGO_SECRET_KEY=evt01-test-only-key ./.venv/bin/python -m pytest -o addopts='' -q`: 733 coletados; 96 falhas/erros, nenhum em `tests/events`; execução completa não verde.
+  - `node --check frontend/js/views/activity.js` e `git diff --check`: passaram. Contrato manual/textual persistido relido pelo EventBus; teste garante que match textual não chama `run_orchestrator`.
+  - `docs/OROS_EVENTS_EVT01_AUDIT.md`; `.session-manager/SESSION.md`; decisão ADR-0008.
+- Blockers:
+  - `EVT-01-VAL-SYSTEM`: captura física de `system.session_locked/session_unlocked` pendente; D-Bus conectou e confirmou sessão ativa, sem troca real de estado nesta sessão.
+  - `EVT-01-VAL-VOICE`: reconhecimento ao vivo por microfone pendente.
+  - Regressão global tem 96 falhas/erros fora da suíte EVT-01; concorrência entre processos não foi comprovada (serialização atual é no processo singleton).
+- Decisions: ADR-0008
+- Target files: backend/contracts/events.py, backend/app/bootstrap.py, backend/views.py, docs/OROS_EVENTS_EVT01_AUDIT.md, backend/contracts/event_triggers.py, backend/events/trigger_service.py, backend/events/linux_adapter.py, backend/infrastructure/persistence/migrations/v028_event_triggers.py, backend/infrastructure/persistence/migrations/__init__.py, backend/infrastructure/persistence/repositories/event_triggers.py, backend/runtime/background/task_scheduler.py, backend/runtime/conversation/conversation_manager.py, backend/speech/realtime/turn_manager.py, backend/app/lifecycle.py, backend/urls.py, backend/user_prefs.py, backend/desktop.py, frontend/js/views/activity.js, tests/events/test_event_triggers.py
+- Next action: Aguardar autorização explícita para iniciar EVT-02, usando somente ativações manuais/textuais/EventBus; manter EVT-01 aberta até `EVT-01-VAL-SYSTEM` e `EVT-01-VAL-VOICE`. A EVT-02 não depende desses adaptadores físicos.
+### OROS-VAL-01 — Auditoria Funcional Integral orientada por observabilidade
+- Status: in_progress (F0 e F1 concluídos; F2–F12 pendentes)
+- Created: 2026-12-17
+- Updated: 2026-12-17
+- Objective: Validar individualmente todas as funcionalidades do núcleo do OROS (F0–F12) usando a infraestrutura `ExecutionTracer` (`v027`) e a aba Atividades.
+- Acceptance criteria:
+  - [x] F0 baseline (`HEAD 95d649f`, `v027`, reinício autorizado da porta `8000`) e inventário completo (`FUNCTIONAL_INVENTORY.md`, `FLOW_MATRIX.md`)
+  - [x] F1–F4 auditados (`34` fluxos: `19` operacionais, `9` parciais, `3` quebrados, `1` falso sucesso, `1` falsa recusa, `1` não validado)
+  - [x] **OROS-VAL-HOTFIX-01**: corrigido `FUNC-F2-01` (`engine.py` + `orchestrator.py`) e `REG-02` (`bootstrap.py:767` `allow_in_strict_offline=False`); `+64 LOC`, `13 passed` (`test_hotfix_val01.py`, `test_etapa2_e2e_f29.py`, `test_observability_obs01.py`) + F2 ao vivo revalidado (`f3ce68ff...`, `b3b5c031...`, `df850b4d...`)
+  - [x] F5 Voz, Immersion e WakeDaemon (`8/9` operacionais, `1` bloqueado presencial)
+  - [x] F6 Knowledge, Notes, Library, Explore e Vault (`6/7` operacionais, `1` parcial `F6-NATIVE-NOTES` DELETE `405`)
+  - [x] F7 Research, Web e RAG (`4/8` operacionais, `3` parciais, `1` quebrado `FUNC-F7-01` `POST /api/research` em strict offline)
+  - [x] F8 Memória, Contexto e Eficiência (`7/8` operacionais, `1` desconectado `F8-MEMORY-UI`)
+  - [x] **Bloco A (Segurança, políticas e consumo)**: `BLK-A1..A5` + fechamento residual validados (`strict` offline Research/Ingest `403`, `/api/intelligence/usage` real, `ConsumptionManager.release`/`mark_uncertain`, concorrência de orçamento, `QuotaManager`, `HealthMonitor` e `CircuitBreaker` com recuperação half-open, e `terminal_run` `403` em `/etc`)
+  - [x] **Bloco B (Inteligência e inferência + tokens + B6)**: `BLK-B1..B6` + `REG-01` validados (dedup `system_health` reduziu `F2-NAT-HEALTH` de `9148` -> **`4092` input tokens (-55%)**; `ask_huggingface` com bloqueio `strict` offline; `ask_ollama` com contagem de tokens no span; `QuotaManager` por provedor reconstruído do SQLite; warmup `ready` comprovado).
+  - [x] **Bloco C (Ferramentas e operações)**: `BLK-C1..C3` validados (`F2-SCREEN-EXP` `200` PNG `4224x1296`; `F2-NAT-SHELL-READ` `501d1c81...` leu `OROS-VAL-01-SHELL-READ-OK`; `F2-FLOAT-TERM` janela Kitty real `OROS_VAL01_KITTY_OK`; fast paths `tool.get_current_time` e `tool.desktop_context` rastreados; `ExecutionGateway` + `tool_span` com erro detalhado; `F2-NAT-PRESENT` validado em Chromium headless via CDP `d451b2af...` com 1 única chamada após dedup genérica e `connectRealtimeEvents()` ativo para origens remotas; `desktop.focus_window` corrigido para Hyprland Lua `hl.dsp.focus`).
+  - [x] **Bloco D (Voz, Immersion e WakeDaemon — critérios automatizados e ao vivo)**: `BLK-D1` validado (`200 passed, 0 failed, 0 skipped` na suíte consolidada sem exclusões, incluindo `test_stt_spelling_dotfiles_and_model_switch`, `tests/speech/` e `test_voice_e2e_f10.py`; PipeWire, `/api/voice/speak`, `/api/voice/transcribe`, `/api/voice/realtime/session/{start,pause,resume,interrupt,stop}` e `wake/status` operacionais). `BLK-D2` (`F5-RT-HUMAN-MIC`) permanece `BLOQUEADO` aguardando teste presencial com microfone/alto-falante.
+  - [x] **Bloco E (Knowledge e Vault)**: `BLK-E1..E2` validados (`NoteService.delete()` + `DELETE /api/knowledge/native-notes/<uuid>`; nota `cadde3a7...` removida; CRUD+`409`+search+`DELETE`+`404`; Library PDF sintético `extraction_status=ready`; Vault `{info,tree,graph,garden,books,git}` validados; `26` skips PostgreSQL explicados por `pg_isready` offline).
+  - [x] **Bloco F (Research, Web e RAG)**: `BLK-F1..F2` validados (dedup de `web_search` quando `research_sources` já presente reduziu `F7-CHAT-WEB` de `106s` para **`28,59s`** com `sources_count=5`, `964ea654...`; RAG local validado com `Zirconium-99`).
+  - [x] **Bloco G (Memória e Contexto)**: `BLK-G1..G2` validados (`/api/memory/learnings` + `memory.js` persistindo em `learned-memory.sqlite3` FTS5 e recuperado no Chat `Sapphire-404`; `_persist_chat_turn` cria e retorna `conversation_id` quando omitido, validado `cid=606` com continuidade `VAL01_CONV_4412`).
+  - [ ] Aceite presencial pendente: `BLK-D2` (`F5-RT-HUMAN-MIC`) — retorno obrigatório antes de encerrar integralmente F0–F8 e avançar para F9–F12.
+- Target files: `docs/validation/{BASELINE,FUNCTIONAL_INVENTORY,FLOW_MATRIX,RESULTS,REGRESSIONS,RESOLUTION_QUEUE}.md`, `backend/cognition/{engine,context_engine}.py`, `backend/orchestrator.py`, `backend/app/bootstrap.py`, `backend/infrastructure/models/{consumption,inference_runtime}.py`, `backend/intelligence/orchestrator/quotas.py`, `backend/core/model_router.py`, `backend/{desktop,live_terminal,rag}.py`, `backend/security/execution_gateway.py`, `backend/research_runtime/runtime.py`, `backend/runtime/conversation/conversation_manager.py`, `backend/views.py`, `frontend/js/views/focus.js`, `tests/test_hotfix_val01.py`, `tests/knowledge/test_web_research_e2.py`, `tests/test_orchestrator_voice_coder.py`
+- Evidence: `bloco_b_reaudit.json`, `bloco_c_reaudit.json`, `501d1c81...`, `0c9331d8...`, `75d25262...`, `fbe09b98...`, `task-784`.
+- Next action: Iniciar **Bloco D (Voz, Immersion e WakeDaemon)** — corrigir `raw_text`/`confidence`/`segments` STT, correlação no `WakeDaemon`, `test_stt_spelling_dotfiles_and_model_switch` e preparar roteiro presencial.
+
 ### OROS-OBS-01 — Full Runtime Observability (F0–F4)
 - Status: in_progress (infraestrutura F1–F4 concluída; aceite presencial de voz pendente)
 - Created: 2026-12-16
@@ -164,6 +367,23 @@
 - Next action: concluir diagnóstico da resposta vazia, atualizar asserções só se `status`/`error` forem extensão intencional, e fechar comparativo HEAD vs atual.
 
 ## Completed
+
+### OROS-20261221-002 — SPECTOR Refactor Fase 1: Auditoria Completa do Módulo
+- Status: completed
+- Created: 2026-12-21T10:25:00-03:00
+- Updated: 2026-12-21T11:05:00-03:00
+- Objective: Auditar integralmente `backend/spector/`, persistência/migrações, acoplamentos externos, API, frontend (`spector.js`, `dashboard.html`, `services.html`, `config.js`) e baseline de testes, registrando decisões A1–A4 e plano em 3 fases sem alterar código de produção.
+- Acceptance criteria:
+  - [x] Matriz manter / refatorar / remover documentada com referências `[file:line]` (24.579 LOC mapeadas)
+  - [x] Acoplamentos externos e arquivos sujos concorrentes mapeados (`bootstrap.py`, `lifecycle.py`, `urls.py`, `config.js`, `store.js`, `migrations/__init__.py`)
+  - [x] Lacunas do Google Places Zero-Cost, pré-requisitos de remoção de `enrichment.py` e estratégia de migração `v030` registrados
+  - [x] Decisões travadas A1–A4 registradas em ADR-0009 e 3 fases registradas em `TASKS.md` sem edições em código de produção
+- Evidence:
+  - `tests/spector/google_places/`: 15 passed (41s)
+  - `docs/spector/REFACTOR_PHASE1_AUDIT.md` criado
+  - `.session-manager/decisions/0009-spector-business-opportunity-intelligence-refactor.md` criado
+- Target files: docs/spector/REFACTOR_PHASE1_AUDIT.md, .session-manager/decisions/0009-spector-business-opportunity-intelligence-refactor.md, .session-manager/TASKS.md
+- Next action: Iniciar Fase 2 (`OROS-20261221-003`) após aprovação do usuário.
 
 ### OROS-TASK-LIFECYCLE-VAL-01 — Auditoria de Aceite e Consolidação Residual
 - Status: completed (com ressalvas documentadas; 223/223 testes pós-consolidação final + Chromium real + reconciliação de bancos com backups em `data/backups/pre_val_reconcile_20261216/`)

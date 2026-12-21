@@ -147,7 +147,7 @@ def test_know02_verifiable_vault_edits_backups_links_metadata_duplicates_and_res
         created = vm.create_note(
             "projetos/oros.md",
             "# OROS\n\nAssistente local modular.\n",
-            source_refs=["etapa_1_oros.md"],
+            source_refs=["docs/ARCHITECTURE.md"],
             metadata={"status": "ativo"},
             justification="Nota inicial",
         )

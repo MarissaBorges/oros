@@ -253,6 +253,10 @@ def ask_ollama(prompt: str) -> tuple[str | None, str | None, str]:
                 if answer:
                     if isinstance(sp, dict):
                         sp["attributes"]["chosen_model"] = candidate
+                        sp["attributes"]["usage"] = {
+                            "prompt_tokens": int(payload.get("prompt_eval_count") or 0),
+                            "completion_tokens": int(payload.get("eval_count") or 0),
+                        }
                     return answer, None, candidate
                 last_error = f"O modelo {candidate} retornou uma resposta vazia."
             except httpx.HTTPError as exc:
@@ -277,6 +281,22 @@ def ask_huggingface(prompt: str) -> tuple[str | None, str | None]:
         else nullcontext(None)
     )
     with cm as sp:
+        try:
+            from backend.app.bootstrap import get_application
+
+            ctx = get_application().context
+            if str(getattr(ctx.config_manager.get().system, "offline_mode", "") or "").lower() == "strict":
+                if isinstance(sp, dict):
+                    sp["status"] = "error"
+                    sp["attributes"]["error"] = "blocked_offline"
+                return None, "blocked_offline"
+            if ctx.quota_manager.status("huggingface").rate_limited:
+                if isinstance(sp, dict):
+                    sp["status"] = "error"
+                    sp["attributes"]["error"] = "quota_or_budget_exhausted"
+                return None, "quota_or_budget_exhausted"
+        except Exception:
+            ctx = None
         if not token:
             if isinstance(sp, dict):
                 sp["status"] = "error"
@@ -292,6 +312,11 @@ def ask_huggingface(prompt: str) -> tuple[str | None, str | None]:
             response.raise_for_status()
             payload = response.json()
             if isinstance(payload, list) and payload and "generated_text" in payload[0]:
+                if ctx is not None:
+                    try:
+                        ctx.quota_manager.record_usage("huggingface", requests=1)
+                    except Exception:
+                        pass
                 return payload[0]["generated_text"].strip(), None
             if isinstance(payload, dict) and payload.get("error"):
                 if isinstance(sp, dict):

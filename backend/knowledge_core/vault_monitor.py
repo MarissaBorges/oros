@@ -14,7 +14,6 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-import psycopg2
 
 from .vault_index import INDEXED_SUFFIXES, SKIPPED_DIRS, VaultIndex
 

@@ -1,0 +1,96 @@
+{
+  "F7-RESEARCH-POST": {
+    "status": 200,
+    "latency_ms": 46532.9,
+    "runtime": "oros_research_runtime",
+    "session_id": "rsr_21fb9933a95b47a3",
+    "results_count": 4,
+    "extracted_count": 20,
+    "urls": [
+      "https://doi.org/10.23919/icact.2017.7890219",
+      "https://www.semanticscholar.org/paper/f81234f14d979d6c31ed28487c69a5953a4a3080",
+      "https://www.semanticscholar.org/paper/0b6819def08b3e9b7058afb4d74140c0d38eb24f",
+      "https://doi.org/10.1016/j.fsidi.2026.302188"
+    ],
+    "warning": "",
+    "trace_id": "781a422b060b4fd893fd744806f09b4c"
+  },
+  "F7-RESEARCH-STREAM": {
+    "status": 200,
+    "latency_ms": 21802.2,
+    "event_sequence": [
+      "started",
+      "planning",
+      "searching",
+      "reranking",
+      "evidence",
+      "completed"
+    ],
+    "session_id": "rsr_345037a73d5f4d41",
+    "semantics": "partial",
+    "results_count": 3,
+    "urls": [
+      "https://doi.org/10.7717/peerj-cs.3957/fig-12",
+      "https://doi.org/10.1002/9781119643845.ch2",
+      "https://doi.org/10.5281/zenodo.21476881"
+    ],
+    "trace_id": "9973ccf0645745a19f99af1a8672b75e"
+  },
+  "F7-RESEARCH-EMPTY": {
+    "status": 200,
+    "latency_ms": 41365.1,
+    "results_count": 3,
+    "warning": ""
+  },
+  "F7-CHAT-WEB": {
+    "status": 400,
+    "latency_ms": 1.4,
+    "trace_id": null,
+    "model": null,
+    "usage": null,
+    "research_semantics": null,
+    "research_session_ids": null,
+    "citations": [],
+    "tools_used": null,
+    "answer": "",
+    "spans": []
+  },
+  "F7-RAG-LOCAL": {
+    "status": 400,
+    "latency_ms": 0.9,
+    "trace_id": null,
+    "model": null,
+    "usage": null,
+    "citations": [],
+    "rag_sources_in_span": [],
+    "answer": "",
+    "spans": []
+  },
+  "F7-RESEARCH-ATTACH": {
+    "attach_status": 200,
+    "attach_body_keys": [
+      "ok",
+      "conversation_id",
+      "session_id"
+    ],
+    "attach_body": {
+      "ok": true,
+      "conversation_id": 573,
+      "session_id": "rsr_21fb9933a95b47a3"
+    }
+  },
+  "F7-INGEST-NEG": {
+    "ingest_docs_empty": {
+      "status": 400,
+      "body": {
+        "error": "Informe a URL da documentação."
+      }
+    },
+    "ingest_repo_invalid": {
+      "status": 400,
+      "body": {
+        "error": "Informe uma URL pública do GitHub."
+      }
+    }
+  }
+}

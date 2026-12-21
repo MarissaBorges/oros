@@ -83,6 +83,9 @@ from backend.infrastructure.persistence.repositories import (
     SQLiteKnowledgeRepository,
     create_sqlite_repositories,
 )
+from backend.infrastructure.persistence.repositories.event_triggers import SQLiteEventTriggerRepository
+from backend.events.trigger_service import EventTriggerService
+from backend.events.event_runner import EventRunner
 from backend.observability import EvidenceAuditor, ExecutionTracer, MetricsCollector
 from backend.observability.logging.structured_logger import StructuredLogger
 from backend.security.execution_gateway import ActionOutcome, ExecutionGateway, RegisteredAction
@@ -740,6 +743,15 @@ def create_application(
         PermissionManager(policy_manager), approval_manager, evidence_tracker, repos.execution_logs,
     )
     tool_registry = ToolRegistry(policy_manager, gateway=execution_gateway)
+    from backend.integrations.weather import register_weather_tool
+    register_weather_tool(tool_registry, db)
+    from backend.integrations.google_flows import register_gmail_send
+    if credential_manager is not None:
+        register_gmail_send(execution_gateway, credential_manager)
+        from backend.integrations.google_flows import register_gmail_writes
+        register_gmail_writes(execution_gateway, credential_manager)
+        from backend.integrations.google_flows import register_workspace_tools
+        register_workspace_tools(tool_registry, execution_gateway, credential_manager)
     def _gateway_get_current_time(_args: dict[str, Any]) -> dict[str, Any]:
         from backend.orchestrator import GetCurrentTimeTool
 
@@ -764,7 +776,7 @@ def create_application(
         config_manager=config_manager,
         search_fn=web_search_fn,
         extract_fn=web_extract_fn,
-        allow_in_strict_offline=True,
+        allow_in_strict_offline=False,
     )
     cancellation_manager = CancellationManager()
     command_executor = CommandExecutor(
@@ -910,6 +922,10 @@ def create_application(
         progress_reporter=progress_reporter,
         supervisor=supervisor,
     )
+    event_trigger_service = EventTriggerService(
+        context, SQLiteEventTriggerRepository(db), background_runtime
+    )
+    event_runner = EventRunner(context, db, background_runtime, tool_registry=tool_registry)
     background_runtime.register_handler(
         "system_diagnostics",
         _build_system_diagnostics_handler(resource_manager),
@@ -1039,6 +1055,7 @@ def create_application(
         direct_responder=direct_responder,
         focus_guardian=focus_guardian,
         metrics_collector=metrics,
+        event_trigger_service=event_trigger_service,
     )
     voice_runtime = VoiceRuntimeManager(
         config_manager,
@@ -1074,6 +1091,7 @@ def create_application(
         execution_config=_current_exec_config(),
         config_provider=_current_exec_config,
     )
+    event_trigger_service.tracer = tracer
     from backend.observability.tracing import register_active_tracer
 
     register_active_tracer(tracer)
@@ -1141,6 +1159,8 @@ def create_application(
         tracer=tracer,
         metrics=metrics,
         evidence_auditor=evidence_auditor,
+        event_trigger_service=event_trigger_service,
+        event_runner=event_runner,
         recover_on_start=recover_on_start,
     )
 

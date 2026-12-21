@@ -1,0 +1,199 @@
+{
+  "flows": [
+    {
+      "flow_id": "F2-NAT-HEALTH",
+      "status_code": 200,
+      "latency_ms": 22545.7,
+      "answer": "O disco está saudável, com 66% de uso.  \nHá serviços falhando: atualização silenciosa e build de pacotes via makepkg.  \nEsses erros não foram resolvidos pelo `system_health`.  \nSe quiser, mostro o erro completo.",
+      "tools_used": [
+        {
+          "name": "system_health",
+          "ok": true
+        },
+        {
+          "name": "system_health",
+          "ok": true,
+          "status": "completed",
+          "error": null,
+          "call_id": "x0myaypk6",
+          "action_ref": "act_fde3494c5b5a4d71",
+          "evidence_id": "ev_723458c46d344623"
+        }
+      ],
+      "pending_approvals": [],
+      "model": "qwen3:4b-instruct",
+      "trace_id": "f3ce68ff374341558ba5659a99dd59bd",
+      "trace_status": "completed",
+      "spans": [
+        [
+          "chat.turn",
+          "ok"
+        ],
+        [
+          "orchestrator.context_retrieval",
+          "ok"
+        ],
+        [
+          "rag.search",
+          "ok"
+        ],
+        [
+          "memory.search",
+          "ok"
+        ],
+        [
+          "model.infer",
+          "ok"
+        ],
+        [
+          "tool.system_health",
+          "ok"
+        ],
+        [
+          "gateway.system_health",
+          "ok"
+        ],
+        [
+          "sentinel.maintenance",
+          "ok"
+        ],
+        [
+          "model.fallback_ollama",
+          "ok"
+        ],
+        [
+          "chat.persist",
+          "ok"
+        ]
+      ]
+    },
+    {
+      "flow_id": "F2-NAT-PRESENT",
+      "status_code": 200,
+      "latency_ms": 3277.7,
+      "answer": "Notificação exibida: \"OROS VAL-01 OK\".  \nTela atualizada com sucesso. Não há ações pendentes.",
+      "tools_used": [
+        {
+          "name": "desktop_context",
+          "ok": true
+        },
+        {
+          "name": "present_on_screen",
+          "ok": true,
+          "status": "completed",
+          "error": null,
+          "call_id": "m5fwskmth",
+          "action_ref": "act_fc94da0532304536",
+          "evidence_id": "ev_9d41e1e488f94c62"
+        }
+      ],
+      "model": "qwen3:4b-instruct",
+      "trace_id": "b3b5c031c2b14369a5403062bda17da8",
+      "trace_status": "completed",
+      "spans": [
+        [
+          "chat.turn",
+          "ok"
+        ],
+        [
+          "orchestrator.context_retrieval",
+          "ok"
+        ],
+        [
+          "rag.search",
+          "ok"
+        ],
+        [
+          "memory.search",
+          "ok"
+        ],
+        [
+          "model.infer",
+          "ok"
+        ],
+        [
+          "tool.present_on_screen",
+          "ok"
+        ],
+        [
+          "gateway.present_on_screen",
+          "ok"
+        ],
+        [
+          "model.fallback_ollama",
+          "ok"
+        ],
+        [
+          "chat.persist",
+          "ok"
+        ]
+      ],
+      "windows_after": [
+        "Observabilidade e Auditoria — Zen Browser",
+        "tmux"
+      ]
+    },
+    {
+      "flow_id": "F2-NAT-SHELL-READ",
+      "status_code": 200,
+      "latency_ms": 3958.2,
+      "answer": "A execução de run_shell falhou: Execution failed without a verifiable result.",
+      "tools_used": [
+        {
+          "name": "list_projects",
+          "ok": true
+        },
+        {
+          "name": "run_shell",
+          "ok": false,
+          "status": "failed",
+          "error": "Execution failed without a verifiable result",
+          "call_id": "8y8kfww0w",
+          "action_ref": "act_135b9d1a7bac4e97"
+        }
+      ],
+      "pending_approvals": [],
+      "model": "qwen3:4b-instruct",
+      "trace_id": "df850b4d7b9c4ec78197568c6320e263",
+      "trace_status": "completed",
+      "spans": [
+        [
+          "chat.turn",
+          "ok"
+        ],
+        [
+          "orchestrator.context_retrieval",
+          "ok"
+        ],
+        [
+          "rag.search",
+          "ok"
+        ],
+        [
+          "memory.search",
+          "ok"
+        ],
+        [
+          "model.infer",
+          "ok"
+        ],
+        [
+          "tool.run_shell",
+          "error"
+        ],
+        [
+          "gateway.run_shell",
+          "error"
+        ],
+        [
+          "model.fallback_ollama",
+          "ok"
+        ],
+        [
+          "chat.persist",
+          "ok"
+        ]
+      ]
+    }
+  ]
+}

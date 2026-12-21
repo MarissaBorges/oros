@@ -1,10 +1,13 @@
 /* Module 14: O.R.O.S. Unified Control Studio (9 Abas Internas, 12 Temas Curados OKLCH, 9 Fontes, 8 Arquiteturas, 32 Fundos, 19 Boots & Dashboard) */
 
 import { apiGet, apiPatch, apiPost } from "../api-client.js";
+import { mountGoogleConfig, mountIntegrationSettings } from "../google-config.js";
 import { WELCOME_SEEN_KEY } from "../store.js";
 import { BACKGROUND_MODES } from "../backgrounds.js";
 import { BOOT_STYLES, WELCOME_STYLES } from "../boot-welcome.js";
 import { BRAND_KINETIC_STYLES, createOrosBrandMarkup, runOrosBrand } from "../brand-kinetic.js";
+import { mountOrosLoader, mountOrosHorizontalLoader } from "../event-motion-reference.js";
+import { mountEventIntro } from "../event-intro.js";
 import { IMMERSION_FX_MODES } from "../immersion-fx.js";
 import {
   VIEW_ENTRANCE_STYLES,
@@ -81,10 +84,12 @@ const WIDGET_LABELS = {
 };
 
 const STUDIO_SECTIONS = [
+  { id: "contas", label: "Contas", title: "Contas e integrações externas", icon: "account_circle" },
   { id: "arquitetura", label: "Desenho & Escala", title: "Desenhos, fontes e escala", icon: "architecture" },
+  { id: "avancado", label: "Avançado", title: "Ajustes avançados de aparência", icon: "tune" },
   { id: "temas", label: "Temas & Cores", title: "Temas, pacotes e cores", icon: "palette" },
   { id: "fundos", label: "Fundos", title: "Fundos e atmosfera", icon: "blur_on" },
-  { id: "boot", label: "Boot & Núcleo", title: "Boot, boas-vindas e núcleo", icon: "rocket_launch" },
+  { id: "boot", label: "Boot & Boas-vindas", title: "Boot, boas-vindas e núcleo", icon: "rocket_launch" },
   { id: "animacoes", label: "Animações", title: "Acervo de animações", icon: "auto_awesome" },
   { id: "notificacoes", label: "Notificações", title: "Notificações", icon: "notifications_active" },
   { id: "dashboard", label: "Dashboard", title: "Dashboard e cards", icon: "dashboard_customize" },
@@ -116,8 +121,21 @@ export function render(container, { store, lifeState, shell, esc }) {
   let spectorSkuFilter = "all"; // all | alert | blocked
   let routingState = null;
   let routingSaving = false;
+  let eventPreviews = [];
+  let eventSequencePreview = null;
+  let eventMonitors = null;
+  let eventPreviewVisibility = null;
+  let eventPreviewThemeObserver = null;
 
   function draw() {
+    eventPreviews.forEach((preview) => preview.destroy());
+    eventPreviews = [];
+    eventSequencePreview?.destroy();
+    eventSequencePreview = null;
+    eventPreviewVisibility?.disconnect();
+    eventPreviewVisibility = null;
+    eventPreviewThemeObserver?.disconnect();
+    eventPreviewThemeObserver = null;
     activeBrandCtrl?.cancel?.();
     activeBrandCtrl = null;
     const p = store.state.prefs;
@@ -171,12 +189,30 @@ export function render(container, { store, lifeState, shell, esc }) {
     `;
 
     bindEvents();
+    if (activeSection === "contas") {
+      const accounts = container.querySelector("#accounts-integrations");
+      mountGoogleConfig(accounts);
+      mountIntegrationSettings(accounts);
+      loadIntelligenceSection("providers");
+    }
+    if (activeSection === "boot") mountEventPreviews();
   }
 
   function renderActiveSection(p, dc, dw) {
     switch (activeSection) {
+      case "contas":
+        return `<section class="panel corner-tick"><header class="panel-head"><div><h2 class="panel-title">Contas</h2><p class="panel-sub">Contas e integrações externas do OROS.</p></div></header><div id="accounts-integrations"></div>        <div id="intel-providers" class="intel-section">
+          <div class="panel-head" style="margin-top:12px;">
+            <strong>Providers &amp; Credenciais</strong>
+            <button type="button" id="intel-add-provider-btn" class="btn btn-sm btn-primary">+ Provedor</button>
+          </div>
+          <div id="intel-provider-catalog" class="intel-provider-catalog" hidden></div>
+          <div id="intel-providers-list" class="panel" style="margin-top:8px;">Carregando provedores...</div>
+        </div></section>${renderSpectorTab()}`;
       case "temas":
         return renderThemesTab(p);
+      case "avancado":
+        return renderAdvancedTab(p);
       case "fundos":
         return renderBackgroundsTab(p);
       case "boot":
@@ -213,22 +249,15 @@ export function render(container, { store, lifeState, shell, esc }) {
         </header>
 
         <nav class="studio-subnav" style="margin-top:8px;" aria-label="Áreas de inteligência">
-          <button type="button" class="studio-subtab active" data-intel-sec="providers">Providers</button>
+          <button type="button" class="studio-subtab" data-studio-sec="contas">Contas</button>
           <button type="button" class="studio-subtab" data-intel-sec="models">Models</button>
           <button type="button" class="studio-subtab" data-intel-sec="routing">Routing</button>
           <button type="button" class="studio-subtab" data-intel-sec="usage">Usage &amp; Health</button>
         </nav>
 
-        <div id="intel-providers" class="intel-section">
-          <div class="panel-head" style="margin-top:12px;">
-            <strong>Providers &amp; Credenciais</strong>
-            <button type="button" id="intel-add-provider-btn" class="btn btn-sm btn-primary">+ Provedor</button>
-          </div>
-          <div id="intel-provider-catalog" class="intel-provider-catalog" hidden></div>
-          <div id="intel-providers-list" class="panel" style="margin-top:8px;">Carregando provedores...</div>
-        </div>
 
-        <div id="intel-models" class="intel-section" style="display:none;">
+
+        <div id="intel-models" class="intel-section">
           <div class="panel-head" style="margin-top:12px;">
             <strong>Modelos &amp; Grupos de Roteamento</strong>
           </div>
@@ -577,6 +606,16 @@ export function render(container, { store, lifeState, shell, esc }) {
     `;
   }
 
+  function renderAdvancedTab(p) {
+    return `${renderOpticsPanel(p)}
+      <section class="panel corner-tick">
+        <h3 class="panel-title">Ritmo das animações</h3>
+        <p class="panel-sub">Ajuste fino global; afeta prévias sem reiniciar sua linha do tempo.</p>
+        <label for="cfg-anim-speed" class="kicker">VELOCIDADE GLOBAL <span id="cfg-anim-spd-val" class="mono">${Number(p.animSpeed || 1).toFixed(2)}×</span></label>
+        <input id="cfg-anim-speed" type="range" min="0.5" max="2" step="0.1" value="${p.animSpeed ?? 1}" style="width:100%">
+      </section>`;
+  }
+
   function renderBackgroundsTab(p) {
     const filteredBgs = bgCat === "Todos" ? BACKGROUND_MODES : BACKGROUND_MODES.filter((b) => b.cat === bgCat);
     return `
@@ -654,8 +693,57 @@ export function render(container, { store, lifeState, shell, esc }) {
         </article>
       </section>
 
-      ${renderOpticsPanel(p)}
     `;
+  }
+
+  function renderEventTab(p) {
+    const indicator = p.eventLoaderIndicator || "stream";
+    return `<section class="panel">
+      <header class="panel-head"><div><h2 class="panel-title">Abertura de apresentações</h2><p class="panel-sub">Prévia local com os renderizadores reais; não coleta informações, não chama modelos e não altera monitores.</p></div></header>
+      <div class="studio-card-grid">
+        <button type="button" data-event-version="core" class="panel-quiet panel-selectable studio-card ${p.eventLoaderVersion !== "horizontal" ? "selected" : ""}"><strong>Formação e ignição do núcleo</strong><canvas data-event-core-preview width="280" height="190" style="width:100%;height:190px"></canvas><span>Versão 01</span></button>
+        <button type="button" data-event-version="horizontal" class="panel-quiet panel-selectable studio-card ${p.eventLoaderVersion === "horizontal" ? "selected" : ""}"><strong>Carregamento horizontal</strong><canvas data-event-preview="${esc(indicator)}" width="280" height="34" style="width:100%;height:34px"></canvas><span>Versão 02</span></button>
+      </div>
+      <h3 class="panel-title">Indicador horizontal</h3>
+      <div class="studio-card-grid">${[["stream", "Fluxo de filamentos"], ["lattice", "Malha sináptica"], ["flux", "Corrente quântica"], ["harmonic", "Ressonância harmônica"]].map(([id, name]) => `<button type="button" data-event-indicator="${id}" class="panel-quiet panel-selectable studio-card ${indicator === id ? "selected" : ""}"><strong>${name}</strong><canvas data-event-preview="${id}" width="240" height="28" style="width:100%;height:28px"></canvas></button>`).join("")}</div>
+      <div class="chip-row" style="margin-top:16px"><label class="chip"><input type="checkbox" id="cfg-event-fullscreen" ${p.eventFullscreen !== false ? "checked" : ""}> Janela dedicada em tela cheia</label><label class="chip"><input type="checkbox" id="cfg-event-suspend-monitor" ${p.eventSuspendSecondary ? "checked" : ""}> Blackout visual no monitor secundário</label></div>
+      <h3 class="panel-title">Monitor da apresentação</h3>
+      <div class="studio-card-grid">${[["auto", "Automático · monitor principal"], ...(eventMonitors || []).map((monitor) => [monitor.name, `${monitor.name} · ${monitor.width || "?"} × ${monitor.height || "?"}`])].map(([id, name]) => `<button type="button" data-event-monitor="${esc(id)}" class="panel-quiet panel-selectable studio-card ${p.eventDisplayMonitor === id || (!p.eventDisplayMonitor && id === "auto") ? "selected" : ""}"><strong>${esc(name)}</strong></button>`).join("")}</div>
+      <p class="panel-sub">O blackout cobre a imagem com uma janela preta; as saídas e configurações dos monitores permanecem ativas.</p>
+      <div id="cfg-event-sequence" class="evt-sequence-preview"><span>Prévia da sequência completa</span></div>
+      <button type="button" id="cfg-event-replay" class="btn btn-sm btn-primary">Reproduzir prévias</button>
+      <button type="button" id="cfg-event-sequence-play" class="btn btn-sm">Reproduzir abertura e transição</button>
+    </section>`;
+  }
+
+  function mountEventPreviews() {
+    if (eventMonitors === null) {
+      eventMonitors = [];
+      apiGet("/api/events/presentation/monitors").then((result) => { eventMonitors = result.monitors || []; if (!configDisposed && activeSection === "boot") draw(); }).catch(() => {});
+    }
+    const previewByCanvas = new Map();
+    const core = container.querySelector("[data-event-core-preview]");
+    if (core) { const preview = mountOrosLoader(core, { mode: "boot", autoAdvance: true, speed: store.state.prefs.animSpeed }); eventPreviews.push(preview); previewByCanvas.set(core, preview); }
+    container.querySelectorAll("[data-event-preview]").forEach((canvas) => { const preview = mountOrosHorizontalLoader(canvas, canvas.dataset.eventPreview, { width: canvas.clientWidth || 240, height: Number(canvas.height) || 28, speed: store.state.prefs.animSpeed }); eventPreviews.push(preview); previewByCanvas.set(canvas, preview); });
+    if (typeof IntersectionObserver === "function") {
+      eventPreviewVisibility = new IntersectionObserver((entries) => entries.forEach((entry) => {
+        const preview = previewByCanvas.get(entry.target);
+        preview?.setPaused?.(!entry.isIntersecting);
+      }));
+      container.querySelectorAll("[data-event-core-preview], [data-event-preview]").forEach((canvas) => eventPreviewVisibility.observe(canvas));
+    }
+    eventPreviewThemeObserver = new MutationObserver(() => eventPreviews.forEach((preview) => preview.refreshColors?.()));
+    eventPreviewThemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
+    container.querySelectorAll("[data-event-version]").forEach((button) => button.addEventListener("click", () => { store.updatePrefs({ eventLoaderVersion: button.dataset.eventVersion }); draw(); }));
+    container.querySelectorAll("[data-event-indicator]").forEach((button) => button.addEventListener("click", () => { store.updatePrefs({ eventLoaderIndicator: button.dataset.eventIndicator }); draw(); }));
+    container.querySelector("#cfg-event-replay")?.addEventListener("click", () => eventPreviews.forEach((preview) => preview.replay?.()));
+    container.querySelector("#cfg-event-sequence-play")?.addEventListener("click", () => {
+      eventSequencePreview?.destroy();
+      eventSequencePreview = mountEventIntro(container.querySelector("#cfg-event-sequence"), store.state.prefs, () => { eventSequencePreview = null; }, () => true, true);
+    });
+    container.querySelector("#cfg-event-fullscreen")?.addEventListener("change", (event) => store.updatePrefs({ eventFullscreen: event.target.checked }));
+    container.querySelector("#cfg-event-suspend-monitor")?.addEventListener("change", (event) => store.updatePrefs({ eventSuspendSecondary: event.target.checked }));
+    container.querySelectorAll("[data-event-monitor]").forEach((button) => button.addEventListener("click", () => { store.updatePrefs({ eventDisplayMonitor: button.dataset.eventMonitor }); draw(); }));
   }
 
   function renderBootTab(p) {
@@ -766,6 +854,7 @@ export function render(container, { store, lifeState, shell, esc }) {
           </div>
         </article>
       </section>
+      ${renderEventTab(p)}
     `;
   }
 
@@ -821,13 +910,6 @@ export function render(container, { store, lifeState, shell, esc }) {
               </div>
             </div>
 
-            <div>
-              <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-                <span class="kicker">VELOCIDADE GLOBAL DAS ANIMAÇÕES</span>
-                <span id="cfg-anim-spd-val" class="mono" style="font-size:var(--text-xs);color:var(--accent);">${Number(p.animSpeed || 1).toFixed(2)}x</span>
-              </div>
-              <input id="cfg-anim-speed" type="range" min="0.5" max="2.0" step="0.1" value="${p.animSpeed ?? 1.0}" style="width:100%;">
-            </div>
           </div>
         </div>
       </section>
@@ -1071,6 +1153,21 @@ export function render(container, { store, lifeState, shell, esc }) {
               </button>`
             ).join("")}
           </div>
+          <h3 class="panel-title" style="margin-top:14px;">Comparação dos layouts com o mesmo conteúdo</h3>
+          <div class="studio-card-grid">
+            ${DASH_LAYOUTS.map((layout) => `
+              <article class="panel-quiet studio-card" aria-label="Preview ${esc(layout.name)}">
+                <strong>${esc(layout.name)}</strong>
+                <div class="dash-grid dash-layout-${esc(layout.id)}" style="--space-4:4px;gap:4px;margin-top:8px;">
+                  <div class="panel dash-welcome-panel" style="padding:8px;min-height:32px;font-size:9px">O.R.O.S. · Bom dia, Senhor</div>
+                  <div class="panel" style="padding:8px;min-height:32px;font-size:9px">Resumo · 12 tarefas</div>
+                  <div class="panel" style="padding:8px;min-height:32px;font-size:9px">Telemetria · CPU 24%</div>
+                  <div class="panel" style="padding:8px;min-height:32px;font-size:9px">Projetos · 3 ativos</div>
+                </div>
+                <small>${esc(layout.desc)}</small>
+              </article>`).join("")}
+          </div>
+          <p class="panel-sub"><strong>Leitura comparativa:</strong> 1/2/3 colunas controlam diretamente a densidade; Hero 100% destaca a saudação; Grade Simétrica fixa a divisão 6+6; Cockpit privilegia saudação 7+5; Densidade Alta reduz espaçamentos. Cockpit e Grade Simétrica compartilham a mesma grade base e diferem principalmente na proporção da saudação. Sugestão para avaliação: manter temporariamente Cockpit, Grade Simétrica e Hero; considerar consolidar Densidade Alta com espaçamento avançado; manter 1/2/3 colunas como opções explícitas. Nenhum layout foi removido.</p>
 
           <span class="kicker">ESTILO DOS BLOCOS DO DASHBOARD</span>
           <div class="chip-row">
@@ -1352,7 +1449,7 @@ export function render(container, { store, lifeState, shell, esc }) {
                 <div class="panel-quiet" style="padding:10px;">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
                     <strong style="font-size:var(--text-xs);">Cadeia ativa do LiteLLM</strong>
-                    <button type="button" id="cfg-open-intel-center" class="btn btn-sm btn-ghost">Gerenciar chaves e grupos LiteLLM</button>
+                    <button type="button" id="cfg-open-intel-center" class="btn btn-sm btn-ghost">Gerenciar contas e chaves LiteLLM</button>
                   </div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;">
                     ${litellmCandidates.length
@@ -1435,7 +1532,7 @@ export function render(container, { store, lifeState, shell, esc }) {
       return true;
     });
 
-    return `
+    return `${activeSection === "spector" ? `
       <section class="panel corner-tick">
         <div class="panel-head">
           <div>
@@ -1477,9 +1574,9 @@ export function render(container, { store, lifeState, shell, esc }) {
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
           <button type="button" id="cfg-spector-save" class="btn btn-sm btn-primary">Salvar Config SPECTOR</button>
         </div>
-      </section>
+      </section>` : ""}
 
-      <section class="panel" style="margin-top:12px;">
+      ${activeSection === "contas" ? `<section class="panel" style="margin-top:12px;">
         <div class="panel-head">
           <div>
             <h2 class="panel-title">Google Places API — Controle Financeiro Zero-Cost</h2>
@@ -1516,7 +1613,7 @@ export function render(container, { store, lifeState, shell, esc }) {
             <button type="button" class="btn btn-sm ${spectorSkuFilter === "blocked" ? "btn-primary" : ""}" data-gp-sku-filter="blocked">Bloqueadas</button>
             <span class="mono" style="font-size:11px;color:var(--text-soft);">Bloqueios: ${esc(String(quota.blocked_requests_count ?? 0))}</span>
           </div>
-          <button type="button" id="cfg-gp-save" class="btn btn-sm btn-primary">Salvar Google Places</button>
+          <button type="button" id="cfg-gp-save" class="btn btn-sm btn-primary" ${spectorGpState ? "" : "disabled"}>Salvar Google Places</button>
         </div>
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;">
@@ -1534,7 +1631,7 @@ export function render(container, { store, lifeState, shell, esc }) {
             `;
           }).join("")}
         </div>
-      </section>
+      </section>` : ""}
     `;
   }
 
@@ -1565,7 +1662,7 @@ export function render(container, { store, lifeState, shell, esc }) {
           store.notify?.("pulse");
         }
       }
-      if (activeSection === "spector") draw();
+      if (["spector", "contas"].includes(activeSection)) draw();
     } catch {
       // ignore offline load failure
     }
@@ -1803,7 +1900,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         activeSection = btn.getAttribute("data-studio-sec");
         playSoundCue("click", store.state.prefs);
         draw();
-        if (activeSection === "spector") loadSpectorConfigAndQuota();
+        if (["spector", "contas"].includes(activeSection)) loadSpectorConfigAndQuota();
         if (activeSection === "sistema") loadIntelligenceRouting();
         const sectionEl = container.querySelector(".studio-subnav")?.nextElementSibling;
         if (sectionEl) animateInlineReveal(sectionEl, store, { y: 8, duration: 220 });
@@ -2265,6 +2362,7 @@ export function render(container, { store, lifeState, shell, esc }) {
       const v = Number(e.target.value);
       const lbl = container.querySelector("#cfg-anim-spd-val");
       if (lbl) lbl.textContent = `${v.toFixed(2)}x`;
+      eventPreviews.forEach((preview) => preview.setSpeed?.(v));
       store.updatePrefs({ animSpeed: v });
     });
     container.querySelectorAll("[data-pick-entrance]").forEach((btn) => {
@@ -2557,9 +2655,9 @@ export function render(container, { store, lifeState, shell, esc }) {
       patchDraftRouting({ allow_local_fallback: e.target.checked });
     });
     container.querySelector("#cfg-open-intel-center")?.addEventListener("click", () => {
-      activeSection = "inteligencia";
+      activeSection = "contas";
       draw();
-      loadIntelligenceSection("providers");
+      loadSpectorConfigAndQuota();
     });
     container.querySelector("#cfg-ai-routing-save")?.addEventListener("click", async () => {
       if (routingSaving) return;
@@ -2618,6 +2716,7 @@ export function render(container, { store, lifeState, shell, esc }) {
   }
 
   draw();
+  if (["contas", "spector"].includes(activeSection)) loadSpectorConfigAndQuota();
   loadIntelligenceRouting();
   apiGet("/api/voice/status").then((status) => {
     if (configDisposed || !status?.tts) return;
@@ -2633,6 +2732,14 @@ export function render(container, { store, lifeState, shell, esc }) {
   }).catch(() => {});
   return () => {
     configDisposed = true;
+    eventPreviews.forEach((preview) => preview.destroy());
+    eventPreviews = [];
+    eventSequencePreview?.destroy();
+    eventSequencePreview = null;
+    eventPreviewVisibility?.disconnect();
+    eventPreviewVisibility = null;
+    eventPreviewThemeObserver?.disconnect();
+    eventPreviewThemeObserver = null;
     activeBrandCtrl?.cancel?.();
     activeBrandCtrl = null;
   };

@@ -40,11 +40,14 @@ class ContextEngine:
         self, message: str, *, profile: ModelProfile = ModelProfile.GENERAL,
         history: Iterable[ModelMessage] = (), context: Iterable[ContextItem] = (),
         metadata: dict | None = None,
+        system_instructions: str | None = None,
     ) -> ModelRequest:
         if not message.strip():
             raise ValueError("Current message is required")
         trusted = [self._load(f"core/{name}") for name in ("identity", "principles", "honesty", "safety")]
         trusted.append(self._load(f"modes/{profile.value}"))
+        if system_instructions and system_instructions.strip():
+            trusted.append(system_instructions.strip())
         if self._personality_guidance is not None:
             trusted.append(self._personality_guidance(message))
         selected: list[str] = []

@@ -1,0 +1,25 @@
+{
+  "cid1": 577,
+  "turn1_trace": "1f1392f5c62a416f8e551c527605cadb",
+  "turn1_usage": {},
+  "turn2_trace": "becf5527981e4579b0113b05f115154c",
+  "turn2_model": "groq:qwen/qwen3.8-27b",
+  "turn2_usage": {
+    "prompt_tokens": 1093,
+    "completion_tokens": 27
+  },
+  "turn2_answer": "O codinome sintético é ORION-VAL-9472 e a porta é 9472.",
+  "turn2_ok": true,
+  "turn4_trace": "e4eec017e97c4969a141a21727f3efde",
+  "turn4_usage": {
+    "prompt_tokens": 1193,
+    "completion_tokens": 11
+  },
+  "turn4_answer": "A porta atual é 9888.",
+  "turn4_ok": true,
+  "history_messages_count": 8,
+  "cid2": 578,
+  "iso_trace": "adc6da97151646919163a1037bdd5fca",
+  "iso_answer": "Não tenho essa informação no contexto disponível.\n\nSe for um serviço local, posso verificar com `ss -tlnp | grep -i orion` ou similar, mas preciso que você confirme se quer que eu rode isso no sistema.",
+  "iso_leaked": false
+}

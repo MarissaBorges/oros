@@ -1,0 +1,2295 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>O.R.O.S. — Motion Brandbook V1.0 · Loading & Transition Lab</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Fontes: Inter (interface) e JetBrains Mono (telemetria e specs) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet" />
+
+    <style>
+        /* Tokens cromáticos dinâmicos do O.R.O.S. */
+        :root {
+            --accent-hex: #38BDF8;
+            --secondary-hex: #8B5CF6;
+            --bg-void: #03060d;
+            --surface-glass: rgba(9, 15, 29, 0.72);
+            --border-subtle: rgba(148, 163, 184, 0.14);
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html {
+            scroll-behavior: smooth;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            overflow-x: hidden;
+            background-color: var(--bg-void);
+            color: #e2e8f0;
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+        }
+
+        .font-mono-tech {
+            font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Atmosfera ambiental reativa ao tema sem interferir nos canvases transparentes */
+        .ambient-bg {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+            background:
+                radial-gradient(circle at 18% 12%, color-mix(in srgb, var(--accent-hex) 11%, transparent) 0%, transparent 45%),
+                radial-gradient(circle at 82% 24%, color-mix(in srgb, var(--secondary-hex) 12%, transparent) 0%, transparent 48%),
+                radial-gradient(circle at 50% 85%, color-mix(in srgb, var(--accent-hex) 7%, transparent) 0%, transparent 50%),
+                linear-gradient(180deg, #050a16 0%, #03060d 55%, #02040a 100%);
+            transition: background 0.7s ease;
+        }
+
+        /* Superfícies translúcidas */
+        .glass-card {
+            background: var(--surface-glass);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid var(--border-subtle);
+            box-shadow:
+                0 14px 40px rgba(0, 0, 0, 0.42),
+                inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        }
+
+        .glass-subtle {
+            background: rgba(12, 20, 38, 0.48);
+            border: 1px solid rgba(148, 163, 184, 0.11);
+        }
+
+        /* Palco transparente para os carregamentos (sem contorno no canvas) */
+        .loader-stage {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 96px;
+            border-radius: 1rem;
+            background:
+                radial-gradient(circle at center, rgba(255, 255, 255, 0.025) 0%, transparent 72%),
+                rgba(2, 5, 12, 0.65);
+            overflow: hidden;
+        }
+
+        .loader-canvas {
+            display: block;
+            background: transparent;
+            border: none;
+            outline: none;
+        }
+
+        /* Sliders estilizados */
+        input[type="range"].oros-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 4px;
+            border-radius: 9999px;
+            background: rgba(148, 163, 184, 0.2);
+            outline: none;
+            cursor: pointer;
+        }
+
+        input[type="range"].oros-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 9999px;
+            background: #ffffff;
+            box-shadow: 0 0 12px var(--accent-hex), 0 0 0 2px color-mix(in srgb, var(--accent-hex) 70%, transparent);
+            transition: transform 0.15s ease;
+        }
+
+        input[type="range"].oros-slider::-webkit-slider-thumb:hover {
+            transform: scale(1.18);
+        }
+
+        input[type="range"].oros-slider::-moz-range-thumb {
+            width: 14px;
+            height: 14px;
+            border: none;
+            border-radius: 9999px;
+            background: #ffffff;
+            box-shadow: 0 0 12px var(--accent-hex), 0 0 0 2px color-mix(in srgb, var(--accent-hex) 70%, transparent);
+        }
+
+        /* Palco do Laboratório de Transições */
+        .transition-stage {
+            position: relative;
+            width: 100%;
+            height: clamp(340px, 50vh, 470px);
+            border-radius: 1.25rem;
+            overflow: hidden;
+            background: radial-gradient(circle at 50% 50%, #071024 0%, #02050c 80%);
+            border: 1px solid rgba(148, 163, 184, 0.14);
+        }
+
+        /* Cena revelada atrás do núcleo durante a transição */
+        .revealed-scene {
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 1.25rem;
+            opacity: 0;
+            transform: scale(0.985);
+            will-change: opacity, transform, filter, clip-path;
+            pointer-events: none;
+        }
+
+        /* Canvas da transição sobreposto à cena */
+        #transition-canvas {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            z-index: 2;
+            pointer-events: auto;
+            touch-action: none;
+        }
+
+        /* Abas de transição */
+        .mode-pill {
+            transition: all 0.25s ease;
+        }
+        .mode-pill.active {
+            background: color-mix(in srgb, var(--accent-hex) 18%, rgba(255, 255, 255, 0.06));
+            border-color: color-mix(in srgb, var(--accent-hex) 55%, transparent);
+            color: #ffffff;
+            box-shadow: 0 0 22px color-mix(in srgb, var(--accent-hex) 18%, transparent);
+        }
+
+        /* Botão de paleta */
+        .palette-chip {
+            transition: all 0.22s ease;
+        }
+        .palette-chip.active {
+            border-color: color-mix(in srgb, var(--accent-hex) 65%, transparent);
+            background: color-mix(in srgb, var(--accent-hex) 12%, rgba(255, 255, 255, 0.05));
+            color: #ffffff;
+        }
+
+        /* Texto com gradiente reativo ao tema */
+        .accent-gradient-text {
+            background: linear-gradient(135deg, #ffffff 10%, var(--accent-hex) 65%, var(--secondary-hex) 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+
+        /* Toast de notificação customizado */
+        .toast-banner {
+            transform: translate(-50%, 16px);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.28s ease, transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .toast-banner.visible {
+            transform: translate(-50%, 0);
+            opacity: 1;
+        }
+    </style>
+</head>
+<body>
+    <!-- Atmosfera dinâmica -->
+    <div class="ambient-bg" aria-hidden="true"></div>
+
+    <!-- Barra de navegação fixa -->
+    <header class="sticky top-0 z-30 border-b border-slate-800/70 bg-[#03060d]/80 backdrop-blur-xl">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <span class="w-2.5 h-2.5 rounded-full" style="background: var(--accent-hex); box-shadow: 0 0 12px var(--accent-hex);"></span>
+                <div>
+                    <div class="text-xs sm:text-sm font-semibold tracking-[0.22em] text-white uppercase">
+                        O.R.O.S. <span class="text-slate-400 font-normal tracking-normal ml-1">Motion Brandbook</span>
+                    </div>
+                    <div class="font-mono-tech text-[10px] text-slate-400">
+                        V1.0 · Formation, Loading &amp; Transition
+                    </div>
+                </div>
+            </div>
+
+            <nav class="hidden md:flex items-center gap-1 text-xs text-slate-300">
+                <a href="#formation" class="px-3 py-1.5 rounded-lg hover:bg-white/5 hover:text-white transition">01 Formation</a>
+                <a href="#loading" class="px-3 py-1.5 rounded-lg hover:bg-white/5 hover:text-white transition">02 Loading</a>
+                <a href="#transitions" class="px-3 py-1.5 rounded-lg hover:bg-white/5 hover:text-white transition">03 Transitions</a>
+                <a href="#chromatics" class="px-3 py-1.5 rounded-lg hover:bg-white/5 hover:text-white transition">04 Chromatics</a>
+                <a href="#guidelines" class="px-3 py-1.5 rounded-lg hover:bg-white/5 hover:text-white transition">05 Guidelines</a>
+            </nav>
+
+            <button
+                id="btn-copy-kit"
+                type="button"
+                class="flex items-center gap-2 px-3.5 py-2 rounded-xl glass-subtle hover:bg-white/10 text-xs font-medium text-slate-100 transition active:scale-95"
+                title="Copiar módulo JS completo de Loading Collection e Transition Collection"
+            >
+                <svg class="w-3.5 h-3.5 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                <span>Copiar Motion Kit JS</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Conteúdo principal -->
+    <main class="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-12 sm:space-y-16">
+
+        <!-- Hero / Manifesto -->
+        <section class="glass-card rounded-3xl p-6 sm:p-10 relative overflow-hidden">
+            <div class="max-w-3xl space-y-4">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-mono-tech uppercase tracking-[0.18em] glass-subtle text-slate-300">
+                    <span class="w-1.5 h-1.5 rounded-full" style="background: var(--accent-hex);"></span>
+                    Motion Identity System · V1.0
+                </div>
+                <h1 class="text-3xl sm:text-5xl font-semibold tracking-tight text-white">
+                    O.R.O.S. — <span class="accent-gradient-text">Intelligence in motion.</span>
+                </h1>
+                <p class="text-sm sm:text-base text-slate-300 leading-relaxed">
+                    A identidade de movimento do O.R.O.S. é fundamentada em três conceitos:
+                    <strong class="text-white font-medium">formação orgânica</strong>,
+                    <strong class="text-white font-medium">fluxo de energia</strong> e
+                    <strong class="text-white font-medium">transformação</strong>.
+                    Todas as cores abaixo acompanham dinamicamente <code class="font-mono-tech text-xs px-1.5 py-0.5 rounded bg-white/5 text-slate-200">--accent-hex</code> e <code class="font-mono-tech text-xs px-1.5 py-0.5 rounded bg-white/5 text-slate-200">--secondary-hex</code> sem reiniciar nenhuma animação.
+                </p>
+
+                <!-- Barra rápida de paletas no topo -->
+                <div class="pt-2 flex flex-wrap items-center gap-2">
+                    <span class="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-slate-400 mr-1">Tema ativo:</span>
+                    <div id="quick-palettes" class="flex flex-wrap items-center gap-2"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 01 — FORMATION (Referência consolidada, núcleo original preservado no outro Canvas) -->
+        <section id="formation" class="space-y-5">
+            <div class="flex flex-wrap items-end justify-between gap-2">
+                <div>
+                    <p class="font-mono-tech text-xs uppercase tracking-[0.22em]" style="color: var(--accent-hex);">01 — Formation</p>
+                    <h2 class="text-2xl sm:text-3xl font-semibold text-white mt-1">Ignição Sináptica do Núcleo</h2>
+                </div>
+                <span class="font-mono-tech text-[11px] px-3 py-1 rounded-full glass-subtle text-slate-300">
+                    mountOrosLoader() · Preservado intacto
+                </span>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <!-- Métricas numéricas -->
+                <div class="lg:col-span-4 grid grid-cols-3 lg:grid-cols-1 gap-3">
+                    <div class="glass-card rounded-2xl p-4 sm:p-5 flex flex-col justify-center">
+                        <span class="font-mono-tech text-2xl sm:text-4xl font-light text-white">30</span>
+                        <span class="text-xs text-slate-400 mt-1">Filamentos orgânicos</span>
+                    </div>
+                    <div class="glass-card rounded-2xl p-4 sm:p-5 flex flex-col justify-center">
+                        <span class="font-mono-tech text-2xl sm:text-4xl font-light text-white">58</span>
+                        <span class="text-xs text-slate-400 mt-1">Partículas convergentes</span>
+                    </div>
+                    <div class="glass-card rounded-2xl p-4 sm:p-5 flex flex-col justify-center">
+                        <span class="font-mono-tech text-2xl sm:text-4xl font-light text-white">76</span>
+                        <span class="text-xs text-slate-400 mt-1">Faíscas orbitais</span>
+                    </div>
+                </div>
+
+                <!-- Sequência de formação -->
+                <div class="lg:col-span-8 glass-card rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-5">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        <div class="glass-subtle rounded-xl p-4">
+                            <span class="font-mono-tech text-[11px]" style="color: var(--accent-hex);">00–18%</span>
+                            <h3 class="text-sm font-semibold text-white mt-1">Singular Ignition</h3>
+                            <p class="text-xs text-slate-400 mt-1">Convergência espiral das partículas para o ponto zero.</p>
+                        </div>
+                        <div class="glass-subtle rounded-xl p-4">
+                            <span class="font-mono-tech text-[11px]" style="color: var(--accent-hex);">10–58%</span>
+                            <h3 class="text-sm font-semibold text-white mt-1">Filament Weaving</h3>
+                            <p class="text-xs text-slate-400 mt-1">Tecelagem progressiva dos filamentos com ponta luminosa.</p>
+                        </div>
+                        <div class="glass-subtle rounded-xl p-4">
+                            <span class="font-mono-tech text-[11px]" style="color: var(--accent-hex);">48–90%</span>
+                            <h3 class="text-sm font-semibold text-white mt-1">Mesh Crystallization</h3>
+                            <p class="text-xs text-slate-400 mt-1">Cristalização bilateral da malha energética confinada.</p>
+                        </div>
+                        <div class="glass-subtle rounded-xl p-4">
+                            <span class="font-mono-tech text-[11px]" style="color: var(--accent-hex);">88–100%</span>
+                            <h3 class="text-sm font-semibold text-white mt-1">Harmonic Convergence</h3>
+                            <p class="text-xs text-slate-400 mt-1">Contração, pulso de ignição e estabilização harmônica.</p>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-3 border-t border-slate-800/70 text-[11px]">
+                        <div><span class="text-slate-500 block">Duração original</span><span class="font-mono-tech text-slate-200">~6,4 s</span></div>
+                        <div><span class="text-slate-500 block">Interatividade</span><span class="text-slate-200">Cursor e pulso</span></div>
+                        <div><span class="text-slate-500 block">Finalização</span><span class="text-slate-200">Onda harmônica</span></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 02 — LOADING COLLECTION -->
+        <section id="loading" class="space-y-6">
+            <div class="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                    <p class="font-mono-tech text-xs uppercase tracking-[0.22em]" style="color: var(--accent-hex);">02 — Loading Collection</p>
+                    <h2 class="text-2xl sm:text-3xl font-semibold text-white mt-1">Quatro formas de representar atividade</h2>
+                    <p class="text-sm text-slate-400 mt-1">
+                        Orientação horizontal, estrutura luminosa aditiva, fundo transparente, sem contorno e progresso contínuo indeterminado.
+                    </p>
+                </div>
+            </div>
+
+            <!-- Painel de controles interativos da Loading Collection -->
+            <div class="glass-card rounded-2xl p-4 sm:p-5 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                <!-- Comprimento -->
+                <div class="md:col-span-3 space-y-1.5">
+                    <div class="flex items-center justify-between text-xs">
+                        <label for="ctrl-width" class="text-slate-300">Comprimento</label>
+                        <span id="val-width" class="font-mono-tech text-slate-200">220 px</span>
+                    </div>
+                    <input id="ctrl-width" type="range" min="120" max="360" step="2" value="220" class="oros-slider w-full" />
+                </div>
+
+                <!-- Altura -->
+                <div class="md:col-span-3 space-y-1.5">
+                    <div class="flex items-center justify-between text-xs">
+                        <label for="ctrl-height" class="text-slate-300">Altura</label>
+                        <span id="val-height" class="font-mono-tech text-slate-200">24 px</span>
+                    </div>
+                    <input id="ctrl-height" type="range" min="14" max="56" step="2" value="24" class="oros-slider w-full" />
+                </div>
+
+                <!-- Velocidade -->
+                <div class="md:col-span-3 space-y-1.5">
+                    <div class="flex items-center justify-between text-xs">
+                        <label for="ctrl-speed" class="text-slate-300">Velocidade</label>
+                        <span id="val-speed" class="font-mono-tech text-slate-200">1.0×</span>
+                    </div>
+                    <input id="ctrl-speed" type="range" min="0.2" max="2.5" step="0.1" value="1.0" class="oros-slider w-full" />
+                </div>
+
+                <!-- Pausar / Reset -->
+                <div class="md:col-span-3 flex items-center justify-end gap-2">
+                    <button
+                        id="btn-pause-loaders"
+                        type="button"
+                        class="flex-1 md:flex-none flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-medium text-white transition active:scale-95"
+                    >
+                        <svg id="icon-pause" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+                            <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+                            <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+                        </svg>
+                        <span id="label-pause">Pausar animações</span>
+                    </button>
+                    <button
+                        id="btn-reset-loaders"
+                        type="button"
+                        class="px-3 py-2.5 rounded-xl glass-subtle hover:bg-white/10 text-xs text-slate-300 hover:text-white transition active:scale-95"
+                        title="Restaurar proporção de referência 220 × 24 px · 1.0×"
+                    >
+                        9:1
+                    </button>
+                </div>
+            </div>
+
+            <!-- Grid das 4 variações horizontais -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <!-- Variante 01: Filament Stream -->
+                <article class="glass-card rounded-2xl p-5 space-y-4">
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <span class="font-mono-tech text-[10px] uppercase tracking-[0.2em]" style="color: var(--accent-hex);">01 · Filament Stream</span>
+                            <h3 class="text-base font-medium text-white mt-0.5">Fluxo de Filamentos</h3>
+                        </div>
+                        <span class="font-mono-tech text-[10px] px-2 py-0.5 rounded-md bg-white/5 text-slate-400">stream</span>
+                    </div>
+                    <div class="loader-stage">
+                        <canvas id="loader-stream" class="loader-canvas" role="img" aria-label="Carregamento horizontal Fluxo de Filamentos O.R.O.S."></canvas>
+                    </div>
+                    <p class="text-xs text-slate-400 leading-relaxed">
+                        Trama contínua de filamentos ultrafinos com envelope orgânico nas pontas e faíscas luminosas trafegando em contracorrente.
+                    </p>
+                </article>
+
+                <!-- Variante 02: Synaptic Mesh Wave -->
+                <article class="glass-card rounded-2xl p-5 space-y-4">
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <span class="font-mono-tech text-[10px] uppercase tracking-[0.2em]" style="color: var(--accent-hex);">02 · Synaptic Lattice</span>
+                            <h3 class="text-base font-medium text-white mt-0.5">Malha Sináptica</h3>
+                        </div>
+                        <span class="font-mono-tech text-[10px] px-2 py-0.5 rounded-md bg-white/5 text-slate-400">lattice</span>
+                    </div>
+                    <div class="loader-stage">
+                        <canvas id="loader-lattice" class="loader-canvas" role="img" aria-label="Carregamento horizontal Malha Sináptica O.R.O.S."></canvas>
+                    </div>
+                    <p class="text-xs text-slate-400 leading-relaxed">
+                        Tradução linear da malha confinada do núcleo: duas frentes energéticas percorrem continuamente as colunas sinápticas.
+                    </p>
+                </article>
+
+                <!-- Variante 03: Quantum Particle Drift -->
+                <article class="glass-card rounded-2xl p-5 space-y-4">
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <span class="font-mono-tech text-[10px] uppercase tracking-[0.2em]" style="color: var(--accent-hex);">03 · Quantum Flux</span>
+                            <h3 class="text-base font-medium text-white mt-0.5">Corrente Quântica</h3>
+                        </div>
+                        <span class="font-mono-tech text-[10px] px-2 py-0.5 rounded-md bg-white/5 text-slate-400">flux</span>
+                    </div>
+                    <div class="loader-stage">
+                        <canvas id="loader-flux" class="loader-canvas" role="img" aria-label="Carregamento horizontal Corrente Quântica O.R.O.S."></canvas>
+                    </div>
+                    <p class="text-xs text-slate-400 leading-relaxed">
+                        Partículas luminosas com micro-rastros deslizam em uma faixa magnética harmônica, condensando luz no eixo central.
+                    </p>
+                </article>
+
+                <!-- Variante 04: Harmonic Resonance -->
+                <article class="glass-card rounded-2xl p-5 space-y-4">
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <span class="font-mono-tech text-[10px] uppercase tracking-[0.2em]" style="color: var(--accent-hex);">04 · Harmonic Pulse</span>
+                            <h3 class="text-base font-medium text-white mt-0.5">Ressonância Harmônica</h3>
+                        </div>
+                        <span class="font-mono-tech text-[10px] px-2 py-0.5 rounded-md bg-white/5 text-slate-400">harmonic</span>
+                    </div>
+                    <div class="loader-stage">
+                        <canvas id="loader-harmonic" class="loader-canvas" role="img" aria-label="Carregamento horizontal Ressonância Harmônica O.R.O.S."></canvas>
+                    </div>
+                    <p class="text-xs text-slate-400 leading-relaxed">
+                        Ondas estacionárias entrelaçadas e nós de fase que irradiam pulsos suaves a partir do centro para as extremidades.
+                    </p>
+                </article>
+            </div>
+
+            <!-- Tabela de anatomia -->
+            <div class="glass-card rounded-2xl p-5 overflow-x-auto">
+                <h3 class="text-xs font-mono-tech uppercase tracking-[0.2em] text-slate-400 mb-3">Anatomia dos carregamentos</h3>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div class="glass-subtle rounded-xl p-3">
+                        <span class="text-slate-400 block text-[11px]">Referência</span>
+                        <span class="font-mono-tech text-white mt-0.5 block">220 × 24 px (~9:1)</span>
+                    </div>
+                    <div class="glass-subtle rounded-xl p-3">
+                        <span class="text-slate-400 block text-[11px]">Orientação</span>
+                        <span class="text-white mt-0.5 block">Horizontal · Centralizado</span>
+                    </div>
+                    <div class="glass-subtle rounded-xl p-3">
+                        <span class="text-slate-400 block text-[11px]">Fundo &amp; Contorno</span>
+                        <span class="text-white mt-0.5 block">Transparente · Ausente</span>
+                    </div>
+                    <div class="glass-subtle rounded-xl p-3">
+                        <span class="text-slate-400 block text-[11px]">Movimento</span>
+                        <span class="text-white mt-0.5 block">Contínuo · Indeterminado</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 03 — TRANSITION COLLECTION -->
+        <section id="transitions" class="space-y-6">
+            <div>
+                <p class="font-mono-tech text-xs uppercase tracking-[0.22em]" style="color: var(--accent-hex);">03 — Transition Collection</p>
+                <h2 class="text-2xl sm:text-3xl font-semibold text-white mt-1">Três formas de transformar energia em informação</h2>
+                <p class="text-sm text-slate-400 mt-1">
+                    O núcleo vivo se dissolve, expande ou colapsa até atingir <strong class="text-slate-200 font-medium">0% de opacidade sem nenhum orbe residual</strong>, revelando a interface de destino.
+                </p>
+            </div>
+
+            <!-- Cards resumo das 3 transições -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <button type="button" class="mode-pill active text-left glass-card rounded-2xl p-4" data-transition="dissolve">
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm font-semibold text-white">Dissolve</span>
+                        <span class="font-mono-tech text-[11px] text-slate-400">1.200 ms</span>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-1">Dispersão orgânica · Ritmo suave · Escala estável</p>
+                </button>
+                <button type="button" class="mode-pill text-left glass-card rounded-2xl p-4" data-transition="expansion">
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm font-semibold text-white">Expansion</span>
+                        <span class="font-mono-tech text-[11px] text-slate-400">900 ms</span>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-1">Liberação radial externa · Ritmo energético · Escala crescente</p>
+                </button>
+                <button type="button" class="mode-pill text-left glass-card rounded-2xl p-4" data-transition="collapse">
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm font-semibold text-white">Collapse</span>
+                        <span class="font-mono-tech text-[11px] text-slate-400">700 ms</span>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-1">Concentração radial interna · Ritmo preciso · Escala decrescente</p>
+                </button>
+            </div>
+
+            <!-- Laboratório de Transições -->
+            <div class="glass-card rounded-3xl p-4 sm:p-6 space-y-5">
+                <!-- Palco da transição -->
+                <div class="transition-stage" id="transition-stage">
+                    <!-- Cena de destino (Dashboard / Workspace simulado do O.R.O.S.) -->
+                    <div id="revealed-scene" class="revealed-scene">
+                        <div class="flex items-center justify-between border-b border-slate-800/80 pb-3">
+                            <div class="flex items-center gap-2.5">
+                                <span class="w-2 h-2 rounded-full" style="background: var(--accent-hex); box-shadow: 0 0 10px var(--accent-hex);"></span>
+                                <span class="font-mono-tech text-xs tracking-[0.2em] text-slate-200 uppercase">O.R.O.S. // WORKSPACE ATIVO</span>
+                            </div>
+                            <span class="font-mono-tech text-[10px] px-2.5 py-1 rounded-full bg-white/5 text-slate-300">
+                                ORBE RESIDUAL: 0%
+                            </span>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 my-auto py-4">
+                            <div class="rounded-2xl p-4 bg-slate-900/65 border border-slate-700/40">
+                                <div class="font-mono-tech text-[10px] uppercase tracking-wider text-slate-400">Contexto Ativo</div>
+                                <div class="text-lg font-medium text-white mt-1.5">Interface Revelada</div>
+                                <p class="text-xs text-slate-400 mt-1.5">Transição concluída com limpeza visual total e opacidade residual zerada.</p>
+                            </div>
+                            <div class="rounded-2xl p-4 bg-slate-900/65 border border-slate-700/40">
+                                <div class="font-mono-tech text-[10px] uppercase tracking-wider text-slate-400">Latência Sináptica</div>
+                                <div class="font-mono-tech text-2xl font-light mt-1.5" style="color: var(--accent-hex);">14.2 ms</div>
+                                <p class="text-xs text-slate-400 mt-1.5">Sincronização contínua entre núcleo e superfície.</p>
+                            </div>
+                            <div class="rounded-2xl p-4 bg-slate-900/65 border border-slate-700/40">
+                                <div class="font-mono-tech text-[10px] uppercase tracking-wider text-slate-400">Fluxo Cognitivo</div>
+                                <div class="text-lg font-medium text-white mt-1.5">Pronto para Comando</div>
+                                <div class="mt-2.5 flex items-center gap-1.5">
+                                    <span class="h-1.5 flex-1 rounded-full" style="background: var(--accent-hex); opacity: 0.85;"></span>
+                                    <span class="h-1.5 w-10 rounded-full" style="background: var(--secondary-hex); opacity: 0.75;"></span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-between text-[11px] font-mono-tech text-slate-400 border-t border-slate-800/80 pt-3">
+                            <span id="scene-meta-label">TRANSIÇÃO // DISSOLVE · 1200 MS</span>
+                            <span class="text-slate-300">CLIQUE EM REINICIAR PARA REVER O NÚCLEO</span>
+                        </div>
+                    </div>
+
+                    <!-- Canvas onde o núcleo O.R.O.S. executa Dissolve, Expansion ou Collapse -->
+                    <canvas id="transition-canvas" role="img" aria-label="Laboratório de transições do núcleo O.R.O.S."></canvas>
+
+                    <!-- Badge de estado no canto do palco -->
+                    <div class="absolute top-3.5 left-3.5 z-10 pointer-events-none flex items-center gap-2 px-3 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/10">
+                        <span id="stage-dot" class="w-1.5 h-1.5 rounded-full" style="background: var(--accent-hex); box-shadow: 0 0 8px var(--accent-hex);"></span>
+                        <span id="stage-status" class="font-mono-tech text-[10px] uppercase tracking-[0.18em] text-slate-200">
+                            NÚCLEO PRONTO · DISSOLVE
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Controles do Laboratório -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+                    <div class="lg:col-span-5 flex flex-wrap items-center gap-2">
+                        <button
+                            id="btn-play-transition"
+                            type="button"
+                            class="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-950 transition active:scale-95"
+                            style="background: var(--accent-hex); box-shadow: 0 0 24px color-mix(in srgb, var(--accent-hex) 40%, transparent);"
+                        >
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+                                <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                            </svg>
+                            <span>Reproduzir</span>
+                        </button>
+
+                        <button
+                            id="btn-reset-transition"
+                            type="button"
+                            class="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-medium text-white transition active:scale-95"
+                        >
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                                <path d="M3 3v5h5"></path>
+                            </svg>
+                            <span>Reiniciar</span>
+                        </button>
+                    </div>
+
+                    <!-- Duração -->
+                    <div class="lg:col-span-4 space-y-1.5">
+                        <div class="flex items-center justify-between text-xs">
+                            <label for="ctrl-duration" class="text-slate-300">Duração</label>
+                            <span id="val-duration" class="font-mono-tech text-white">1200 ms</span>
+                        </div>
+                        <input id="ctrl-duration" type="range" min="400" max="2400" step="50" value="1200" class="oros-slider w-full" />
+                    </div>
+
+                    <!-- Scrubber manual da transição -->
+                    <div class="lg:col-span-3 space-y-1.5">
+                        <div class="flex items-center justify-between text-xs">
+                            <label for="ctrl-trans-scrub" class="text-slate-300">Progresso</label>
+                            <span id="val-trans-scrub" class="font-mono-tech text-slate-300">0%</span>
+                        </div>
+                        <input id="ctrl-trans-scrub" type="range" min="0" max="1000" step="1" value="0" class="oros-slider w-full" />
+                    </div>
+                </div>
+
+                <!-- Curvas de movimento ao vivo -->
+                <div class="pt-4 border-t border-slate-800/80 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+                    <div class="lg:col-span-5 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xs font-mono-tech uppercase tracking-[0.2em] text-slate-300">Curvas de Movimento</h3>
+                            <span id="curve-badge" class="font-mono-tech text-[11px]" style="color: var(--accent-hex);">Dissolve · 1.200 ms</span>
+                        </div>
+                        <div class="flex items-center gap-4 text-xs text-slate-300">
+                            <span class="flex items-center gap-2">
+                                <span class="w-3 h-0.5 rounded-full inline-block" style="background: var(--accent-hex);"></span>
+                                Movimento do núcleo
+                            </span>
+                            <span class="flex items-center gap-2">
+                                <span class="w-3 h-0.5 rounded-full inline-block" style="background: var(--secondary-hex);"></span>
+                                Revelação da cena
+                            </span>
+                        </div>
+                        <canvas id="curve-canvas" class="w-full h-36 rounded-xl bg-black/35 border border-slate-800/80 block"></canvas>
+                    </div>
+
+                    <!-- Matriz comparativa -->
+                    <div class="lg:col-span-7 overflow-x-auto">
+                        <table class="w-full text-left text-xs border-collapse">
+                            <thead>
+                                <tr class="border-b border-slate-800 text-slate-400 font-mono-tech text-[10px] uppercase tracking-wider">
+                                    <th class="py-2.5 pr-3">Propriedade</th>
+                                    <th class="py-2.5 px-3">Dissolve</th>
+                                    <th class="py-2.5 px-3">Expansion</th>
+                                    <th class="py-2.5 pl-3">Collapse</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-800/60 text-slate-300">
+                                <tr>
+                                    <td class="py-2.5 pr-3 text-slate-400">Duração ref.</td>
+                                    <td class="py-2.5 px-3 font-mono-tech">1.200 ms</td>
+                                    <td class="py-2.5 px-3 font-mono-tech">900 ms</td>
+                                    <td class="py-2.5 pl-3 font-mono-tech">700 ms</td>
+                                </tr>
+                                <tr>
+                                    <td class="py-2.5 pr-3 text-slate-400">Direção</td>
+                                    <td class="py-2.5 px-3">Orgânica</td>
+                                    <td class="py-2.5 px-3">Radial externa</td>
+                                    <td class="py-2.5 pl-3">Radial interna</td>
+                                </tr>
+                                <tr>
+                                    <td class="py-2.5 pr-3 text-slate-400">Ritmo</td>
+                                    <td class="py-2.5 px-3">Suave</td>
+                                    <td class="py-2.5 px-3">Energético</td>
+                                    <td class="py-2.5 pl-3">Preciso</td>
+                                </tr>
+                                <tr>
+                                    <td class="py-2.5 pr-3 text-slate-400">Escala</td>
+                                    <td class="py-2.5 px-3">Estável</td>
+                                    <td class="py-2.5 px-3">Crescente</td>
+                                    <td class="py-2.5 pl-3">Decrescente</td>
+                                </tr>
+                                <tr>
+                                    <td class="py-2.5 pr-3 text-slate-400">Opacidade final</td>
+                                    <td class="py-2.5 px-3 font-mono-tech text-white">0%</td>
+                                    <td class="py-2.5 px-3 font-mono-tech text-white">0%</td>
+                                    <td class="py-2.5 pl-3 font-mono-tech text-white">0%</td>
+                                </tr>
+                                <tr>
+                                    <td class="py-2.5 pr-3 text-slate-400">Orbe residual</td>
+                                    <td class="py-2.5 px-3 text-white">Nenhum</td>
+                                    <td class="py-2.5 px-3 text-white">Nenhum</td>
+                                    <td class="py-2.5 pl-3 text-white">Nenhum</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 04 — DYNAMIC CHROMATICS -->
+        <section id="chromatics" class="space-y-5">
+            <div>
+                <p class="font-mono-tech text-xs uppercase tracking-[0.22em]" style="color: var(--accent-hex);">04 — Dynamic Chromatics</p>
+                <h2 class="text-2xl sm:text-3xl font-semibold text-white mt-1">O movimento define a identidade. O tema define as cores.</h2>
+                <p class="text-sm text-slate-400 mt-1">
+                    Altere a paleta abaixo ou personalize os seletores para atualizar todos os laboratórios instantaneamente — sem reiniciar o ciclo de animação.
+                </p>
+            </div>
+
+            <div class="glass-card rounded-2xl p-5 sm:p-6 space-y-5">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div class="glass-subtle rounded-xl p-4 flex items-center justify-between gap-4">
+                        <div class="flex items-center gap-3.5">
+                            <input
+                                id="picker-accent"
+                                type="color"
+                                value="#38BDF8"
+                                class="w-11 h-11 rounded-xl border-0 bg-transparent cursor-pointer"
+                                aria-label="Selecionar cor Accent"
+                            />
+                            <div>
+                                <div class="text-xs text-slate-400">Accent</div>
+                                <div id="hex-accent" class="font-mono-tech text-base font-medium text-white">#38BDF8</div>
+                            </div>
+                        </div>
+                        <code class="font-mono-tech text-[11px] px-2.5 py-1 rounded-lg bg-white/5 text-slate-300">--accent-hex</code>
+                    </div>
+
+                    <div class="glass-subtle rounded-xl p-4 flex items-center justify-between gap-4">
+                        <div class="flex items-center gap-3.5">
+                            <input
+                                id="picker-secondary"
+                                type="color"
+                                value="#8B5CF6"
+                                class="w-11 h-11 rounded-xl border-0 bg-transparent cursor-pointer"
+                                aria-label="Selecionar cor Secondary"
+                            />
+                            <div>
+                                <div class="text-xs text-slate-400">Secondary</div>
+                                <div id="hex-secondary" class="font-mono-tech text-base font-medium text-white">#8B5CF6</div>
+                            </div>
+                        </div>
+                        <code class="font-mono-tech text-[11px] px-2.5 py-1 rounded-lg bg-white/5 text-slate-300">--secondary-hex</code>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-slate-400 mb-2.5">Paletas demonstrativas</div>
+                    <div id="full-palettes" class="flex flex-wrap gap-2.5"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 05 — MOTION GUIDELINES -->
+        <section id="guidelines" class="space-y-5">
+            <div>
+                <p class="font-mono-tech text-xs uppercase tracking-[0.22em]" style="color: var(--accent-hex);">05 — Motion Guidelines</p>
+                <h2 class="text-2xl sm:text-3xl font-semibold text-white mt-1">Diretrizes de Linguagem</h2>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="glass-card rounded-2xl p-5 sm:p-6 space-y-3">
+                    <div class="flex items-center gap-2 text-sm font-semibold text-emerald-300">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                        Preservar
+                    </div>
+                    <ul class="space-y-2 text-sm text-slate-300">
+                        <li class="flex items-center gap-2.5"><span class="text-emerald-400 font-mono-tech">✓</span> Movimentos orgânicos</li>
+                        <li class="flex items-center gap-2.5"><span class="text-emerald-400 font-mono-tech">✓</span> Partículas luminosas</li>
+                        <li class="flex items-center gap-2.5"><span class="text-emerald-400 font-mono-tech">✓</span> Fluidez e continuidade</li>
+                        <li class="flex items-center gap-2.5"><span class="text-emerald-400 font-mono-tech">✓</span> Carregamentos horizontais</li>
+                        <li class="flex items-center gap-2.5"><span class="text-emerald-400 font-mono-tech">✓</span> Cores dinâmicas</li>
+                        <li class="flex items-center gap-2.5"><span class="text-emerald-400 font-mono-tech">✓</span> Transições suaves</li>
+                        <li class="flex items-center gap-2.5"><span class="text-emerald-400 font-mono-tech">✓</span> Ignição original</li>
+                    </ul>
+                </div>
+
+                <div class="glass-card rounded-2xl p-5 sm:p-6 space-y-3">
+                    <div class="flex items-center gap-2 text-sm font-semibold text-rose-300">
+                        <span class="w-2 h-2 rounded-full bg-rose-400"></span>
+                        Evitar
+                    </div>
+                    <ul class="space-y-2 text-sm text-slate-300">
+                        <li class="flex items-center gap-2.5"><span class="text-rose-400 font-mono-tech">×</span> Movimentos mecânicos bruscos</li>
+                        <li class="flex items-center gap-2.5"><span class="text-rose-400 font-mono-tech">×</span> Barras genéricas</li>
+                        <li class="flex items-center gap-2.5"><span class="text-rose-400 font-mono-tech">×</span> Flashes excessivos</li>
+                        <li class="flex items-center gap-2.5"><span class="text-rose-400 font-mono-tech">×</span> Carregamentos verticais</li>
+                        <li class="flex items-center gap-2.5"><span class="text-rose-400 font-mono-tech">×</span> Cores estáticas</li>
+                        <li class="flex items-center gap-2.5"><span class="text-rose-400 font-mono-tech">×</span> Cortes abruptos</li>
+                        <li class="flex items-center gap-2.5"><span class="text-rose-400 font-mono-tech">×</span> Redesenho do núcleo</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- Rodapé -->
+        <footer class="pt-6 pb-10 border-t border-slate-800/80 text-center space-y-2">
+            <div class="font-semibold tracking-[0.35em] text-sm text-white pl-[0.35em]">O.R.O.S.</div>
+            <div class="font-mono-tech text-[11px] uppercase tracking-[0.2em] text-slate-400">
+                MOTION IDENTITY SYSTEM — V1.0 · Intelligence in motion.
+            </div>
+            <p class="text-xs text-slate-500 max-w-2xl mx-auto pt-1">
+                A formação original permanece preservada no Canvas do núcleo. Os carregamentos horizontais e transições deste laboratório acompanham dinamicamente o tema ativo do O.R.O.S.
+            </p>
+        </footer>
+    </main>
+
+    <!-- Toast de feedback -->
+    <div id="toast" class="toast-banner fixed bottom-6 left-1/2 z-40 px-4 py-2.5 rounded-xl glass-card text-xs text-slate-100 flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full" style="background: var(--accent-hex); box-shadow: 0 0 8px var(--accent-hex);"></span>
+        <span id="toast-text">Motion Kit JS copiado!</span>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * O.R.O.S. LOADING COLLECTION — 4 CARREGAMENTOS HORIZONTAIS LUMINOSOS
+         * ============================================================================
+         * Variantes:
+         *   - 'stream'   : Fluxo de Filamentos (ondas orgânicas entrelaçadas + faíscas)
+         *   - 'lattice'  : Malha Sináptica (grade confinada horizontal + ondas de energia)
+         *   - 'flux'     : Corrente Quântica (partículas luminosas com rastros magnéticos)
+         *   - 'harmonic' : Ressonância Harmônica (interferência estacionária + nós de fase)
+         *
+         * Características garantidas:
+         *   - Fundo 100% transparente e sem contorno
+         *   - Leitura dinâmica de --accent-hex e --secondary-hex sem reiniciar o ciclo
+         *   - Controle ao vivo de largura, altura, velocidade e pausa
+         */
+        function mountOrosHorizontalLoader(canvas, variant = 'stream', options = {}) {
+            if (!canvas) {
+                return { setSize() {}, setSpeed() {}, setPaused() {}, refreshColors() {}, destroy() {} };
+            }
+
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return { destroy() {} };
+
+            const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+            const lerp = (a, b, t) => a + (b - a) * t;
+
+            function readThemeRgb(name, fallback) {
+                const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+                const match = /^#([0-9a-f]{6})$/i.exec(value);
+                const hex = match ? match[1] : fallback;
+                return [0, 2, 4].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
+            }
+
+            let targetAccent = readThemeRgb('--accent-hex', '38bdf8');
+            let targetSecondary = readThemeRgb('--secondary-hex', '8b5cf6');
+            let curAccent = targetAccent.slice();
+            let curSecondary = targetSecondary.slice();
+
+            const rgba = (rgb, alpha) =>
+                `rgba(${Math.round(rgb[0])},${Math.round(rgb[1])},${Math.round(rgb[2])},${clamp(alpha, 0, 1).toFixed(3)})`;
+
+            const sim = {
+                width: Number(options.width) || 220,
+                height: Number(options.height) || 24,
+                dpr: Math.min(window.devicePixelRatio || 1, 2),
+                speed: Number(options.speed) || 1.0,
+                paused: Boolean(options.paused),
+                time: Math.random() * 10,
+                lastTime: performance.now()
+            };
+
+            // Filamentos horizontais (para 'stream' e 'harmonic')
+            const HORIZONTAL_STRANDS = [
+                { freqA: 2.0, freqB: 3.5, speedA: 2.3,  speedB: -3.1, phase: 0.4, amp: 0.34, width: 0.92, alpha: 1.05 },
+                { freqA: 3.0, freqB: 2.0, speedA: -2.6, speedB: 3.4,  phase: 1.9, amp: 0.30, width: 0.78, alpha: 0.80 },
+                { freqA: 2.5, freqB: 4.5, speedA: 1.9,  speedB: -2.4, phase: 3.2, amp: 0.28, width: 0.68, alpha: 0.64 },
+                { freqA: 4.0, freqB: 2.5, speedA: -2.1, speedB: 2.9,  phase: 4.6, amp: 0.25, width: 0.60, alpha: 0.52 },
+                { freqA: 1.5, freqB: 3.0, speedA: 2.8,  speedB: -1.9, phase: 5.5, amp: 0.36, width: 0.85, alpha: 0.90 },
+                { freqA: 3.5, freqB: 5.0, speedA: -3.0, speedB: 2.2,  phase: 2.5, amp: 0.22, width: 0.54, alpha: 0.44 }
+            ];
+
+            // Faíscas para 'stream'
+            const STREAM_SPARKS = Array.from({ length: 16 }, (_, i) => ({
+                strand: i % HORIZONTAL_STRANDS.length,
+                u: Math.random(),
+                speed: (0.24 + Math.random() * 0.36) * (i % 2 === 0 ? 1 : -1),
+                size: 0.85 + Math.random() * 1.1,
+                phase: Math.random() * Math.PI * 2
+            }));
+
+            // Partículas quânticas para 'flux'
+            const FLUX_PARTICLES = Array.from({ length: 42 }, (_, i) => ({
+                u: Math.random(),
+                lane: (Math.random() - 0.5) * 2,
+                speed: 0.18 + Math.random() * 0.42,
+                dir: i % 5 === 0 ? -1 : 1,
+                freq: 1.4 + Math.random() * 2.2,
+                phase: Math.random() * Math.PI * 2,
+                size: 0.7 + Math.random() * 1.45,
+                accentBias: Math.random() > 0.38
+            }));
+
+            let rafId = null;
+            let destroyed = false;
+
+            function applySize(w, h) {
+                sim.width = clamp(Number(w) || 220, 80, 640);
+                sim.height = clamp(Number(h) || 24, 12, 120);
+                sim.dpr = Math.min(window.devicePixelRatio || 1, 2);
+                canvas.style.width = `${sim.width}px`;
+                canvas.style.height = `${sim.height}px`;
+                canvas.width = Math.floor(sim.width * sim.dpr);
+                canvas.height = Math.floor(sim.height * sim.dpr);
+                ctx.setTransform(sim.dpr, 0, 0, sim.dpr, 0, 0);
+            }
+
+            // Envelope suave que zera amplitude e brilho nas pontas horizontais
+            function edgeEnvelope(u) {
+                return Math.pow(Math.sin(clamp(u, 0, 1) * Math.PI), 1.35);
+            }
+
+            // =================================================================
+            // VARIANTE 01: FLUXO DE FILAMENTOS (stream)
+            // =================================================================
+            function renderStream(dt, t, W, H) {
+                const cy = H * 0.5;
+                const padX = Math.min(12, W * 0.05);
+                const usableW = Math.max(20, W - padX * 2);
+                const SAMPLES = Math.max(48, Math.floor(usableW / 3));
+
+                const evalStrandY = (s, u) => {
+                    const env = edgeEnvelope(u);
+                    const yWave =
+                        Math.sin(u * Math.PI * 2 * s.freqA - t * s.speedA + s.phase) * 0.65 +
+                        Math.cos(u * Math.PI * 2 * s.freqB - t * s.speedB + s.phase * 1.3) * 0.35;
+                    return cy + yWave * (H * s.amp) * env;
+                };
+
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+
+                // Desenha os 6 filamentos em 3 passagens (halo secondary, corpo accent, núcleo fino)
+                for (let idx = 0; idx < HORIZONTAL_STRANDS.length; idx++) {
+                    const s = HORIZONTAL_STRANDS[idx];
+                    const pulse = 0.88 + 0.12 * Math.sin(t * 2.1 + s.phase);
+                    const lvl = s.alpha * pulse;
+
+                    const gradSec = ctx.createLinearGradient(padX, 0, padX + usableW, 0);
+                    gradSec.addColorStop(0, rgba(curSecondary, 0));
+                    gradSec.addColorStop(0.18, rgba(curSecondary, 0.24 * lvl));
+                    gradSec.addColorStop(0.5, rgba(curSecondary, 0.34 * lvl));
+                    gradSec.addColorStop(0.82, rgba(curSecondary, 0.24 * lvl));
+                    gradSec.addColorStop(1, rgba(curSecondary, 0));
+
+                    const gradAcc = ctx.createLinearGradient(padX, 0, padX + usableW, 0);
+                    gradAcc.addColorStop(0, rgba(curAccent, 0));
+                    gradAcc.addColorStop(0.16, rgba(curAccent, 0.68 * lvl));
+                    gradAcc.addColorStop(0.5, rgba([255, 255, 255], Math.min(0.92, 0.55 * lvl)));
+                    gradAcc.addColorStop(0.84, rgba(curAccent, 0.68 * lvl));
+                    gradAcc.addColorStop(1, rgba(curAccent, 0));
+
+                    ctx.beginPath();
+                    for (let i = 0; i <= SAMPLES; i++) {
+                        const u = i / SAMPLES;
+                        const x = padX + u * usableW;
+                        const y = evalStrandY(s, u);
+                        if (i === 0) ctx.moveTo(x, y);
+                        else ctx.lineTo(x, y);
+                    }
+
+                    ctx.strokeStyle = gradSec;
+                    ctx.lineWidth = 3.2 * s.width;
+                    ctx.stroke();
+
+                    ctx.strokeStyle = gradAcc;
+                    ctx.lineWidth = 1.05 * s.width;
+                    ctx.stroke();
+                }
+
+                // Faíscas luminosas percorrendo os filamentos
+                for (const sp of STREAM_SPARKS) {
+                    if (!sim.paused) {
+                        sp.u = (sp.u + sp.speed * dt + 1) % 1;
+                    }
+                    const env = edgeEnvelope(sp.u);
+                    if (env < 0.08) continue;
+
+                    const x = padX + sp.u * usableW;
+                    const y = evalStrandY(HORIZONTAL_STRANDS[sp.strand], sp.u);
+                    const tw = 0.45 + 0.55 * Math.sin(t * 5.2 + sp.phase);
+                    const alpha = env * tw * 0.95;
+                    const rad = sp.size * (2.6 + H * 0.045);
+
+                    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+                    g.addColorStop(0, rgba([255, 255, 255], alpha));
+                    g.addColorStop(0.32, rgba(curAccent, alpha * 0.8));
+                    g.addColorStop(1, rgba(curAccent, 0));
+                    ctx.fillStyle = g;
+                    ctx.beginPath();
+                    ctx.arc(x, y, rad, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            // =================================================================
+            // VARIANTE 02: MALHA SINÁPTICA HORIZONTAL (lattice)
+            // =================================================================
+            function renderLattice(dt, t, W, H) {
+                const cy = H * 0.5;
+                const padX = Math.min(10, W * 0.045);
+                const usableW = Math.max(24, W - padX * 2);
+                const COLS = Math.max(28, Math.floor(usableW / 6.5));
+                const SUB_LINES = [0.25, 0.5, 0.75];
+
+                const cols = new Array(COLS + 1);
+                for (let c = 0; c <= COLS; c++) {
+                    const u = c / COLS;
+                    const env = edgeEnvelope(u);
+                    const x = padX + u * usableW;
+
+                    const drift = Math.sin(u * Math.PI * 3 - t * 2.0) * (H * 0.14) * env;
+                    const spread = (H * 0.24 + Math.cos(u * Math.PI * 4 + t * 2.6) * (H * 0.10)) * env;
+
+                    cols[c] = {
+                        u,
+                        x,
+                        env,
+                        topY: cy + drift - spread,
+                        botY: cy + drift + spread
+                    };
+                }
+
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+
+                // Base da malha confinada
+                ctx.beginPath();
+                for (let c = 0; c <= COLS; c++) {
+                    const col = cols[c];
+                    if (col.env < 0.04) continue;
+                    ctx.moveTo(col.x, col.topY);
+                    ctx.lineTo(col.x, col.botY);
+                }
+
+                // Bordas superior/inferior e sub-linhas longitudinais
+                const rails = [0, ...SUB_LINES, 1];
+                for (const frac of rails) {
+                    for (let c = 0; c <= COLS; c++) {
+                        const col = cols[c];
+                        const y = lerp(col.topY, col.botY, frac);
+                        if (c === 0) ctx.moveTo(col.x, y);
+                        else ctx.lineTo(col.x, y);
+                    }
+                }
+
+                const baseGradSec = ctx.createLinearGradient(padX, 0, padX + usableW, 0);
+                baseGradSec.addColorStop(0, rgba(curSecondary, 0));
+                baseGradSec.addColorStop(0.2, rgba(curSecondary, 0.22));
+                baseGradSec.addColorStop(0.8, rgba(curSecondary, 0.22));
+                baseGradSec.addColorStop(1, rgba(curSecondary, 0));
+
+                ctx.strokeStyle = baseGradSec;
+                ctx.lineWidth = 2.0;
+                ctx.stroke();
+
+                const baseGradAcc = ctx.createLinearGradient(padX, 0, padX + usableW, 0);
+                baseGradAcc.addColorStop(0, rgba(curAccent, 0));
+                baseGradAcc.addColorStop(0.18, rgba(curAccent, 0.34));
+                baseGradAcc.addColorStop(0.82, rgba(curAccent, 0.34));
+                baseGradAcc.addColorStop(1, rgba(curAccent, 0));
+
+                ctx.strokeStyle = baseGradAcc;
+                ctx.lineWidth = 0.65;
+                ctx.stroke();
+
+                // Ondas de processamento gêmeas varrendo a malha (assinatura do O.R.O.S.)
+                const waveHead1 = (t * 0.58) % 1;
+                const waveHead2 = (1 - ((t * 0.42 + 0.5) % 1));
+
+                const pulseAt = (u, head, dir) => {
+                    let d = dir > 0 ? head - u : u - head;
+                    if (d < -0.5) d += 1;
+                    if (d > 0.5) d -= 1;
+                    if (d < 0 && d > -0.07) return Math.pow(1 - (-d / 0.07), 1.8);
+                    if (d >= 0 && d < 0.24) return Math.pow(1 - (d / 0.24), 2.1);
+                    return 0;
+                };
+
+                for (let c = 0; c < COLS; c++) {
+                    const col = cols[c];
+                    const next = cols[c + 1];
+                    const e1 = pulseAt(col.u, waveHead1, 1);
+                    const e2 = pulseAt(col.u, waveHead2, -1) * 0.65;
+                    const energy = Math.min(1, Math.max(e1, e2)) * col.env;
+                    if (energy <= 0.03) continue;
+
+                    ctx.beginPath();
+                    ctx.moveTo(col.x, col.topY);
+                    ctx.lineTo(col.x, col.botY);
+                    for (const frac of rails) {
+                        ctx.moveTo(col.x, lerp(col.topY, col.botY, frac));
+                        ctx.lineTo(next.x, lerp(next.topY, next.botY, frac));
+                    }
+
+                    ctx.strokeStyle = rgba(curSecondary, energy * 0.48);
+                    ctx.lineWidth = 2.4 + energy * 1.8;
+                    ctx.stroke();
+
+                    ctx.strokeStyle = rgba(curAccent, Math.min(1, energy * 1.05));
+                    ctx.lineWidth = 0.95 + energy * 0.85;
+                    ctx.stroke();
+                }
+            }
+
+            // =================================================================
+            // VARIANTE 03: CORRENTE QUÂNTICA (flux)
+            // =================================================================
+            function renderFlux(dt, t, W, H) {
+                const cy = H * 0.5;
+                const padX = Math.min(10, W * 0.04);
+                const usableW = Math.max(20, W - padX * 2);
+
+                // Fio-guia magnético ultrassutil ao centro
+                const axisGrad = ctx.createLinearGradient(padX, 0, padX + usableW, 0);
+                axisGrad.addColorStop(0, rgba(curSecondary, 0));
+                axisGrad.addColorStop(0.28, rgba(curSecondary, 0.16));
+                axisGrad.addColorStop(0.5, rgba(curAccent, 0.28));
+                axisGrad.addColorStop(0.72, rgba(curSecondary, 0.16));
+                axisGrad.addColorStop(1, rgba(curSecondary, 0));
+
+                ctx.beginPath();
+                ctx.moveTo(padX, cy);
+                ctx.lineTo(padX + usableW, cy);
+                ctx.strokeStyle = axisGrad;
+                ctx.lineWidth = 1.0;
+                ctx.stroke();
+
+                // Núcleo condensado de luz viajante
+                const sweepU = 0.5 + Math.sin(t * 1.65) * 0.34;
+                const sweepX = padX + sweepU * usableW;
+                const aura = ctx.createRadialGradient(sweepX, cy, 0, sweepX, cy, Math.max(H * 1.1, usableW * 0.22));
+                aura.addColorStop(0, rgba(curAccent, 0.28));
+                aura.addColorStop(0.5, rgba(curSecondary, 0.10));
+                aura.addColorStop(1, rgba(curSecondary, 0));
+                ctx.fillStyle = aura;
+                ctx.beginPath();
+                ctx.ellipse(sweepX, cy, usableW * 0.24, H * 0.44, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Partículas em fluxo contínuo com caudas luminosas
+                ctx.lineCap = 'round';
+                for (const pt of FLUX_PARTICLES) {
+                    if (!sim.paused) {
+                        pt.u = (pt.u + pt.speed * pt.dir * dt + 1) % 1;
+                    }
+                    const env = edgeEnvelope(pt.u);
+                    if (env < 0.05) continue;
+
+                    const x = padX + pt.u * usableW;
+                    const osc = Math.sin(pt.u * Math.PI * 2 * pt.freq - t * 2.8 + pt.phase);
+                    const y = cy + (pt.lane * 0.26 + osc * 0.16) * H * env;
+
+                    // Distância até o foco viajante amplifica brilho organicamente
+                    const focusBoost = Math.exp(-Math.pow((pt.u - sweepU) / 0.16, 2));
+                    const alpha = clamp(env * (0.35 + focusBoost * 0.65), 0, 1);
+
+                    // Rastro
+                    const trailLen = (8 + pt.speed * 22) * env * pt.dir;
+                    const tx = x - trailLen;
+                    const trailGrad = ctx.createLinearGradient(x, y, tx, y);
+                    const baseRgb = pt.accentBias ? curAccent : curSecondary;
+                    trailGrad.addColorStop(0, rgba(baseRgb, alpha * 0.85));
+                    trailGrad.addColorStop(1, rgba(baseRgb, 0));
+
+                    ctx.beginPath();
+                    ctx.moveTo(x, y);
+                    ctx.lineTo(tx, y);
+                    ctx.strokeStyle = trailGrad;
+                    ctx.lineWidth = pt.size * (0.75 + focusBoost * 0.4);
+                    ctx.stroke();
+
+                    // Cabeça luminosa
+                    const rad = pt.size * (2.2 + focusBoost * 2.1);
+                    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+                    g.addColorStop(0, rgba([255, 255, 255], alpha));
+                    g.addColorStop(0.35, rgba(baseRgb, alpha * 0.78));
+                    g.addColorStop(1, rgba(baseRgb, 0));
+                    ctx.fillStyle = g;
+                    ctx.beginPath();
+                    ctx.arc(x, y, rad, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            // =================================================================
+            // VARIANTE 04: RESSONÂNCIA HARMÔNICA (harmonic)
+            // =================================================================
+            function renderHarmonic(dt, t, W, H) {
+                const cy = H * 0.5;
+                const padX = Math.min(12, W * 0.05);
+                const usableW = Math.max(20, W - padX * 2);
+                const SAMPLES = Math.max(54, Math.floor(usableW / 2.8));
+
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+
+                // 4 harmônicos simétricos irradiando do centro (respiração de fase)
+                const harmonics = [
+                    { k: 1.5, phase: 0.0, speed: 3.2, amp: 0.38, width: 1.0,  useSec: false },
+                    { k: 2.5, phase: 1.2, speed: -2.7, amp: 0.30, width: 0.75, useSec: true  },
+                    { k: 3.5, phase: 2.4, speed: 3.9, amp: 0.22, width: 0.62, useSec: false },
+                    { k: 1.0, phase: 0.6, speed: -2.0, amp: 0.34, width: 0.85, useSec: true  }
+                ];
+
+                for (const h of harmonics) {
+                    const breathe = 0.55 + 0.45 * Math.sin(t * 2.4 + h.phase);
+
+                    const gStroke = ctx.createLinearGradient(padX, 0, padX + usableW, 0);
+                    const rgb = h.useSec ? curSecondary : curAccent;
+                    gStroke.addColorStop(0, rgba(rgb, 0));
+                    gStroke.addColorStop(0.18, rgba(rgb, 0.75));
+                    gStroke.addColorStop(0.5, rgba([255, 255, 255], h.useSec ? 0.55 : 0.9));
+                    gStroke.addColorStop(0.82, rgba(rgb, 0.75));
+                    gStroke.addColorStop(1, rgba(rgb, 0));
+
+                    ctx.beginPath();
+                    for (let i = 0; i <= SAMPLES; i++) {
+                        const u = i / SAMPLES;
+                        const centered = (u - 0.5) * 2; // -1..1
+                        const env = Math.pow(Math.cos(centered * Math.PI * 0.5), 1.5);
+                        const distCenter = Math.abs(centered);
+                        const y = cy + Math.sin(distCenter * Math.PI * 2 * h.k - t * h.speed + h.phase) * (H * h.amp * breathe) * env;
+                        const x = padX + u * usableW;
+                        if (i === 0) ctx.moveTo(x, y);
+                        else ctx.lineTo(x, y);
+                    }
+
+                    ctx.strokeStyle = rgba(curSecondary, 0.22);
+                    ctx.lineWidth = 3.2 * h.width;
+                    ctx.stroke();
+
+                    ctx.strokeStyle = gStroke;
+                    ctx.lineWidth = 1.1 * h.width;
+                    ctx.stroke();
+                }
+
+                // Pulsos bilaterais irradiando suavemente do centro até desaparecerem nas pontas
+                for (let p = 0; p < 3; p++) {
+                    const travel = ((t * 0.48 + p / 3) % 1);
+                    const alpha = Math.sin(travel * Math.PI) * 0.92;
+                    const offset = travel * (usableW * 0.48);
+
+                    [0.5 - offset / usableW, 0.5 + offset / usableW].forEach((uPos) => {
+                        const px = padX + uPos * usableW;
+                        const rad = (2.8 + H * 0.14) * (1 - travel * 0.35);
+                        const g = ctx.createRadialGradient(px, cy, 0, px, cy, rad);
+                        g.addColorStop(0, rgba([255, 255, 255], alpha));
+                        g.addColorStop(0.35, rgba(curAccent, alpha * 0.75));
+                        g.addColorStop(1, rgba(curAccent, 0));
+                        ctx.fillStyle = g;
+                        ctx.beginPath();
+                        ctx.arc(px, cy, rad, 0, Math.PI * 2);
+                        ctx.fill();
+                    });
+                }
+            }
+
+            function animate(now) {
+                const rawDt = Math.min(0.05, Math.max(0, (now - sim.lastTime) / 1000));
+                sim.lastTime = now;
+
+                const dt = sim.paused ? 0 : rawDt * sim.speed;
+                sim.time += dt;
+
+                // Interpolação suave de cores mesmo quando pausado!
+                const kc = 1 - Math.exp(-5.0 * rawDt);
+                for (let i = 0; i < 3; i++) {
+                    curAccent[i] = lerp(curAccent[i], targetAccent[i], kc);
+                    curSecondary[i] = lerp(curSecondary[i], targetSecondary[i], kc);
+                }
+
+                ctx.clearRect(0, 0, sim.width, sim.height);
+                ctx.save();
+                ctx.globalCompositeOperation = 'lighter';
+
+                if (variant === 'stream') renderStream(dt, sim.time, sim.width, sim.height);
+                else if (variant === 'lattice') renderLattice(dt, sim.time, sim.width, sim.height);
+                else if (variant === 'flux') renderFlux(dt, sim.time, sim.width, sim.height);
+                else renderHarmonic(dt, sim.time, sim.width, sim.height);
+
+                ctx.restore();
+
+                rafId = null;
+                if (!destroyed && !document.hidden) {
+                    rafId = requestAnimationFrame(animate);
+                }
+            }
+
+            function start() {
+                if (destroyed || rafId !== null || document.hidden) return;
+                sim.lastTime = performance.now();
+                rafId = requestAnimationFrame(animate);
+            }
+
+            function onVisibility() {
+                if (document.hidden) {
+                    cancelAnimationFrame(rafId);
+                    rafId = null;
+                } else {
+                    start();
+                }
+            }
+
+            document.addEventListener('visibilitychange', onVisibility);
+            applySize(sim.width, sim.height);
+            start();
+
+            return {
+                setSize(w, h) {
+                    applySize(w, h);
+                },
+                setSpeed(s) {
+                    sim.speed = clamp(Number(s) || 1, 0.1, 4);
+                },
+                setPaused(p) {
+                    sim.paused = Boolean(p);
+                },
+                refreshColors() {
+                    targetAccent = readThemeRgb('--accent-hex', '38bdf8');
+                    targetSecondary = readThemeRgb('--secondary-hex', '8b5cf6');
+                },
+                destroy() {
+                    destroyed = true;
+                    cancelAnimationFrame(rafId);
+                    document.removeEventListener('visibilitychange', onVisibility);
+                }
+            };
+        }
+
+        /**
+         * ============================================================================
+         * O.R.O.S. TRANSITION COLLECTION — DISSOLVE, EXPANSION & COLLAPSE
+         * ============================================================================
+         * Transforma o núcleo autêntico do O.R.O.S. (30 filamentos + malha + faíscas)
+         * em revelação de cena com opacidade final rigorosamente 0% e zero orbe residual.
+         */
+        function mountOrosTransitionLab(canvas, sceneEl, options = {}) {
+            if (!canvas) {
+                return { setType() {}, setDuration() {}, play() {}, reset() {}, scrub() {}, refreshColors() {}, destroy() {} };
+            }
+
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return { destroy() {} };
+
+            const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+            const lerp = (a, b, t) => a + (b - a) * t;
+            const easeOutCubic = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+            const easeInCubic = (t) => Math.pow(clamp(t, 0, 1), 3);
+            const easeInOutCubic = (t) => {
+                const x = clamp(t, 0, 1);
+                return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+            };
+            const easeOutExpo = (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * clamp(t, 0, 1)));
+            const easeInExpo = (t) => (t <= 0 ? 0 : Math.pow(2, 10 * clamp(t, 0, 1) - 10));
+
+            function readThemeRgb(name, fallback) {
+                const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+                const match = /^#([0-9a-f]{6})$/i.exec(value);
+                const hex = match ? match[1] : fallback;
+                return [0, 2, 4].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
+            }
+
+            let targetAccent = readThemeRgb('--accent-hex', '38bdf8');
+            let targetSecondary = readThemeRgb('--secondary-hex', '8b5cf6');
+            let curAccent = targetAccent.slice();
+            let curSecondary = targetSecondary.slice();
+
+            const rgba = (rgb, alpha) =>
+                `rgba(${Math.round(rgb[0])},${Math.round(rgb[1])},${Math.round(rgb[2])},${clamp(alpha, 0, 1).toFixed(3)})`;
+
+            // Curvas matemáticas de cada transição (também usadas pelo gráfico de curvas)
+            const TRANSITION_CURVES = {
+                dissolve: {
+                    defaultMs: 1200,
+                    coreMotion: (u) => easeInOutCubic(u),
+                    sceneReveal: (u) => easeOutCubic(clamp((u - 0.18) / 0.78, 0, 1))
+                },
+                expansion: {
+                    defaultMs: 900,
+                    coreMotion: (u) => {
+                        // Leve antecipação até 0.14 e liberação energética exponencial
+                        if (u < 0.14) return (u / 0.14) * 0.08;
+                        return 0.08 + 0.92 * easeOutExpo((u - 0.14) / 0.86);
+                    },
+                    sceneReveal: (u) => easeOutCubic(clamp((u - 0.12) / 0.68, 0, 1))
+                },
+                collapse: {
+                    defaultMs: 700,
+                    coreMotion: (u) => easeInCubic(u) * 0.55 + easeInOutCubic(u) * 0.45,
+                    sceneReveal: (u) => easeOutCubic(clamp((u - 0.36) / 0.60, 0, 1))
+                }
+            };
+
+            // 30 filamentos fiéis ao núcleo O.R.O.S.
+            const STRANDS = [
+                { radiusOffset: -4,  freqA: 3, freqB: 2, freqC: 5, speedA: 0.34,  speedB: -0.44, speedC: 0.64,  phaseA: 0.3, phaseB: 2.1, ampA: 18.5, ampB: 10.5, ampC: 3.6, tilt: 0.25, squash: 0.94, width: 0.72, alpha: 1.18 },
+                { radiusOffset: 6,   freqA: 2, freqB: 4, freqC: 3, speedA: -0.36, speedB: 0.50,  speedC: -0.58, phaseA: 1.8, phaseB: 3.9, ampA: 17.0, ampB: 9.8,  ampC: 3.4, tilt: 1.35, squash: 0.93, width: 0.66, alpha: 0.76 },
+                { radiusOffset: -11, freqA: 4, freqB: 2, freqC: 5, speedA: 0.30,  speedB: -0.52, speedC: 0.48,  phaseA: 4.1, phaseB: 0.7, ampA: 15.5, ampB: 9.2,  ampC: 3.0, tilt: 2.25, squash: 0.96, width: 0.58, alpha: 0.36 },
+                { radiusOffset: 12,  freqA: 3, freqB: 5, freqC: 2, speedA: -0.28, speedB: 0.42,  speedC: -0.46, phaseA: 5.2, phaseB: 2.4, ampA: 14.0, ampB: 8.2,  ampC: 2.8, tilt: 0.82, squash: 0.95, width: 0.54, alpha: 0.22 },
+                { radiusOffset: 0,   freqA: 2, freqB: 3, freqC: 4, speedA: 0.24,  speedB: -0.34, speedC: 0.54,  phaseA: 2.9, phaseB: 5.1, ampA: 19.5, ampB: 8.0,  ampC: 2.6, tilt: 1.90, squash: 0.92, width: 0.52, alpha: 0.50 },
+                { radiusOffset: 3,   freqA: 3, freqB: 5, freqC: 2, speedA: 0.40,  speedB: -0.58, speedC: 0.46,  phaseA: 1.2, phaseB: 4.0, ampA: 16.5, ampB: 8.5,  ampC: 3.4, tilt: 0.55, squash: 0.95, width: 0.70, alpha: 1.02 },
+                { radiusOffset: -7,  freqA: 2, freqB: 4, freqC: 5, speedA: -0.34, speedB: 0.54,  speedC: -0.66, phaseA: 3.3, phaseB: 1.6, ampA: 16.0, ampB: 8.8,  ampC: 3.0, tilt: 1.75, squash: 0.94, width: 0.62, alpha: 0.62 },
+                { radiusOffset: 10,  freqA: 4, freqB: 2, freqC: 3, speedA: 0.44,  speedB: -0.42, speedC: 0.60,  phaseA: 2.6, phaseB: 4.9, ampA: 14.5, ampB: 9.0,  ampC: 2.8, tilt: 2.65, squash: 0.96, width: 0.58, alpha: 0.30 },
+                { radiusOffset: -12, freqA: 3, freqB: 4, freqC: 5, speedA: -0.42, speedB: 0.60,  speedC: -0.50, phaseA: 0.8, phaseB: 2.8, ampA: 13.5, ampB: 7.5,  ampC: 3.0, tilt: 1.10, squash: 0.95, width: 0.54, alpha: 0.18 },
+                { radiusOffset: -15, freqA: 3, freqB: 4, freqC: 2, speedA: 0.29,  speedB: -0.46, speedC: 0.52,  phaseA: 0.9, phaseB: 3.4, ampA: 15.0, ampB: 8.6,  ampC: 2.9, tilt: 0.42, squash: 0.95, width: 0.56, alpha: 0.44 },
+                { radiusOffset: 15,  freqA: 2, freqB: 5, freqC: 3, speedA: -0.32, speedB: 0.48,  speedC: -0.56, phaseA: 2.4, phaseB: 5.3, ampA: 16.2, ampB: 8.4,  ampC: 3.1, tilt: 2.05, squash: 0.93, width: 0.52, alpha: 0.28 },
+                { radiusOffset: -2,  freqA: 4, freqB: 3, freqC: 5, speedA: 0.38,  speedB: -0.40, speedC: 0.62,  phaseA: 4.7, phaseB: 1.2, ampA: 17.8, ampB: 9.4,  ampC: 3.2, tilt: 1.52, squash: 0.94, width: 0.64, alpha: 0.86 },
+                { radiusOffset: 8,   freqA: 3, freqB: 2, freqC: 4, speedA: -0.26, speedB: 0.38,  speedC: -0.48, phaseA: 5.8, phaseB: 2.9, ampA: 18.2, ampB: 7.8,  ampC: 2.7, tilt: 2.88, squash: 0.92, width: 0.60, alpha: 0.68 },
+                { radiusOffset: -9,  freqA: 2, freqB: 3, freqC: 5, speedA: 0.42,  speedB: -0.54, speedC: 0.44,  phaseA: 1.5, phaseB: 4.4, ampA: 14.8, ampB: 9.5,  ampC: 2.9, tilt: 0.95, squash: 0.96, width: 0.50, alpha: 0.34 },
+                { radiusOffset: 13,  freqA: 4, freqB: 5, freqC: 2, speedA: -0.35, speedB: 0.45,  speedC: -0.52, phaseA: 3.8, phaseB: 0.4, ampA: 13.8, ampB: 8.0,  ampC: 2.5, tilt: 1.22, squash: 0.95, width: 0.48, alpha: 0.20 },
+                { radiusOffset: 1,   freqA: 3, freqB: 4, freqC: 3, speedA: 0.31,  speedB: -0.37, speedC: 0.58,  phaseA: 2.1, phaseB: 3.7, ampA: 16.8, ampB: 9.0,  ampC: 3.3, tilt: 2.48, squash: 0.94, width: 0.68, alpha: 0.94 }
+            ];
+
+            (function addExtraStrands() {
+                let seed = 7;
+                const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+                for (let i = 0; i < 14; i++) {
+                    const dir = rnd() > 0.5 ? 1 : -1;
+                    STRANDS.push({
+                        radiusOffset: (rnd() - 0.5) * 32,
+                        freqA: 2 + Math.floor(rnd() * 3), freqB: 2 + Math.floor(rnd() * 4), freqC: 2 + Math.floor(rnd() * 4),
+                        speedA: dir * (0.24 + rnd() * 0.2), speedB: -dir * (0.34 + rnd() * 0.22), speedC: dir * (0.44 + rnd() * 0.24),
+                        phaseA: rnd() * 6.28, phaseB: rnd() * 6.28,
+                        ampA: 13 + rnd() * 7, ampB: 7 + rnd() * 3.5, ampC: 2.4 + rnd() * 1.2,
+                        tilt: rnd() * 3.14, squash: 0.92 + rnd() * 0.05,
+                        width: 0.46 + rnd() * 0.2, alpha: 0.18 + rnd() * 0.5
+                    });
+                }
+            })();
+
+            // Partículas de dispersão para Dissolve / Expansion / Collapse (determinísticas para scrubbing suave)
+            const DISPERSE_PARTICLES = Array.from({ length: 160 }, (_, i) => {
+                const seedA = (i * 2.399963) % (Math.PI * 2);
+                const s1 = Math.sin(i * 12.9898) * 43758.5453;
+                const r1 = s1 - Math.floor(s1);
+                const s2 = Math.sin(i * 78.233) * 43758.5453;
+                const r2 = s2 - Math.floor(s2);
+                return {
+                    strand: i % STRANDS.length,
+                    theta: seedA,
+                    driftAngle: seedA + (r1 - 0.5) * 1.8,
+                    driftDist: 0.35 + r2 * 1.45,
+                    swirl: (r1 - 0.5) * 2.2,
+                    delay: r2 * 0.28,
+                    size: 0.8 + r1 * 1.85,
+                    useAccent: i % 3 !== 0
+                };
+            });
+
+            // Faíscas residentes no núcleo idle
+            const SPARKS = Array.from({ length: 54 }, () => ({
+                strand: Math.floor(Math.random() * STRANDS.length),
+                theta: Math.random() * Math.PI * 2,
+                speed: (0.3 + Math.random() * 0.5) * (Math.random() > 0.5 ? 1 : -1),
+                size: 0.85 + Math.random() * 1.5,
+                phase: Math.random() * 6.28,
+                rate: 1.8 + Math.random() * 4.2
+            }));
+
+            const sim = {
+                width: 0,
+                height: 0,
+                dpr: Math.min(window.devicePixelRatio || 1, 2),
+                baseRadius: 118,
+                scaleFactor: 0.64,
+                time: 0,
+                waveTime: 0,
+                lastTime: performance.now(),
+                type: 'dissolve',
+                durationMs: 1200,
+                playing: false,
+                progress: 0, // 0 = núcleo vivo, 1 = 0% opacidade, cena 100% revelada
+                clickPulse: 0
+            };
+
+            let rafId = null;
+            let destroyed = false;
+            let resizeObserver = null;
+
+            function resize() {
+                const rect = canvas.getBoundingClientRect();
+                sim.width = rect.width || 640;
+                sim.height = rect.height || 400;
+                sim.dpr = Math.min(window.devicePixelRatio || 1, 2);
+                canvas.width = Math.floor(sim.width * sim.dpr);
+                canvas.height = Math.floor(sim.height * sim.dpr);
+                ctx.setTransform(sim.dpr, 0, 0, sim.dpr, 0, 0);
+
+                const minDim = Math.min(sim.width, sim.height);
+                sim.baseRadius = clamp(minDim * 0.28, 72, 138);
+                sim.scaleFactor = sim.baseRadius / 185;
+            }
+
+            function sampleStrand(w, theta, cx, cy, wt, radialScale, waveAmp, radialNoise = 0) {
+                const sf = sim.scaleFactor;
+                const wA = Math.sin(theta * w.freqA + wt * w.speedA + w.phaseA) * w.ampA * sf;
+                const wB = Math.cos(theta * w.freqB + wt * w.speedB + w.phaseB) * w.ampB * sf;
+                const wC = Math.sin(theta * w.freqC + wt * w.speedC) * w.ampC * sf * 0.6;
+
+                const r = Math.max(
+                    0.5,
+                    sim.baseRadius * radialScale +
+                    w.radiusOffset * sf * radialScale +
+                    (wA + wB + wC) * waveAmp * Math.min(1.5, Math.max(0.2, radialScale)) +
+                    radialNoise
+                );
+
+                const cosRel = Math.cos(theta - w.tilt);
+                const sinRel = Math.sin(theta - w.tilt);
+                const lx = cosRel * r;
+                const ly = sinRel * r * w.squash;
+
+                const cosT = Math.cos(w.tilt);
+                const sinT = Math.sin(w.tilt);
+                return {
+                    x: cx + (lx * cosT - ly * sinT),
+                    y: cy + (lx * sinT + ly * cosT)
+                };
+            }
+
+            function drawMesh(allPts, cx, cy, t, alphaMult) {
+                if (alphaMult <= 0.004 || allPts.length === 0) return;
+                const SAMPLES = allPts[0].length;
+                const STEP = 3;
+                const COLS = Math.floor(SAMPLES / STEP);
+                const SUB_RINGS = [0.25, 0.5, 0.75];
+
+                const columns = new Array(COLS);
+                for (let c = 0; c < COLS; c++) {
+                    const idx = c * STEP;
+                    let inner = allPts[0][idx];
+                    let outer = allPts[0][idx];
+                    let minD2 = Infinity;
+                    let maxD2 = -1;
+                    for (let s = 0; s < allPts.length; s++) {
+                        const p = allPts[s][idx];
+                        const d2 = (p.x - cx) * (p.x - cx) + (p.y - cy) * (p.y - cy);
+                        if (d2 < minD2) { minD2 = d2; inner = p; }
+                        if (d2 > maxD2) { maxD2 = d2; outer = p; }
+                    }
+                    columns[c] = { inner, outer };
+                }
+
+                const alphaBase = 0.32 * alphaMult * (0.9 + 0.1 * Math.sin(t * 1.4));
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.beginPath();
+
+                for (let c = 0; c < COLS; c++) {
+                    const col = columns[c];
+                    ctx.moveTo(col.inner.x, col.inner.y);
+                    ctx.lineTo(col.outer.x, col.outer.y);
+                }
+
+                for (const frac of SUB_RINGS) {
+                    for (let c = 0; c < COLS; c++) {
+                        const col = columns[c];
+                        const x = lerp(col.inner.x, col.outer.x, frac);
+                        const y = lerp(col.inner.y, col.outer.y, frac);
+                        if (c === 0) ctx.moveTo(x, y);
+                        else ctx.lineTo(x, y);
+                    }
+                    const first = columns[0];
+                    ctx.lineTo(lerp(first.inner.x, first.outer.x, frac), lerp(first.inner.y, first.outer.y, frac));
+                }
+
+                ctx.strokeStyle = rgba(curSecondary, alphaBase * 0.38);
+                ctx.lineWidth = 2.0;
+                ctx.stroke();
+
+                ctx.strokeStyle = rgba(curAccent, alphaBase);
+                ctx.lineWidth = 0.6;
+                ctx.stroke();
+            }
+
+            function drawStrands(allPts, t, alphaMult, dashProgress = 0) {
+                if (alphaMult <= 0.004) return;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+
+                // Durante Dissolve, os filamentos se fragmentam suavemente em micro-segmentos luminosos
+                if (dashProgress > 0.05) {
+                    const seg = Math.max(1.5, 22 * (1 - dashProgress));
+                    const gap = 4 + dashProgress * 36;
+                    ctx.setLineDash([seg, gap]);
+                } else {
+                    ctx.setLineDash([]);
+                }
+
+                for (let s = 0; s < STRANDS.length; s++) {
+                    const w = STRANDS[s];
+                    const pts = allPts[s];
+                    const n = pts.length;
+                    const level = Math.max(0.45, w.alpha) * 1.18 * alphaMult;
+
+                    ctx.beginPath();
+                    ctx.moveTo((pts[n - 1].x + pts[0].x) * 0.5, (pts[n - 1].y + pts[0].y) * 0.5);
+                    for (let i = 0; i < n; i++) {
+                        const p = pts[i];
+                        const next = pts[(i + 1) % n];
+                        ctx.quadraticCurveTo(p.x, p.y, (p.x + next.x) * 0.5, (p.y + next.y) * 0.5);
+                    }
+                    ctx.closePath();
+
+                    ctx.strokeStyle = rgba(curSecondary, Math.min(0.32, 0.18 * level));
+                    ctx.lineWidth = (3.0 + level * 1.0) * w.width;
+                    ctx.stroke();
+
+                    ctx.strokeStyle = rgba(curAccent, Math.min(0.92, 0.68 * level));
+                    ctx.lineWidth = (1.0 + level * 0.25) * w.width;
+                    ctx.stroke();
+                }
+
+                ctx.setLineDash([]);
+            }
+
+            // Aplica a revelação visual da cena de destino de acordo com cada transição
+            function updateSceneReveal(u) {
+                if (!sceneEl) return;
+                const spec = TRANSITION_CURVES[sim.type];
+                const rev = spec.sceneReveal(u);
+
+                if (rev <= 0.002) {
+                    sceneEl.style.opacity = '0';
+                    sceneEl.style.clipPath = 'none';
+                    sceneEl.style.filter = 'blur(8px)';
+                    sceneEl.style.transform = 'scale(0.985)';
+                    return;
+                }
+
+                sceneEl.style.opacity = rev.toFixed(3);
+
+                if (sim.type === 'dissolve') {
+                    const blur = (1 - rev) * 8;
+                    sceneEl.style.clipPath = 'none';
+                    sceneEl.style.filter = blur > 0.1 ? `blur(${blur.toFixed(2)}px)` : 'none';
+                    sceneEl.style.transform = `scale(${lerp(0.985, 1.0, rev).toFixed(4)})`;
+                } else if (sim.type === 'expansion') {
+                    // Abertura radial acompanhando a expansão do núcleo
+                    const pct = (rev * 125).toFixed(2);
+                    sceneEl.style.clipPath = rev >= 0.99 ? 'none' : `circle(${pct}% at 50% 50%)`;
+                    sceneEl.style.filter = 'none';
+                    sceneEl.style.transform = `scale(${lerp(0.96, 1.0, rev).toFixed(4)})`;
+                } else {
+                    // Collapse: revelação nítida e precisa a partir da concentração
+                    const blur = (1 - rev) * 5;
+                    sceneEl.style.clipPath = 'none';
+                    sceneEl.style.filter = blur > 0.1 ? `blur(${blur.toFixed(2)}px)` : 'none';
+                    sceneEl.style.transform = `scale(${lerp(1.025, 1.0, rev).toFixed(4)})`;
+                }
+            }
+
+            function animate(now) {
+                const dt = Math.min(0.05, Math.max(0, (now - sim.lastTime) / 1000));
+                sim.lastTime = now;
+                sim.time += dt;
+                sim.waveTime += dt * 0.55;
+                sim.clickPulse = Math.max(0, sim.clickPulse - dt * 1.8);
+
+                // Interpolação suave de cores sem reiniciar a transição
+                const kc = 1 - Math.exp(-4.5 * dt);
+                for (let i = 0; i < 3; i++) {
+                    curAccent[i] = lerp(curAccent[i], targetAccent[i], kc);
+                    curSecondary[i] = lerp(curSecondary[i], targetSecondary[i], kc);
+                }
+
+                if (sim.playing) {
+                    sim.progress = clamp(sim.progress + (dt * 1000) / sim.durationMs, 0, 1);
+                    if (sim.progress >= 1) {
+                        sim.playing = false;
+                        options.onComplete?.(sim.type);
+                    }
+                }
+
+                const u = sim.progress;
+                updateSceneReveal(u);
+
+                ctx.clearRect(0, 0, sim.width, sim.height);
+
+                // Garantia absoluta do Brandbook: opacidade final 0%, nenhum orbe residual
+                if (u < 0.998) {
+                    const cx = sim.width * 0.5;
+                    const cy = sim.height * 0.5;
+                    const breath = 1 + Math.sin(sim.time * 1.45) * 0.014 + sim.clickPulse * 0.04;
+                    const maxReach = Math.hypot(sim.width * 0.55, sim.height * 0.55);
+
+                    let radialScale = breath;
+                    let coreAlpha = 1;
+                    let meshAlpha = 1;
+                    let waveAmp = 0.84;
+                    let dashProgress = 0;
+
+                    if (sim.type === 'dissolve') {
+                        // Escala estável, desintegração suave em partículas orgânicas
+                        const m = TRANSITION_CURVES.dissolve.coreMotion(u);
+                        radialScale = breath * (1 + m * 0.08);
+                        coreAlpha = Math.pow(clamp(1 - u / 0.78, 0, 1), 1.45);
+                        meshAlpha = Math.pow(clamp(1 - u / 0.58, 0, 1), 1.5);
+                        waveAmp = 0.84 + m * 0.65;
+                        dashProgress = clamp((u - 0.08) / 0.62, 0, 1);
+                    } else if (sim.type === 'expansion') {
+                        // Breve compressão seguida por liberação radial externa além da viewport
+                        const m = TRANSITION_CURVES.expansion.coreMotion(u);
+                        const prePinch = u < 0.14 ? -Math.sin((u / 0.14) * Math.PI) * 0.09 : 0;
+                        const maxMult = (maxReach / sim.baseRadius) * 1.32;
+                        radialScale = breath * (1 + prePinch + m * maxMult);
+                        coreAlpha = Math.pow(clamp(1 - Math.max(0, u - 0.18) / 0.78, 0, 1), 1.6);
+                        meshAlpha = Math.pow(clamp(1 - Math.max(0, u - 0.12) / 0.62, 0, 1), 1.5);
+                        waveAmp = 0.84 + m * 1.4;
+                    } else {
+                        // Collapse: concentração radial interna precisa até o ponto zero
+                        const m = TRANSITION_CURVES.collapse.coreMotion(u);
+                        radialScale = Math.max(0.001, breath * (1 - m));
+                        coreAlpha = clamp(1 - easeInExpo(clamp((u - 0.55) / 0.43, 0, 1)), 0, 1);
+                        meshAlpha = Math.pow(clamp(1 - u / 0.72, 0, 1), 1.3);
+                        waveAmp = 0.84 * (1 - m * 0.7);
+                    }
+
+                    ctx.save();
+                    ctx.globalCompositeOperation = 'lighter';
+
+                    // Amostragem do núcleo O.R.O.S.
+                    const SAMPLES = 126;
+                    const allPts = new Array(STRANDS.length);
+                    if (coreAlpha > 0.005) {
+                        for (let s = 0; s < STRANDS.length; s++) {
+                            const w = STRANDS[s];
+                            const pts = new Array(SAMPLES);
+                            for (let i = 0; i < SAMPLES; i++) {
+                                const theta = (i / SAMPLES) * Math.PI * 2;
+                                pts[i] = sampleStrand(w, theta, cx, cy, sim.waveTime, radialScale, waveAmp);
+                            }
+                            allPts[s] = pts;
+                        }
+
+                        drawMesh(allPts, cx, cy, sim.time, meshAlpha);
+                        drawStrands(allPts, sim.time, coreAlpha, dashProgress);
+
+                        // Faíscas residentes no núcleo
+                        for (const sp of SPARKS) {
+                            sp.theta = (sp.theta + sp.speed * dt + Math.PI * 2) % (Math.PI * 2);
+                            const p = sampleStrand(STRANDS[sp.strand], sp.theta, cx, cy, sim.waveTime, radialScale, waveAmp);
+                            const tw = 0.4 + 0.6 * Math.sin(sim.time * sp.rate + sp.phase);
+                            const a = tw * coreAlpha * 0.9;
+                            const rad = sp.size * 2.8;
+                            const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad);
+                            g.addColorStop(0, rgba([255, 255, 255], a));
+                            g.addColorStop(0.3, rgba(curAccent, a * 0.8));
+                            g.addColorStop(1, rgba(curAccent, 0));
+                            ctx.fillStyle = g;
+                            ctx.beginPath();
+                            ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                    }
+
+                    // Camada de transformação energética específica de cada transição
+                    if (u > 0.005) {
+                        if (sim.type === 'dissolve') {
+                            // Nuvem de partículas desprendendo-se dos filamentos e dissipando no ar
+                            for (const pt of DISPERSE_PARTICLES) {
+                                const localU = clamp((u - pt.delay * 0.5) / (1 - pt.delay * 0.5), 0, 1);
+                                if (localU <= 0 || localU >= 1) continue;
+
+                                const origin = sampleStrand(STRANDS[pt.strand], pt.theta, cx, cy, sim.waveTime, breath, 0.84);
+                                const travel = easeOutCubic(localU) * sim.baseRadius * pt.driftDist;
+                                const ang = pt.driftAngle + pt.swirl * localU * 0.5;
+                                const x = origin.x + Math.cos(ang) * travel;
+                                const y = origin.y + Math.sin(ang) * travel - localU * 14;
+
+                                const fadeIn = clamp(localU * 5.0, 0, 1);
+                                const fadeOut = Math.pow(1 - localU, 1.7);
+                                const alpha = fadeIn * fadeOut * 0.92;
+                                if (alpha <= 0.01) continue;
+
+                                const rad = pt.size * (3.2 - localU * 1.6);
+                                const rgb = pt.useAccent ? curAccent : curSecondary;
+                                const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+                                g.addColorStop(0, rgba([255, 255, 255], alpha));
+                                g.addColorStop(0.35, rgba(rgb, alpha * 0.8));
+                                g.addColorStop(1, rgba(rgb, 0));
+                                ctx.fillStyle = g;
+                                ctx.beginPath();
+                                ctx.arc(x, y, rad, 0, Math.PI * 2);
+                                ctx.fill();
+                            }
+                        } else if (sim.type === 'expansion') {
+                            // Onda de choque harmônica radial e partículas lançadas para fora
+                            const m = TRANSITION_CURVES.expansion.coreMotion(u);
+                            const ringR = sim.baseRadius * (0.95 + m * (maxReach / sim.baseRadius) * 1.4);
+                            const ringAlpha = Math.sin(clamp(u, 0, 1) * Math.PI) * Math.pow(1 - u, 1.15);
+
+                            if (ringAlpha > 0.01) {
+                                ctx.beginPath();
+                                ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+                                ctx.strokeStyle = rgba(curSecondary, ringAlpha * 0.45);
+                                ctx.lineWidth = 10 * ringAlpha + 1;
+                                ctx.stroke();
+
+                                ctx.beginPath();
+                                ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+                                ctx.strokeStyle = rgba(curAccent, ringAlpha * 0.85);
+                                ctx.lineWidth = 1.6;
+                                ctx.stroke();
+                            }
+
+                            for (const pt of DISPERSE_PARTICLES) {
+                                const burst = easeOutExpo(u) * maxReach * (0.65 + pt.driftDist * 0.55);
+                                const r = sim.baseRadius + burst;
+                                const x = cx + Math.cos(pt.theta) * r;
+                                const y = cy + Math.sin(pt.theta) * r;
+                                const prevR = Math.max(sim.baseRadius * 0.8, r - 26 * (1 - u));
+                                const px = cx + Math.cos(pt.theta) * prevR;
+                                const py = cy + Math.sin(pt.theta) * prevR;
+
+                                const alpha = clamp(u * 4, 0, 1) * Math.pow(1 - u, 1.6) * 0.85;
+                                if (alpha <= 0.01) continue;
+
+                                ctx.beginPath();
+                                ctx.moveTo(px, py);
+                                ctx.lineTo(x, y);
+                                ctx.strokeStyle = rgba(pt.useAccent ? curAccent : curSecondary, alpha);
+                                ctx.lineWidth = pt.size * 0.9;
+                                ctx.stroke();
+                            }
+                        } else {
+                            // Collapse: singularidade central concentra luz e extingue-se com precisão em 0%
+                            const m = TRANSITION_CURVES.collapse.coreMotion(u);
+                            const coreGlow = Math.sin(clamp(u / 0.92, 0, 1) * Math.PI);
+                            const extinguish = clamp(1 - Math.max(0, u - 0.78) / 0.20, 0, 1);
+                            const singAlpha = coreGlow * extinguish;
+
+                            if (singAlpha > 0.01) {
+                                const singR = lerp(sim.baseRadius * 0.55, 18, m) * (0.6 + 0.5 * extinguish);
+                                const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, singR);
+                                g.addColorStop(0, rgba([255, 255, 255], singAlpha * 0.95));
+                                g.addColorStop(0.28, rgba(curAccent, singAlpha * 0.72));
+                                g.addColorStop(0.65, rgba(curSecondary, singAlpha * 0.25));
+                                g.addColorStop(1, rgba(curSecondary, 0));
+                                ctx.fillStyle = g;
+                                ctx.beginPath();
+                                ctx.arc(cx, cy, singR, 0, Math.PI * 2);
+                                ctx.fill();
+                            }
+
+                            // Partículas puxadas com precisão para o ponto central
+                            for (const pt of DISPERSE_PARTICLES) {
+                                const r = sim.baseRadius * (1.15 - easeInCubic(u) * 1.15) * (0.75 + pt.driftDist * 0.25);
+                                if (r <= 1) continue;
+                                const ang = pt.theta + pt.swirl * m * 0.4;
+                                const x = cx + Math.cos(ang) * r;
+                                const y = cy + Math.sin(ang) * r;
+                                const alpha = clamp(u * 4, 0, 1) * Math.pow(1 - u, 1.35) * 0.78;
+                                if (alpha <= 0.01) continue;
+
+                                const rad = pt.size * 2.2 * (1 - u * 0.65);
+                                const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+                                g.addColorStop(0, rgba([255, 255, 255], alpha));
+                                g.addColorStop(0.4, rgba(curAccent, alpha * 0.7));
+                                g.addColorStop(1, rgba(curAccent, 0));
+                                ctx.fillStyle = g;
+                                ctx.beginPath();
+                                ctx.arc(x, y, rad, 0, Math.PI * 2);
+                                ctx.fill();
+                            }
+                        }
+                    }
+
+                    ctx.restore();
+                }
+
+                options.onFrame?.({
+                    progress: u,
+                    type: sim.type,
+                    durationMs: sim.durationMs,
+                    playing: sim.playing
+                });
+
+                rafId = null;
+                if (!destroyed && !document.hidden) {
+                    rafId = requestAnimationFrame(animate);
+                }
+            }
+
+            function start() {
+                if (destroyed || rafId !== null || document.hidden) return;
+                sim.lastTime = performance.now();
+                rafId = requestAnimationFrame(animate);
+            }
+
+            function onPointerDown() {
+                if (sim.progress < 0.1) {
+                    sim.clickPulse = 1.0;
+                }
+            }
+
+            function onVisibility() {
+                if (document.hidden) {
+                    cancelAnimationFrame(rafId);
+                    rafId = null;
+                } else {
+                    start();
+                }
+            }
+
+            canvas.addEventListener('pointerdown', onPointerDown);
+            document.addEventListener('visibilitychange', onVisibility);
+
+            if (typeof ResizeObserver === 'function') {
+                resizeObserver = new ResizeObserver(resize);
+                resizeObserver.observe(canvas);
+            } else {
+                window.addEventListener('resize', resize);
+            }
+
+            resize();
+            start();
+
+            return {
+                curves: TRANSITION_CURVES,
+                setType(type) {
+                    if (!TRANSITION_CURVES[type]) return;
+                    sim.type = type;
+                    sim.durationMs = TRANSITION_CURVES[type].defaultMs;
+                    sim.playing = false;
+                    sim.progress = 0;
+                    sim.clickPulse = 0.65;
+                },
+                setDuration(ms) {
+                    sim.durationMs = clamp(Number(ms) || 1000, 250, 4000);
+                },
+                play() {
+                    if (sim.progress >= 0.99) sim.progress = 0;
+                    sim.playing = true;
+                },
+                reset() {
+                    sim.playing = false;
+                    sim.progress = 0;
+                    sim.clickPulse = 0.55;
+                },
+                scrub(u) {
+                    sim.playing = false;
+                    sim.progress = clamp(Number(u) || 0, 0, 1);
+                },
+                refreshColors() {
+                    targetAccent = readThemeRgb('--accent-hex', '38bdf8');
+                    targetSecondary = readThemeRgb('--secondary-hex', '8b5cf6');
+                },
+                destroy() {
+                    destroyed = true;
+                    cancelAnimationFrame(rafId);
+                    resizeObserver?.disconnect();
+                    window.removeEventListener('resize', resize);
+                    canvas.removeEventListener('pointerdown', onPointerDown);
+                    document.removeEventListener('visibilitychange', onVisibility);
+                }
+            };
+        }
+
+        // =========================================================================
+        // ORQUESTRAÇÃO DO BRANDBOOK INTERATIVO
+        // =========================================================================
+        window.onload = function () {
+            const PALETTES = [
+                { name: 'Original',       accent: '#38BDF8', secondary: '#8B5CF6' },
+                { name: 'Bio-Sinapse',    accent: '#34D399', secondary: '#06B6D4' },
+                { name: 'Ignição Solar',  accent: '#FBBF24', secondary: '#EC4899' },
+                { name: 'Sobrecarga',     accent: '#FB7185', secondary: '#6366F1' },
+                { name: 'Violeta',        accent: '#C084FC', secondary: '#6366F1' }
+            ];
+
+            // 1. Monta os 4 carregamentos horizontais
+            const loaders = [
+                mountOrosHorizontalLoader(document.getElementById('loader-stream'), 'stream', { width: 220, height: 24, speed: 1.0 }),
+                mountOrosHorizontalLoader(document.getElementById('loader-lattice'), 'lattice', { width: 220, height: 24, speed: 1.0 }),
+                mountOrosHorizontalLoader(document.getElementById('loader-flux'), 'flux', { width: 220, height: 24, speed: 1.0 }),
+                mountOrosHorizontalLoader(document.getElementById('loader-harmonic'), 'harmonic', { width: 220, height: 24, speed: 1.0 })
+            ];
+
+            // Controles da Loading Collection
+            const ctrlWidth = document.getElementById('ctrl-width');
+            const ctrlHeight = document.getElementById('ctrl-height');
+            const ctrlSpeed = document.getElementById('ctrl-speed');
+            const valWidth = document.getElementById('val-width');
+            const valHeight = document.getElementById('val-height');
+            const valSpeed = document.getElementById('val-speed');
+            const btnPause = document.getElementById('btn-pause-loaders');
+            const labelPause = document.getElementById('label-pause');
+            const iconPause = document.getElementById('icon-pause');
+            const btnResetLoaders = document.getElementById('btn-reset-loaders');
+
+            let loadersPaused = false;
+
+            function syncLoaderDimensions() {
+                const w = Number(ctrlWidth.value);
+                const h = Number(ctrlHeight.value);
+                valWidth.textContent = `${w} px`;
+                valHeight.textContent = `${h} px`;
+                loaders.forEach((l) => l.setSize(w, h));
+            }
+
+            function syncLoaderSpeed() {
+                const s = Number(ctrlSpeed.value);
+                valSpeed.textContent = `${s.toFixed(1)}×`;
+                loaders.forEach((l) => l.setSpeed(s));
+            }
+
+            ctrlWidth.addEventListener('input', syncLoaderDimensions);
+            ctrlHeight.addEventListener('input', syncLoaderDimensions);
+            ctrlSpeed.addEventListener('input', syncLoaderSpeed);
+
+            btnPause.addEventListener('click', () => {
+                loadersPaused = !loadersPaused;
+                loaders.forEach((l) => l.setPaused(loadersPaused));
+                labelPause.textContent = loadersPaused ? 'Retomar animações' : 'Pausar animações';
+                iconPause.innerHTML = loadersPaused
+                    ? '<polygon points="6 4 20 12 6 20 6 4"></polygon>'
+                    : '<rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect>';
+            });
+
+            btnResetLoaders.addEventListener('click', () => {
+                ctrlWidth.value = '220';
+                ctrlHeight.value = '24';
+                ctrlSpeed.value = '1.0';
+                syncLoaderDimensions();
+                syncLoaderSpeed();
+            });
+
+            // 2. Gráfico ao vivo de Curvas de Movimento
+            const curveCanvas = document.getElementById('curve-canvas');
+            const curveCtx = curveCanvas.getContext('2d');
+            const curveBadge = document.getElementById('curve-badge');
+
+            function renderCurveGraph(type, progress, durationMs, curves) {
+                if (!curveCtx) return;
+                const rect = curveCanvas.getBoundingClientRect();
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const w = rect.width || 300;
+                const h = rect.height || 144;
+                if (curveCanvas.width !== Math.floor(w * dpr) || curveCanvas.height !== Math.floor(h * dpr)) {
+                    curveCanvas.width = Math.floor(w * dpr);
+                    curveCanvas.height = Math.floor(h * dpr);
+                }
+                curveCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                curveCtx.clearRect(0, 0, w, h);
+
+                const pad = { l: 16, r: 16, t: 16, b: 18 };
+                const gw = w - pad.l - pad.r;
+                const gh = h - pad.t - pad.b;
+
+                const accentHex = getComputedStyle(document.documentElement).getPropertyValue('--accent-hex').trim() || '#38BDF8';
+                const secondaryHex = getComputedStyle(document.documentElement).getPropertyValue('--secondary-hex').trim() || '#8B5CF6';
+
+                // Grade de referência discreta
+                curveCtx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+                curveCtx.lineWidth = 1;
+                curveCtx.beginPath();
+                for (let i = 0; i <= 4; i++) {
+                    const y = pad.t + (i / 4) * gh;
+                    curveCtx.moveTo(pad.l, y);
+                    curveCtx.lineTo(pad.l + gw, y);
+                }
+                curveCtx.stroke();
+
+                const spec = curves[type];
+                const drawFn = (fn, strokeColor) => {
+                    curveCtx.beginPath();
+                    for (let i = 0; i <= 60; i++) {
+                        const u = i / 60;
+                        const x = pad.l + u * gw;
+                        const y = pad.t + (1 - fn(u)) * gh;
+                        if (i === 0) curveCtx.moveTo(x, y);
+                        else curveCtx.lineTo(x, y);
+                    }
+                    curveCtx.strokeStyle = strokeColor;
+                    curveCtx.lineWidth = 2;
+                    curveCtx.stroke();
+                };
+
+                drawFn(spec.coreMotion, accentHex);
+                drawFn(spec.sceneReveal, secondaryHex);
+
+                // Playhead vertical + pontos ao vivo
+                const px = pad.l + progress * gw;
+                curveCtx.strokeStyle = 'rgba(255,255,255,0.22)';
+                curveCtx.lineWidth = 1;
+                curveCtx.beginPath();
+                curveCtx.moveTo(px, pad.t);
+                curveCtx.lineTo(px, pad.t + gh);
+                curveCtx.stroke();
+
+                const dot = (yVal, color) => {
+                    const py = pad.t + (1 - yVal) * gh;
+                    curveCtx.fillStyle = color;
+                    curveCtx.beginPath();
+                    curveCtx.arc(px, py, 3.8, 0, Math.PI * 2);
+                    curveCtx.fill();
+                    curveCtx.fillStyle = '#ffffff';
+                    curveCtx.beginPath();
+                    curveCtx.arc(px, py, 1.6, 0, Math.PI * 2);
+                    curveCtx.fill();
+                };
+
+                dot(spec.coreMotion(progress), accentHex);
+                dot(spec.sceneReveal(progress), secondaryHex);
+
+                const niceName = type.charAt(0).toUpperCase() + type.slice(1);
+                curveBadge.textContent = `${niceName} · ${durationMs.toLocaleString('pt-BR')} ms`;
+            }
+
+            // 3. Monta o Laboratório de Transições
+            const stageStatus = document.getElementById('stage-status');
+            const sceneMetaLabel = document.getElementById('scene-meta-label');
+            const ctrlDuration = document.getElementById('ctrl-duration');
+            const valDuration = document.getElementById('val-duration');
+            const ctrlTransScrub = document.getElementById('ctrl-trans-scrub');
+            const valTransScrub = document.getElementById('val-trans-scrub');
+            const btnPlayTransition = document.getElementById('btn-play-transition');
+            const btnResetTransition = document.getElementById('btn-reset-transition');
+            const modePills = document.querySelectorAll('.mode-pill');
+
+            let isScrubbingTransition = false;
+
+            const transitionLab = mountOrosTransitionLab(
+                document.getElementById('transition-canvas'),
+                document.getElementById('revealed-scene'),
+                {
+                    onFrame(info) {
+                        const pct = Math.round(info.progress * 100);
+                        valTransScrub.textContent = `${pct}%`;
+                        if (!isScrubbingTransition) {
+                            ctrlTransScrub.value = String(Math.round(info.progress * 1000));
+                        }
+
+                        const labelUpper = info.type.toUpperCase();
+                        if (info.progress <= 0.005) {
+                            stageStatus.textContent = `NÚCLEO PRONTO · ${labelUpper}`;
+                        } else if (info.progress >= 0.995) {
+                            stageStatus.textContent = `CONCLUÍDO · OPACIDADE 0%`;
+                        } else {
+                            stageStatus.textContent = `${labelUpper} // ${pct}%`;
+                        }
+
+                        sceneMetaLabel.textContent = `TRANSIÇÃO // ${labelUpper} · ${info.durationMs} MS`;
+                        renderCurveGraph(info.type, info.progress, info.durationMs, transitionLab.curves);
+                    }
+                }
+            );
+
+            modePills.forEach((pill) => {
+                pill.addEventListener('click', () => {
+                    modePills.forEach((p) => p.classList.remove('active'));
+                    pill.classList.add('active');
+                    const type = pill.dataset.transition;
+                    transitionLab.setType(type);
+                    const defMs = transitionLab.curves[type].defaultMs;
+                    ctrlDuration.value = String(defMs);
+                    valDuration.textContent = `${defMs} ms`;
+                });
+            });
+
+            ctrlDuration.addEventListener('input', () => {
+                const ms = Number(ctrlDuration.value);
+                valDuration.textContent = `${ms} ms`;
+                transitionLab.setDuration(ms);
+            });
+
+            ctrlTransScrub.addEventListener('input', () => {
+                isScrubbingTransition = true;
+                transitionLab.scrub(Number(ctrlTransScrub.value) / 1000);
+            });
+            ctrlTransScrub.addEventListener('change', () => {
+                isScrubbingTransition = false;
+            });
+
+            btnPlayTransition.addEventListener('click', () => {
+                isScrubbingTransition = false;
+                transitionLab.play();
+            });
+
+            btnResetTransition.addEventListener('click', () => {
+                isScrubbingTransition = false;
+                transitionLab.reset();
+            });
+
+            // 4. Dynamic Chromatics (atualiza tudo sem reiniciar nenhuma animação)
+            const quickPalettesEl = document.getElementById('quick-palettes');
+            const fullPalettesEl = document.getElementById('full-palettes');
+            const pickerAccent = document.getElementById('picker-accent');
+            const pickerSecondary = document.getElementById('picker-secondary');
+            const hexAccent = document.getElementById('hex-accent');
+            const hexSecondary = document.getElementById('hex-secondary');
+
+            let activePaletteName = 'Original';
+
+            function applyTheme(accent, secondary, paletteName = null) {
+                const acc = accent.toUpperCase();
+                const sec = secondary.toUpperCase();
+                document.documentElement.style.setProperty('--accent-hex', acc);
+                document.documentElement.style.setProperty('--secondary-hex', sec);
+                pickerAccent.value = acc;
+                pickerSecondary.value = sec;
+                hexAccent.textContent = acc;
+                hexSecondary.textContent = sec;
+                activePaletteName = paletteName;
+
+                // Propaga cores suavemente para todos os engines sem reiniciar o estado
+                loaders.forEach((l) => l.refreshColors());
+                transitionLab.refreshColors();
+
+                document.querySelectorAll('.palette-chip').forEach((btn) => {
+                    btn.classList.toggle('active', btn.dataset.palette === paletteName);
+                });
+            }
+
+            function buildPaletteChip(pal) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.dataset.palette = pal.name;
+                btn.className = `palette-chip flex items-center gap-2 px-3 py-1.5 rounded-xl glass-subtle text-xs text-slate-300 hover:text-white active:scale-95 ${pal.name === activePaletteName ? 'active' : ''}`;
+                btn.innerHTML = `
+                    <span class="w-3.5 h-3.5 rounded-full inline-block" style="background: linear-gradient(135deg, ${pal.accent}, ${pal.secondary});"></span>
+                    <span>${pal.name}</span>
+                `;
+                btn.addEventListener('click', () => applyTheme(pal.accent, pal.secondary, pal.name));
+                return btn;
+            }
+
+            PALETTES.forEach((pal) => {
+                quickPalettesEl.appendChild(buildPaletteChip(pal));
+                fullPalettesEl.appendChild(buildPaletteChip(pal));
+            });
+
+            pickerAccent.addEventListener('input', () => applyTheme(pickerAccent.value, pickerSecondary.value, null));
+            pickerSecondary.addEventListener('input', () => applyTheme(pickerAccent.value, pickerSecondary.value, null));
+
+            // 5. Botão Copiar Motion Kit JS (exporta Loading Collection + Transition Collection)
+            const toast = document.getElementById('toast');
+            const toastText = document.getElementById('toast-text');
+            let toastTimer = null;
+
+            function showToast(msg) {
+                toastText.textContent = msg;
+                toast.classList.add('visible');
+                clearTimeout(toastTimer);
+                toastTimer = setTimeout(() => toast.classList.remove('visible'), 2600);
+            }
+
+            document.getElementById('btn-copy-kit').addEventListener('click', () => {
+                try {
+                    const code = `/* O.R.O.S. Motion Identity System V1.0 — Loading & Transition Collection */\nexport ${mountOrosHorizontalLoader.toString()}\n\nexport ${mountOrosTransitionLab.toString()}\n`;
+                    const area = document.createElement('textarea');
+                    area.value = code;
+                    area.setAttribute('readonly', '');
+                    area.style.position = 'fixed';
+                    area.style.opacity = '0';
+                    document.body.appendChild(area);
+                    area.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(area);
+                    showToast('Motion Kit JS (Loading + Transitions) copiado!');
+                } catch (err) {
+                    showToast('Não foi possível copiar automaticamente.');
+                }
+            });
+        };
+    </script>
+</body>
+</html>

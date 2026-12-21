@@ -361,6 +361,8 @@ export function render(container, { store, lifeState, shell, esc }) {
       coreCtrl = mountOrosCore(coreSvg, {
         initialState: curLife,
         preset: s.prefs.corePreset,
+        // The Dashboard uses a 276px frame and a canvas 150% as large.
+        densityReferenceSize: 276 * 1.5,
         onClick: () => remoteVoice ? remoteVoice.toggle() : window.orosTestApp?.rtVoice?.toggleSession?.(),
       });
       coreCanvas = coreSvg.nextElementSibling?.classList.contains("oros-core-canvas")

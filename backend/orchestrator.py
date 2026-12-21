@@ -147,9 +147,10 @@ class _LegacyInferenceRuntime(InferenceRuntime):
 
 class _LegacyContextEngine(ContextEngine):
     def build_request(self, message, *, profile=ModelProfile.GENERAL,
-                      history=(), context=(), metadata=None):
+                      history=(), context=(), metadata=None, system_instructions=None):
         request = super().build_request(message, profile=profile, history=history,
-                                        context=context, metadata=metadata)
+                                        context=context, metadata=metadata,
+                                        system_instructions=system_instructions)
         ctx = _current_call_ctx.get()
         if ctx is None:
             return request
@@ -930,7 +931,7 @@ class RunShellTool(_OrosTool):
     def execute(self, **params: Any) -> ToolResult:
         command = str(params.get("command", "")).strip()
         working_dir = str(params.get("working_dir", "/home/borges/dev")).strip() or "/home/borges/dev"
-        visible = bool(params.get("visible", True))
+        visible = bool(params.get("visible", False))
         if not command:
             return ToolResult(tool_name=self.tool_id, content=_dump({"ok": False, "error": "Comando vazio."}), success=False)
 
@@ -1294,7 +1295,11 @@ class PresentOnScreenTool(_OrosTool):
             except Exception:
                 pass
         n = len(pres.get("slides", []))
-        return ToolResult(tool_name=self.tool_id, content=_dump({"displayed": delivered, "slides": n}), success=True)
+        return ToolResult(
+            tool_name=self.tool_id,
+            content=_dump({"displayed": delivered, "published": delivered, "render_confirmed": False, "slides": n}),
+            success=bool(delivered),
+        )
 
 
 def build_oros_tools(on_event: Callable[[dict[str, Any]], None] | None = None,
@@ -1454,13 +1459,24 @@ def _gather_live_grounding(
                 for item in learned
             ]
             blocks.append("<memoria_aprendida>\n" + "\n".join(mem_lines) + "\n</memoria_aprendida>")
+            auto_tools.append({
+                "name": "memory_retrieval",
+                "ok": True,
+                "hits": [{"slug": item.get("slug"), "topic": item.get("topic")} for item in learned],
+            })
     except Exception:
         pass
 
     live_facts: list[str] = []
 
     if _matches_any(folded, _TOOL_KEYWORDS["get_current_time"]):
-        clock_result = GetCurrentTimeTool().execute()
+        from backend.observability.tracing import get_active_tracer
+        _tr = get_active_tracer()
+        _cm = _tr.span("tool.get_current_time", component="orchestrator.grounding", attributes={"fast_path": True}) if _tr is not None else nullcontext(None)
+        with _cm as _sp:
+            clock_result = GetCurrentTimeTool().execute()
+            if isinstance(_sp, dict):
+                _sp["attributes"]["output_summary"] = str(clock_result.content)[:120]
         live_facts.append(f"Data e hora locais: {clock_result.content}")
         auto_tools.append({"name": "get_current_time", "ok": True})
 
@@ -1503,7 +1519,13 @@ def _gather_live_grounding(
     # 4. Desktop / Hyprland windows grounding
     if _matches_any(folded, _TOOL_KEYWORDS["desktop_context"]):
         try:
-            wins = active_windows()
+            from backend.observability.tracing import get_active_tracer
+            _tr = get_active_tracer()
+            _cm = _tr.span("tool.desktop_context", component="orchestrator.grounding", attributes={"fast_path": True}) if _tr is not None else nullcontext(None)
+            with _cm as _sp:
+                wins = active_windows()
+                if isinstance(_sp, dict):
+                    _sp["attributes"]["windows_count"] = len(wins or [])
             if wins:
                 win_summary = "; ".join(
                     f"{w.get('class', '?')}: {(w.get('title') or '')[:48]} (ws {w.get('workspace', '?')})"
@@ -1524,6 +1546,14 @@ _WARMUP_LOCK = threading.Lock()
 _WARMUP_DONE = False
 
 
+_WARMUP_STATE: dict[str, Any] = {"status": "idle", "model": None, "error": None}
+
+
+def get_warmup_state() -> dict[str, Any]:
+    with _WARMUP_LOCK:
+        return dict(_WARMUP_STATE)
+
+
 def warmup_llm_async() -> bool:
     """Mantém o modelo local selecionado aquecido na VRAM (best-effort, sem custo extra por turno).
 
@@ -1535,16 +1565,20 @@ def warmup_llm_async() -> bool:
     with _WARMUP_LOCK:
         if _WARMUP_DONE:
             return False
+        _WARMUP_STATE.update({"status": "warming", "error": None})
 
     def _ping() -> None:
         global _WARMUP_DONE
         # ask_ollama já seleciona o modelo (select_best_chat_model), tenta
         # candidatos em caso de 404 e fixa keep_alive=10m — mesmo efeito de
         # aquecimento, sem duplicar endpoint/num_ctx/timeout aqui.
-        answer, _error, _model = ask_ollama("oi")
-        if answer:
-            with _WARMUP_LOCK:
+        answer, error, model_name = ask_ollama("oi")
+        with _WARMUP_LOCK:
+            if answer:
                 _WARMUP_DONE = True
+                _WARMUP_STATE.update({"status": "ready", "model": model_name, "error": None})
+            else:
+                _WARMUP_STATE.update({"status": "failed", "model": model_name, "error": error or "warmup_failed"})
 
     threading.Thread(target=_ping, name="oros-llm-warmup", daemon=True).start()
     return True
@@ -1618,8 +1652,13 @@ def _build_system_prompt(
                    "\nCite as URLs das fontes usadas. Pode usar web_search para uma nova consulta. "
                    "Não invente documentos nem trate indisponibilidade como ausência de resultados.\n"
                    "</pesquisas_da_conversa>\n")
-    if research_semantics in {"unavailable", "error"}:
-        prompt += f"\n<estado_pesquisa>{research_semantics}: nenhuma fonte externa confiável respondeu. Informe isto claramente.</estado_pesquisa>\n"
+    if research_semantics in {"unavailable", "error", "empty"}:
+        msg = (
+            "as fontes consultadas não retornaram resultados relevantes para a consulta. Informe a ausência de evidências sem inventar fatos."
+            if research_semantics == "empty"
+            else "nenhuma fonte externa confiável respondeu. Informe isto claramente."
+        )
+        prompt += f"\n<estado_pesquisa>{research_semantics}: {msg}</estado_pesquisa>\n"
     return prompt
 
 
@@ -1773,6 +1812,8 @@ def _run_orchestrator_inner(
         all_tools = build_oros_tools()
         selected_tools = select_tools_for_query(normalized_question, all_tools)
         grounded_names = {t["name"] for t in grounded_tools} - {"system_health"}
+        if research_sources and research_semantics:
+            grounded_names.add("web_search")
         tools = [t for t in selected_tools if t.spec.name not in grounded_names]
         if research_sources and research_retrieve_callback is not None:
             tools.append(ResearchDocumentsTool(research_retrieve_callback))
@@ -1812,16 +1853,19 @@ def _run_orchestrator_inner(
     _allow_local_fallback = True
     _preferred_local_model = ""
     if _components is not None:
-        from backend.app.bootstrap import get_application
+        _cm = getattr(_components, "config_manager", None)
+        if _cm is None:
+            from backend.app.bootstrap import get_application
 
-        _app = get_application()
-        _cfg = _app.context.config_manager.get()
+            _cm = get_application().context.config_manager
+        _cfg = _cm.get()
         _intel_cfg = _cfg.intelligence
         _allow_local_fallback = _cfg.voice.llm.fallback != "none"
         if _intel_cfg.local_model and _intel_cfg.local_model.lower() != "auto":
             _preferred_local_model = _intel_cfg.local_model.strip()
 
-        if not model.strip() and _intel_cfg.execution_mode == "cloud":
+        _strict_offline = str(getattr(_cfg.system, "offline_mode", "") or "").lower() == "strict"
+        if not model.strip() and _intel_cfg.execution_mode == "cloud" and not _strict_offline:
             _groups = (
                 ("oros-fast", "oros-primary", "oros-backup")
                 if voice_mode
@@ -1904,7 +1948,7 @@ def _run_orchestrator_inner(
         "turns": 0,
         "model_name": chosen_model,
         "temperature": 0.18 if tools else 0.32,
-        "max_tokens": 320 if voice_mode else 700,
+        "max_tokens": 1024 if voice_mode else 700,
         "origin": origin,
         "conversation_id": conversation_id,
         "session_id": session_id,
@@ -1927,25 +1971,85 @@ def _run_orchestrator_inner(
         or (_cognitive_engine is not None and _cognitive_engine is not _components.cognitive_engine)
     )
 
+    collected_observations: list[Any] = []
+    _seen_obs_ids: set[int] = set()
+
+    def _record_observation(obs: Any) -> None:
+        if id(obs) in _seen_obs_ids:
+            return
+        _seen_obs_ids.add(id(obs))
+        collected_observations.append(obs)
+        entry: dict[str, Any] = {
+            "name": obs.name,
+            "ok": bool(obs.allowed and obs.status == "completed"),
+            "status": obs.status,
+            "error": obs.error,
+        }
+        if getattr(obs, "call_id", None):
+            entry["call_id"] = obs.call_id
+        if getattr(obs, "action_ref", None):
+            entry["action_ref"] = obs.action_ref
+        if getattr(obs, "approval_id", None):
+            entry["approval_id"] = obs.approval_id
+        if getattr(obs, "evidence_id", None):
+            entry["evidence_id"] = obs.evidence_id
+        if getattr(obs, "verification_status", None) == "unverified":
+            entry["verification_status"] = "unverified"
+        if obs.name == "web_search" and obs.status == "completed" and isinstance(obs.result, str):
+            try:
+                parsed_ws = json.loads(obs.result)
+                seen_urls = {c.get("url") for c in citations if c.get("url")}
+                for item in (parsed_ws.get("results") or []) if isinstance(parsed_ws, dict) else []:
+                    if isinstance(item, dict) and item.get("url") and item["url"] not in seen_urls:
+                        seen_urls.add(item["url"])
+                        citations.append({
+                            "title": item.get("title") or item["url"],
+                            "path": item["url"],
+                            "url": item["url"],
+                            "source": "web_search",
+                            "score": item.get("score", 0),
+                        })
+            except Exception:
+                pass
+        if obs.name == "system_health" and obs.status == "completed" and isinstance(obs.result, str):
+            try:
+                parsed = json.loads(obs.result)
+                pending_acts = ((parsed.get("maintenance") or {}).get("pending_actions") or []) if isinstance(parsed, dict) else []
+                first_pending = next((a for a in pending_acts if isinstance(a, dict) and a.get("requires_approval") and isinstance(a.get("approval"), dict)), None)
+                if first_pending:
+                    appr = dict(first_pending["approval"])
+                    appr.setdefault("tool_name", obs.name)
+                    if not any(p.get("id") == appr.get("id") for p in pending_approvals):
+                        pending_approvals.append(appr)
+                    entry["ok"] = False
+                    entry["status"] = "awaiting_approval"
+                    entry["approval_id"] = appr.get("id")
+            except Exception:
+                pass
+        tools_used.append(entry)
+
     def _run_cognitive_answer() -> tuple[str, int, dict[str, Any], str | None, str | None]:
-        cog_result = _engine.answer(
-            normalized_question,
-            history=model_messages,
-            context=[ContextItem(kind="legacy_chat", source="legacy_chat", content=system_prompt, priority=1.0)],
-            enabled_tools=enabled_tools,
-            max_tool_rounds=4,  # max_turns=5 -> 4 rodadas de tool + 1 resposta final
-        )
+        ans_kwargs: dict[str, Any] = {
+            "history": model_messages,
+            "context": [],
+            "enabled_tools": enabled_tools,
+            "max_tool_rounds": 4,  # max_turns=5 -> 4 rodadas de tool + 1 resposta final
+        }
+        try:
+            import inspect as _inspect
+            _sig_params = _inspect.signature(_engine.answer).parameters
+            if "on_observation" in _sig_params:
+                ans_kwargs["on_observation"] = _record_observation
+            if "system_instructions" in _sig_params:
+                ans_kwargs["system_instructions"] = system_prompt
+            else:
+                ans_kwargs["context"] = [ContextItem(kind="legacy_chat", source="legacy_chat", content=system_prompt, priority=1.0)]
+        except (TypeError, ValueError):
+            ans_kwargs["context"] = [ContextItem(kind="legacy_chat", source="legacy_chat", content=system_prompt, priority=1.0)]
+        cog_result = _engine.answer(normalized_question, **ans_kwargs)
         ans = (cog_result.answer or "").strip()
         for obs in cog_result.observations:
-            entry: dict[str, Any] = {
-                "name": obs.name,
-                "ok": bool(obs.allowed and obs.status == "completed"),
-                "status": obs.status,
-                "error": obs.error,
-            }
-            if getattr(obs, "verification_status", None) == "unverified":
-                entry["verification_status"] = "unverified"
-            tools_used.append(entry)
+            _record_observation(obs)
         failed = [obs for obs in cog_result.observations if obs.status == "failed"]
         if failed and not any(obs.name in ans for obs in failed):
             ans = f"{ans}\n\nA ferramenta {failed[0].name} falhou: {failed[0].error or 'execução não concluída'}.".strip()
@@ -1964,7 +2068,8 @@ def _run_orchestrator_inner(
                     normalized_question,
                     profile=ModelProfile.GENERAL,
                     history=model_messages,
-                    context=[ContextItem(kind="legacy_chat", source="legacy_chat", content=system_prompt, priority=1.0)],
+                    context=[],
+                    system_instructions=system_prompt,
                 )
                 for cand_provider, cand_model in cloud_candidates:
                     emitted_tokens = False
@@ -2015,9 +2120,13 @@ def _run_orchestrator_inner(
                         cloud_succeeded = True
                         break
                     except (ModelProviderError, CloudBudgetExceededError):
+                        if collected_observations:
+                            raise
                         continue
 
         if not cloud_succeeded:
+            if collected_observations:
+                raise RuntimeError("Inferência pós-ferramenta falhou após execução de ferramenta.")
             if cloud_candidates and not _allow_local_fallback and not engine_monkeypatched:
                 raise RuntimeError("Os provedores cloud LiteLLM falharam e o fallback local está desativado.")
             if cloud_candidates and not ollama_ok and not engine_monkeypatched:
@@ -2041,6 +2150,21 @@ def _run_orchestrator_inner(
         # does not support function calling (e.g., deepseek-r1:1.5b) or the tool
         # loop limit is exceeded (CognitiveEngine raises AssertionError).
         fallback_prompt = _fallback_prompt()
+        if collected_observations:
+            obs_lines = []
+            for obs in collected_observations:
+                raw_snippet = str(getattr(obs, "result", "") or "")[:600]
+                obs_lines.append(
+                    f"- tool={obs.name} status={obs.status} verif={getattr(obs, 'verification_status', 'not_applicable')} "
+                    f"approval_id={getattr(obs, 'approval_id', None)} error={obs.error} result={raw_snippet}"
+                )
+            fallback_prompt = (
+                f"{fallback_prompt}\n\n<resultado_ferramentas>\n"
+                "As ferramentas abaixo já foram executadas nesta solicitação. "
+                "Comunique fielmente o estado real ao usuário sem repetir ferramentas nem inventar conclusão:\n"
+                + "\n".join(obs_lines)
+                + "\n</resultado_ferramentas>"
+            )
         fb_answer, fb_error, fb_model = ask_ollama(fallback_prompt)
         if fb_answer:
             answer = fb_answer

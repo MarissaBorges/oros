@@ -14,10 +14,11 @@ export function render(container, { store, shell, esc }) {
 
   async function syncMemorySources() {
     try {
-      const [statusRes, notesRes, histRes] = await Promise.allSettled([
+      const [statusRes, notesRes, histRes, memRes] = await Promise.allSettled([
         apiGet("/api/status"),
         apiGet("/api/vault/notes"),
         apiGet("/api/chat/history"),
+        apiGet("/api/memory/learnings"),
       ]);
       if (unmounted) return;
       if (statusRes.status === "fulfilled") stats.sources = statusRes.value?.source_count ?? stats.sources;
@@ -26,6 +27,22 @@ export function render(container, { store, shell, esc }) {
       }
       if (histRes.status === "fulfilled" && Array.isArray(histRes.value?.conversations)) {
         stats.conversations = histRes.value.conversations.length;
+      }
+      if (memRes.status === "fulfilled" && Array.isArray(memRes.value?.learnings)) {
+        const remoteIds = new Set(memRes.value.learnings.map((l) => `db-${l.slug}`));
+        const mapped = memRes.value.learnings.map((l) => ({
+          id: `db-${l.slug}`,
+          slug: l.slug,
+          tier: l.tags || "CURTO PRAZO",
+          kind: "APRENDIZADO",
+          confidence: 96,
+          title: l.topic,
+          body: l.content || "",
+          source: l.file_path || "learned-memory.sqlite3",
+          pinned: false,
+        }));
+        const localOnly = store.state.memories.filter((m) => !remoteIds.has(m.id));
+        store.state.memories = [...mapped, ...localOnly];
       }
       draw();
     } catch {
@@ -180,14 +197,26 @@ export function render(container, { store, shell, esc }) {
       draw();
     });
     container.querySelector("#mem-add-cancel")?.addEventListener("click", () => { showAddForm = false; draw(); });
-    container.querySelector("#mem-add-form")?.addEventListener("submit", (e) => {
+    container.querySelector("#mem-add-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const title = container.querySelector("#mem-new-title").value.trim();
       const tier = container.querySelector("#mem-new-tier").value;
       const body = container.querySelector("#mem-new-body").value.trim();
       if (!title || !body) return;
-      const id = "m-" + Date.now();
-      store.state.memories.unshift({ id, tier, kind: "APRENDIZADO", confidence: 96, title, body, source: "save_learning (local)", pinned: false });
+      let id = "m-" + Date.now();
+      let source = "save_learning (local)";
+      let slug = null;
+      try {
+        const saved = await apiPost("/api/memory/learnings", { topic: title, content: body, tags: tier });
+        if (saved?.ok && saved.slug) {
+          slug = saved.slug;
+          id = `db-${saved.slug}`;
+          source = saved.file_path || "learned-memory.sqlite3";
+        }
+      } catch {
+        // offline fallback keeps local item
+      }
+      store.state.memories.unshift({ id, slug, tier, kind: "APRENDIZADO", confidence: 96, title, body, source, pinned: false });
       selectedId = id;
       showAddForm = false;
       store.emitEvent("MEMORY", "memory.learned", { title, tier }, 5.1);

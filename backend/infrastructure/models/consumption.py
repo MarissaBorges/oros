@@ -82,6 +82,56 @@ class ConsumptionManager:
             """, (usage.prompt_tokens, usage.completion_tokens, cached, calculated, response.request_id))
             return float(row["reserved_usd"]), calculated if calculated is not None else float(row["reserved_usd"])
 
+    def release(self, request_id: str) -> None:
+        with self.db.transaction() as conn:
+            conn.execute(
+                """
+                UPDATE model_usage SET reserved_usd=0.0, calculated_usd=0.0, status='released'
+                WHERE request_id=? AND status='reserved'
+                """,
+                (request_id,),
+            )
+
+    def mark_uncertain(self, request_id: str) -> None:
+        with self.db.transaction() as conn:
+            conn.execute(
+                """
+                UPDATE model_usage SET status='uncertain'
+                WHERE request_id=? AND status='reserved'
+                """,
+                (request_id,),
+            )
+
+    def monthly_status(self, provider: str | None = None) -> dict[str, float | int | str]:
+        period = datetime.now(timezone.utc).strftime("%Y-%m")
+        sql = """
+            SELECT
+                COUNT(CASE WHEN status != 'released' THEN 1 END),
+                COUNT(CASE WHEN status = 'settled' THEN 1 END),
+                COALESCE(SUM(input_tokens), 0),
+                COALESCE(SUM(output_tokens), 0),
+                COALESCE(SUM(COALESCE(calculated_usd, reserved_usd)), 0)
+            FROM model_usage WHERE period=?
+        """
+        params: list[str] = [period]
+        if provider:
+            sql += " AND provider=?"
+            params.append(provider)
+        with self.db.connect() as conn:
+            row = conn.execute(sql, tuple(params)).fetchone()
+        limit = self.config.get().models.cloud_monthly_budget_usd
+        spent = float(row[4] or 0.0)
+        return {
+            "period": period,
+            "requests": int(row[0] or 0),
+            "settled_requests": int(row[1] or 0),
+            "input_tokens": int(row[2] or 0),
+            "output_tokens": int(row[3] or 0),
+            "usd": round(spent, 6),
+            "limit_usd": limit,
+            "remaining_usd": max(0.0, limit - spent),
+        }
+
     def balance(self) -> dict[str, float]:
         period = datetime.now(timezone.utc).strftime("%Y-%m")
         with self.db.connect() as conn:

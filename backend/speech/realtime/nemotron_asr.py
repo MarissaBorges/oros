@@ -49,6 +49,7 @@ class NemotronWorkerClient:
         self._loading = False
         self._ready = False
         self._last_error = ""
+        self._cooldown_until = 0.0
 
     @property
     def is_ready(self) -> bool:
@@ -69,6 +70,8 @@ class NemotronWorkerClient:
         with self._io_lock:
             if self._proc is not None and self._proc.poll() is None:
                 return self._proc
+            if time.monotonic() < self._cooldown_until:
+                raise RuntimeError(self._last_error or "Nemotron worker em cooldown")
             if not self._python_path.exists():
                 err = f"Nemotron venv não encontrado: {self._python_path}"
                 with self._state_lock:
@@ -128,9 +131,11 @@ class NemotronWorkerClient:
                     self._last_error = ""
                 return proc
             except Exception as exc:
+                err_msg = str(exc)
                 with self._state_lock:
                     self._ready = False
-                    self._last_error = str(exc)
+                    self._last_error = err_msg
+                    self._cooldown_until = time.monotonic() + 3600.0
                 raise
             finally:
                 with self._state_lock:

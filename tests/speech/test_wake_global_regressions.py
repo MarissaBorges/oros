@@ -68,7 +68,7 @@ def test_followup_utterance_reaches_model_after_first_reply(monkeypatch) -> None
     monkeypatch.setattr(wake_daemon, "play_audio_bytes", lambda *_a, **_kw: True)
     monkeypatch.setattr(wake_daemon, "write_wake_status", lambda *_a, **_kw: None)
     monkeypatch.setattr(wake_daemon, "_load_recent_voice_history", lambda *_a: [])
-    monkeypatch.setattr(wake_daemon, "_save_voice_turn", lambda *_a: None)
+    monkeypatch.setattr(wake_daemon, "_save_voice_turn", lambda *_a, **_kw: None)
     commands = []
     monkeypatch.setattr(wake_daemon, "run_orchestrator", lambda cmd, **_kw: commands.append(cmd) or {"answer": "Entendido."})
     transcripts = iter(("OROS, que horas são?", "E amanhã?"))

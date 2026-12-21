@@ -7,8 +7,7 @@ from .connection import connect
 from contextlib import closing
 from typing import Any
 
-import psycopg2
-from psycopg2.extras import RealDictCursor
+from .connection import RealDictCursor
 
 from .repository import EntityNotFound, KnowledgeCore, _entity_id, _required
 

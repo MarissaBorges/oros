@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import inspect
 import json
+from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Any
@@ -54,22 +56,31 @@ class CognitiveEngine:
         task_id: str | None = None,
         specialist: str | None = None,
         approvals: dict[str, str] | None = None,
+        on_observation: Callable[[ToolObservation], None] | None = None,
+        system_instructions: str | None = None,
     ) -> CognitiveResult:
         if not 0 <= max_tool_rounds <= 5:
             raise ValueError("Invalid tool round budget")
         names = enabled_tools or []
         resolved_task_id = (task_id or "").strip() or make_id("cogtask")
         request = self.context.build_request(
-            message, profile=profile, history=history or [], context=context or []
+            message,
+            profile=profile,
+            history=history or [],
+            context=context or [],
+            system_instructions=system_instructions,
         )
         request.tools = self.tools.schemas(names)
         observations: list[ToolObservation] = []
+        completed_calls: dict[tuple[str, str], ToolObservation] = {}
         tracer = get_active_tracer()
         last_decision: dict[str, Any] | None = None
         last_model: str | None = None
         last_provider: str | None = None
         agg_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
         for turn in range(max_tool_rounds + 1):
+            if turn > 0:
+                request.request_id = make_id("req")
             response, decision = self.runtime.infer(request)
             if decision is not None:
                 last_decision = decision.model_dump(mode="json") if hasattr(decision, "model_dump") else dict(decision)
@@ -108,6 +119,28 @@ class CognitiveEngine:
                 fn_name = str(((call.get("function") or {}).get("name") or "")) if isinstance(call, dict) else ""
                 call_id = str(call.get("id") or "") if isinstance(call, dict) else ""
                 fn_args = ((call.get("function") or {}).get("arguments") or {}) if isinstance(call, dict) else {}
+                call_key = (fn_name, json.dumps(fn_args if isinstance(fn_args, dict) else fn_args, sort_keys=True, default=str))
+                if call_key in completed_calls:
+                    observation = completed_calls[call_key]
+                    record = {
+                        "name": observation.name,
+                        "status": observation.status,
+                        "deduplicated": True,
+                        "result": observation.result,
+                        "instruction": "Already executed with identical arguments in this turn; use the existing result and answer the user.",
+                    }
+                    request.messages.append(
+                        ModelMessage(
+                            role="user",
+                            content="Tool observation data: "
+                            + isolate_external(
+                                "tool.result",
+                                json.dumps(record, ensure_ascii=False, default=str),
+                                max_chars=2000,
+                            ),
+                        )
+                    )
+                    continue
                 span_cm = (
                     tracer.span(
                         f"tool.{fn_name or 'unknown'}",
@@ -132,6 +165,8 @@ class CognitiveEngine:
                         tool_span["status"] = "error" if observation.status == "failed" else (
                             "awaiting_approval" if observation.status == "awaiting_approval" else "ok"
                         )
+                        if observation.status == "failed":
+                            tool_span["error"] = observation.error
                         tool_span["attributes"].update({
                             "allowed": observation.allowed,
                             "execution_status": observation.status,
@@ -144,6 +179,10 @@ class CognitiveEngine:
                             "error": observation.error,
                         })
                 observations.append(observation)
+                if observation.status == "completed":
+                    completed_calls[call_key] = observation
+                if on_observation is not None:
+                    on_observation(observation)
                 if observation.status == "awaiting_approval":
                     awaiting_approval = True
                 record = {
@@ -183,4 +222,16 @@ class CognitiveEngine:
             if awaiting_approval:
                 # Prevent retrying an unapproved action in the same turn; let the model report approval_id.
                 request.tools = []
+            elif completed_calls and request.tools:
+                # Strip zero-arg tools already completed in this turn generically (no tool-name hardcoding).
+                zero_arg_done = {name for name, args_json in completed_calls if args_json == "{}"}
+                if zero_arg_done:
+                    request.tools = [
+                        t for t in request.tools
+                        if not (
+                            isinstance(t, dict)
+                            and ((t.get("function") or {}).get("name") in zero_arg_done)
+                            and not (((t.get("function") or {}).get("parameters") or {}).get("properties"))
+                        )
+                    ]
         raise AssertionError("Unreachable tool loop")

@@ -73,6 +73,40 @@ class InferenceRuntime:
         )
         return routed, decision, target_provider, active_model, prev_provider
 
+    def _record_provider_outcome(
+        self,
+        provider_id: str,
+        *,
+        ok: bool,
+        error: str = "",
+        latency_ms: float = 0.0,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+    ) -> None:
+        hm = getattr(self.router, "_health_monitor", None)
+        cb = getattr(self.router, "_circuit_breaker", None)
+        qm = getattr(self.router, "_quota_manager", None)
+        is_rl = ("429" in error) or ("rate limit" in error.lower())
+        if ok:
+            if hm is not None:
+                hm.record_success(provider_id, latency_ms=latency_ms)
+            if cb is not None:
+                cb.record_success(provider_id)
+            if qm is not None:
+                qm.record_usage(provider_id, input_tokens=input_tokens, output_tokens=output_tokens, requests=1)
+        else:
+            if hm is not None:
+                hm.record_failure(provider_id, error, latency_ms=latency_ms)
+            if cb is not None:
+                if is_rl:
+                    from backend.intelligence.orchestrator.health import ProviderState
+
+                    cb.record_failure(provider_id, state=ProviderState.RATE_LIMITED, cooldown_seconds=30.0)
+                else:
+                    cb.record_failure(provider_id)
+            if qm is not None:
+                qm.record_usage(provider_id, requests=1, rate_limited=is_rl, cooldown_seconds=30.0 if is_rl else None)
+
     def _execute(
         self,
         request: ModelRequest,
@@ -130,7 +164,14 @@ class InferenceRuntime:
                 try:
                     response = call(target_provider, routed)
                 except ModelProviderError as initial_error:
+                    err_str = str(initial_error)
+                    self._record_provider_outcome(decision.provider_name, ok=False, error=err_str, latency_ms=(time.perf_counter() - started) * 1000.0)
                     if decision.runtime_name == "openai" or request.model_name or not request.metadata.get("strict_capabilities"):
+                        if self.consumption_manager is not None:
+                            if "timeout" in err_str.lower() or "timed out" in err_str.lower():
+                                self.consumption_manager.mark_uncertain(routed.request_id)
+                            else:
+                                self.consumption_manager.release(routed.request_id)
                         if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
                             self.metrics_collector.record_inference(
                                 (time.perf_counter() - started) * 1000.0,
@@ -145,6 +186,8 @@ class InferenceRuntime:
                     try:
                         retry_routed, retry_decision, retry_provider, _, _ = self._prepare_and_route(retry)
                     except ValueError:
+                        if self.consumption_manager is not None:
+                            self.consumption_manager.release(routed.request_id)
                         if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
                             self.metrics_collector.record_inference(
                                 (time.perf_counter() - started) * 1000.0,
@@ -154,6 +197,8 @@ class InferenceRuntime:
                             )
                         raise initial_error
                     if retry_decision.model_name == decision.model_name:
+                        if self.consumption_manager is not None:
+                            self.consumption_manager.release(routed.request_id)
                         if self.metrics_collector is not None and hasattr(self.metrics_collector, "record_inference"):
                             self.metrics_collector.record_inference(
                                 (time.perf_counter() - started) * 1000.0,
@@ -167,6 +212,13 @@ class InferenceRuntime:
                     decision = retry_decision.model_copy(update={"fallback_used": True, "reason": "local provider failure fallback"})
                     if isinstance(span_ctx, dict):
                         span_ctx["attributes"]["fallback_decision"] = decision.model_dump(mode="json")
+                self._record_provider_outcome(
+                    decision.provider_name,
+                    ok=True,
+                    latency_ms=response.usage.latency_ms or ((time.perf_counter() - started) * 1000.0),
+                    input_tokens=response.usage.prompt_tokens,
+                    output_tokens=response.usage.completion_tokens,
+                )
                 if self.consumption_manager is not None and decision.runtime_name == "openai":
                     costs = self.consumption_manager.settle(response)
                     if costs is not None:

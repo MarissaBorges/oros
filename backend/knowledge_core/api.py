@@ -119,8 +119,19 @@ def notes_collection(request):
                 "knowledge.note_create",
                 component="knowledge_core.api",
                 input_summary=str(payload.get("title", "")),
-            ):
+                flow_type="data_mutation",
+            ) as sp:
                 note = notes.create(payload.get("title", ""), payload.get("content", ""))
+                if isinstance(sp, dict):
+                    eid = note.get("entity_id")
+                    sp["attributes"].update({
+                        "entity_id": eid,
+                        "title": note.get("title"),
+                        "persisted": bool(eid),
+                        "effect_verified": bool(eid),
+                        "output_summary": f"Nota criada: {note.get('title')} ({eid})",
+                        "evidence": {"kind": "note_record", "summary": f"entity_id={eid}", "payload": {"entity_id": eid, "content_hash": note.get("content_hash")}},
+                    })
                 return JsonResponse({"ok": True, "note": note}, status=201)
         return JsonResponse({"error": "Use GET or POST"}, status=405)
     except Exception as exc:
@@ -146,11 +157,45 @@ def note_detail(request, entity_id):
                 "knowledge.note_update",
                 component="knowledge_core.api",
                 input_summary=str(entity_id),
-            ):
+                flow_type="data_mutation",
+            ) as sp:
                 note = notes.update(str(entity_id), payload.get("content", ""),
                     expected_hash=payload.get("expected_hash", ""))
+                if isinstance(sp, dict):
+                    sp["attributes"].update({
+                        "entity_id": str(entity_id),
+                        "content_hash": note.get("content_hash"),
+                        "persisted": True,
+                        "effect_verified": bool(note.get("content_hash")),
+                        "output_summary": f"Nota atualizada: {entity_id} (hash={str(note.get('content_hash') or '')[:12]})",
+                        "evidence": {"kind": "note_revision", "summary": f"entity_id={entity_id}", "payload": {"content_hash": note.get("content_hash")}},
+                    })
                 return JsonResponse({"ok": True, "note": note})
-        return JsonResponse({"error": "Use GET or PUT"}, status=405)
+        if request.method == "DELETE":
+            from backend.observability.tracing import traced_endpoint
+
+            with traced_endpoint(
+                "knowledge",
+                "knowledge.note_delete",
+                component="knowledge_core.api",
+                input_summary=str(entity_id),
+                flow_type="data_mutation",
+            ) as sp:
+                archived = notes.delete(str(entity_id))
+                if isinstance(sp, dict):
+                    is_arch = bool(archived.get("deleted_at") or archived.get("status") == "archived")
+                    state_label = "archived" if is_arch else str(archived.get("status") or "unknown")
+                    sp["attributes"].update({
+                        "entity_id": str(entity_id),
+                        "status": state_label,
+                        "deleted_at": archived.get("deleted_at"),
+                        "persisted": is_arch,
+                        "effect_verified": is_arch,
+                        "output_summary": f"Nota arquivada: {entity_id} (status={state_label})",
+                        "evidence": {"kind": "note_archived", "summary": f"status={state_label}", "payload": {"entity_id": str(entity_id), "status": state_label, "deleted_at": archived.get("deleted_at")}},
+                    })
+                return JsonResponse({"ok": True, "deleted": True, "note": archived})
+        return JsonResponse({"error": "Use GET, PUT, or DELETE"}, status=405)
     except Exception as exc:
         return _error(exc)
 
@@ -175,7 +220,9 @@ def documents_collection(request):
                 "knowledge.document_import",
                 component="knowledge_core.api",
                 input_summary=str(uploaded.name),
-            ):
+                attributes={"filename": str(uploaded.name), "size_bytes": uploaded.size},
+                flow_type="document_import",
+            ) as sp:
                 suffix = Path(uploaded.name).suffix.lower()
                 with tempfile.NamedTemporaryFile(suffix=suffix, prefix="oros-library-", delete=True) as temp:
                     for chunk in uploaded.chunks():
@@ -183,6 +230,20 @@ def documents_collection(request):
                     temp.flush()
                     document = library.import_file(Path(temp.name))
                 extracted = library.extract(str(document["entity_id"]))
+                if isinstance(sp, dict):
+                    ext_status = extracted.get("extraction_status")
+                    eid = extracted.get("entity_id")
+                    sp["attributes"].update({
+                        "entity_id": eid,
+                        "format": extracted.get("format"),
+                        "sha256": extracted.get("sha256"),
+                        "extraction_status": ext_status,
+                        "page_count": extracted.get("page_count"),
+                        "persisted": bool(eid),
+                        "effect_verified": ext_status == "ready",
+                        "output_summary": f"Documento importado ({extracted.get('format')}): {eid} · status={ext_status}, páginas={extracted.get('page_count')}",
+                        "evidence": {"kind": "library_document", "summary": f"entity_id={eid} extraction={ext_status}", "payload": {"entity_id": eid, "sha256": extracted.get("sha256"), "extraction_status": ext_status}},
+                    })
                 return JsonResponse({"ok": True, "document": extracted}, status=201)
         return JsonResponse({"error": "Use GET or POST"}, status=405)
     except Exception as exc:
@@ -204,9 +265,22 @@ def document_detail(request, entity_id):
                 "knowledge.document_extract",
                 component="knowledge_core.api",
                 input_summary=str(entity_id),
-            ):
+                attributes={"entity_id": str(entity_id), "ocr": payload.get("ocr", False), "language": payload.get("language", "por+eng")},
+                flow_type="document_import",
+            ) as sp:
                 result = library.extract(str(entity_id), ocr=payload.get("ocr", False),
                                          language=payload.get("language", "por+eng"))
+                if isinstance(sp, dict):
+                    ext_status = result.get("extraction_status")
+                    sp["attributes"].update({
+                        "entity_id": str(entity_id),
+                        "extraction_status": ext_status,
+                        "page_count": result.get("page_count"),
+                        "persisted": True,
+                        "effect_verified": ext_status == "ready",
+                        "output_summary": f"Extração {entity_id}: status={ext_status}, páginas={result.get('page_count')}",
+                        "evidence": {"kind": "library_extraction", "summary": f"extraction={ext_status}", "payload": {"entity_id": str(entity_id), "extraction_status": ext_status, "page_count": result.get("page_count")}},
+                    })
                 return JsonResponse({"ok": True, "document": result})
         if request.method != "GET":
             return JsonResponse({"error": "Use GET or POST"}, status=405)

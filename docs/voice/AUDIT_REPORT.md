@@ -1,7 +1,7 @@
 # Relatório de Auditoria Técnica — O.R.O.S. Realtime Voice Runtime (Fase 0)
 
 > Data: 2026-12-07 · Branch: `main` · Commit base: `b7f1dbc`  
-> Referências: [etapa_2_oros.md](../../etapa_2_oros.md) §8–§9, §13.1, §17 · [ADR-0003](../../.session-manager/decisions/0003-local-model-selection-and-resource-aware-routing.md) · [ADR-0004](../../.session-manager/decisions/0004-inference-concurrency-lifecycle-and-etapa2-closure.md) · [fase-2-7-validation.md](../../.session-manager/notes/fase-2-7-validation.md) · [fase-2-8-validation.md](../../.session-manager/notes/fase-2-8-validation.md) · [fase-2-9-validation.md](../../.session-manager/notes/fase-2-9-validation.md)
+> Referências: [VOICE_RUNTIME_ARCHITECTURE.md](VOICE_RUNTIME_ARCHITECTURE.md), [LIMITATIONS_AND_PENDENCIES.md](LIMITATIONS_AND_PENDENCIES.md) · [ADR-0003](../../.session-manager/decisions/0003-local-model-selection-and-resource-aware-routing.md) · [ADR-0004](../../.session-manager/decisions/0004-inference-concurrency-lifecycle-and-etapa2-closure.md) · [fase-2-7-validation.md](../../.session-manager/notes/fase-2-7-validation.md) · [fase-2-8-validation.md](../../.session-manager/notes/fase-2-8-validation.md) · [fase-2-9-validation.md](../../.session-manager/notes/fase-2-9-validation.md)
 
 ---
 

@@ -55,10 +55,10 @@ def list_providers(request: HttpRequest) -> JsonResponse:
                     {"credential_id": c.credential_id, "masked_key": c.masked_key,
                      "is_active": c.is_active, "auth_state": c.auth_state,
                      "last_validated_at": c.last_validated_at}
-                    for c in mgr.list_credentials(p.provider_id)
+                    for c in mgr.list_credentials(p.provider_id) if not c.credential_id.startswith("google-oauth-")
                 ],
             }
-            for p in mgr.list_providers()
+            for p in mgr.list_providers() if p.provider_id != "google-workspace"
         ]
         return JsonResponse({"ok": True, "providers": providers})
     except Exception as exc:  # pragma: no cover - infraestrutura

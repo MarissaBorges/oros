@@ -47,6 +47,7 @@ class RegisteredAction:
     parameter_schema: dict[str, Any] | None = None
     specialist: str = "general"
     description: str = ""
+    requires_approval: bool = False
 
 
 @dataclass(frozen=True)
@@ -224,7 +225,7 @@ class ExecutionGateway:
         # Include arguments in policy evaluation so blocked patterns cannot hide in inputs.
         description = f"{name} {json.dumps(args, sort_keys=True, ensure_ascii=False)}"
         decision = self.permissions.evaluate(action.domain, level, description)
-        if not decision.allowed:
+        if not decision.allowed or action.requires_approval:
             if decision.blocked:
                 self.logs.record(
                     component="security.execution_gateway",
@@ -273,7 +274,7 @@ class ExecutionGateway:
                 },
             )
             return GatewayResult(
-                "failed", action_ref, "Execution failed without a verifiable result"
+                "failed", action_ref, f"Execution failed ({type(exc).__name__}: {exc})"
             )
 
         verif_status = outcome.resolved_verification_status

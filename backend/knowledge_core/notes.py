@@ -10,8 +10,7 @@ from contextlib import closing
 from typing import Any
 from uuid import uuid4
 
-import psycopg2
-from psycopg2.extras import RealDictCursor
+from .connection import RealDictCursor
 
 from .repository import EntityNotFound, KnowledgeCore, _entity_id, _required
 
@@ -167,3 +166,9 @@ class NoteService:
                     WHERE e.deleted_at IS NULL ORDER BY n.updated_at DESC LIMIT %s
                 """, (max(1, min(limit, 100)),))
                 return [dict(row) for row in cur.fetchall()]
+
+    def delete(self, entity_id: str) -> dict[str, Any]:
+        eid = _entity_id(entity_id)
+        if self.get(eid) is None:
+            raise EntityNotFound("note not found")
+        return self.core.archive_entity(eid)

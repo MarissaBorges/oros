@@ -70,6 +70,11 @@ function createSeedState() {
       bootStyle: "orbital-kinetic",
       bootSpeed: "balanced",
       bootOnLoad: true,
+      eventLoaderVersion: "core",
+      eventLoaderIndicator: "stream",
+      eventFullscreen: true,
+      eventSuspendSecondary: false,
+      eventDisplayMonitor: "auto",
       welcomeScreenEnabled: true,
       welcomeStyle: "jarvis-cockpit",
       animLevel: "normal",
@@ -431,7 +436,7 @@ Relacionado: [[Benchmark-GTX1650-Qwen.md]].`,
     memories: [
       { id: "m1", tier: "Semântica", kind: "PREFERÊNCIA", confidence: 99, title: "Tratamento formal como 'Senhor'", body: "O.R.O.S. dirige-se sempre ao operador como 'Senhor', em tom direto, competente e conciso (1 a 2 frases curtas no modo voz).", source: "PRODUCT.md · Persona", pinned: true },
       { id: "m2", tier: "Semântica", kind: "FATO TÉCNICO", confidence: 98, title: "Limite físico GTX 1650 (4 GB VRAM)", body: "Orquestrador residente qwen2.5:3b (num_ctx=4096) via Ollama CUDA; InferenceManager coordena fila com Faster-Whisper.", source: "ADR-0003 · Hardware", pinned: true },
-      { id: "m3", tier: "Episódica", kind: "REGRA GUARDIAN", confidence: 100, title: "Conclusão de Task exige Evidence", body: "ExecutionPolicy proíbe autopermsissão do modelo e exige ao menos um registro de Evidence antes de concluir qualquer Task.", source: "etapa_1_oros.md §22", pinned: false },
+      { id: "m3", tier: "Episódica", kind: "REGRA GUARDIAN", confidence: 100, title: "Conclusão de Task exige Evidence", body: "ExecutionPolicy proíbe autopermsissão do modelo e exige ao menos um registro de Evidence antes de concluir qualquer Task.", source: "Princípios do O.R.O.S.", pinned: false },
       { id: "m4", tier: "Trabalho", kind: "CONTEXTO ATIVO", confidence: 94, title: "Frontend v2 Oficial Integrado", body: "Interface modular v2 promovida para frontend/ e conectada aos endpoints Django, Vault Bridge e Spector.", source: "Sessão atual", pinned: false },
     ],
     automations: [
@@ -642,6 +647,11 @@ class OrosStore {
       cornerTicks: Boolean(p.cornerTicks),
       scanlines: Boolean(p.scanlines),
       bootOnLoad: Boolean(p.bootOnLoad),
+      eventLoaderVersion: p.eventLoaderVersion,
+      eventLoaderIndicator: p.eventLoaderIndicator,
+      eventFullscreen: Boolean(p.eventFullscreen),
+      eventSuspendSecondary: Boolean(p.eventSuspendSecondary),
+      eventDisplayMonitor: p.eventDisplayMonitor,
       sttModel: p.sttModel || "base",
     };
   }
@@ -688,6 +698,11 @@ class OrosStore {
     if (typeof remote.uiScale === "number") patch.uiScale = remote.uiScale;
     if (typeof remote.cornerTicks === "boolean") patch.cornerTicks = remote.cornerTicks;
     if (typeof remote.scanlines === "boolean") patch.scanlines = remote.scanlines;
+    if (["core", "horizontal"].includes(remote.eventLoaderVersion)) patch.eventLoaderVersion = remote.eventLoaderVersion;
+    if (["stream", "lattice", "flux", "harmonic"].includes(remote.eventLoaderIndicator)) patch.eventLoaderIndicator = remote.eventLoaderIndicator;
+    if (typeof remote.eventFullscreen === "boolean") patch.eventFullscreen = remote.eventFullscreen;
+    if (typeof remote.eventSuspendSecondary === "boolean") patch.eventSuspendSecondary = remote.eventSuspendSecondary;
+    if (typeof remote.eventDisplayMonitor === "string") patch.eventDisplayMonitor = remote.eventDisplayMonitor;
     if (typeof remote.sttModel === "string") patch.sttModel = remote.sttModel;
     if (typeof remote.asrEngine === "string") patch.asrEngine = remote.asrEngine;
     if (typeof remote.voice === "string") patch.ttsVoice = remote.voice;
