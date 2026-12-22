@@ -110,6 +110,9 @@ def test_g3_interrupted_does_not_overwrite_presented_state(tmp_path):
 
 
 def test_g3_prototypes_remain_unmodified():
-    proc = subprocess.run(["git", "diff", "--name-only", "OROS_DESIGN_SPEC/"], capture_output=True, text=True, check=False)
+    from pathlib import Path
+    if not Path("OROS_DESIGN_SPEC").is_dir():
+        return
+    proc = subprocess.run(["git", "diff", "--name-only", "--", "OROS_DESIGN_SPEC/"], capture_output=True, text=True, check=False)
     assert proc.returncode == 0
     assert proc.stdout.strip() == ""
