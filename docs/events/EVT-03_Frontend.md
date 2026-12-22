@@ -1,3 +1,5 @@
+> **Status:** IMPLEMENTADO (2026-12-22)
+
 Etapa 03 — Frontend personalizável e apresentações
 EVT-03 · Dependência: EVT-02 validadaNesta etapa construiremos a experiência audiovisual inspirada no KOBI, com identidade própria do OROS.
 

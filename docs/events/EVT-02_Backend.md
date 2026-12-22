@@ -1,3 +1,5 @@
+> **Status:** IMPLEMENTADO (2026-12-22)
+
 Etapa 02 — Backend de execução e busca de informações
 EVT-02 · Dependência: EVT-01 validadaNesta etapa, os gatilhos passarão a executar eventos reais, compostos por módulos reutilizáveis.
 

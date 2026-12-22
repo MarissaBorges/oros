@@ -1,4 +1,4 @@
-Esse diretório é apenas para implementação, não deve ser commitado ou ir para o github. Toda a documentação dessa implementação deve ser feita normalmente na pasta docs/ seguindo os padrões da session-manager
+> **Status:** IMPLEMENTADO (2026-12-22)
 
 Objetivo: implementar um sistema modular de eventos personalizáveis no OROS, capaz de reagir a comandos do usuário e acontecimentos do sistema operacional, coletar informações, executar capacidades existentes e produzir apresentações audiovisuais dinâmicas inspiradas no KOBI.
 

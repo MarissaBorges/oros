@@ -1,5 +1,6 @@
+> **Status:** IMPLEMENTADO (2026-12-22)
+
 Etapa 01 — Gatilhos personalizáveis
-Próxima implementação
 EVT-01
 O objetivo desta etapa é criar uma infraestrutura genérica capaz de identificar acontecimentos, avaliar condições e emitir solicitações de execução de eventos.
 
