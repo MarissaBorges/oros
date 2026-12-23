@@ -4,35 +4,330 @@
 
 ## Active
 
-### OROS-20261221-003 — SPECTOR Refactor Fase 2: Refatoração Backend (S1–S7, S9)
-- Status: pending
-- Created: 2026-12-21T11:05:00-03:00
-- Updated: 2026-12-21T11:05:00-03:00
-- Objective: Refatorar o backend do SPECTOR para Business Opportunity Intelligence com Google Places API (New) free-tier + controlador Zero-Cost, coleta 100% determinística (sem IA) via `browser-use==0.13.14` (versão fixada, sem upgrade), 4 dimensões de inteligência, Pain Intelligence, Opportunity Score, Service Catalog, Pricing Engine e Commercial Strategy.
-- Acceptance criteria:
-  - [ ] S1: Extrair helpers de `enrichment.py` (CNPJ/UF/URL), remover buscadores redundantes e camada legada de outreach/WhatsApp/campanhas (~10k LOC), limpar `bootstrap.py`/`lifecycle.py`/`urls.py`/`views.py`/`config` e criar migração progressiva `v030_spector_opportunity_intelligence.py` sem alterar `v006`–`v026` nem `backend/research_runtime/*`
-  - [ ] S2: Estender Google Places Zero-Cost (`place_details`, `search_nearby`, `enterprise_atmosphere` reviews), corrigir `sku_catalog.yaml:207`, `reconciliation.py`, `rate_limiter.py`, fallback defaults e política de persistência ToS-safe em `business/evidence.py`
-  - [ ] S3: Integrar `browser-use==0.13.14` determinístico (sem IA, Chromium local via `BrowserSession` + `BrowserProfile` + Playwright/CDP) para fallback do Google Maps e coleta multi-fonte com orçamento rígido de passos/tempo/páginas
-  - [ ] S4: Unificar as 4 dimensões (Digital, Customer, Economic via BrasilAPI/CNPJ local, Competitive) no `ResearchController` + `OpportunitySufficiencyGate` determinístico
-  - [ ] S5: Implementar Pain Intelligence e `EvidenceValidator` determinístico (deduplicação multi-fonte, viés de plataforma, 8 critérios e problemas fora do portfólio)
-  - [ ] S6: Implementar `OpportunityEngine` (LLM via `SpectorInference`) integrado ao `ServiceCatalog` versionado + `Opportunity Score` determinístico (pesos 20/20/10/20/20/10)
-  - [ ] S7: Implementar `PricingEngine` determinístico (implantação, mensalidade, potencial 1º ano) + `CommercialStrategy` (LLM via `SpectorInference`, anti-promessa) + contrato REST/SSE do Dossiê Comercial
-  - [ ] S9: Suite de testes unitários/integração/e2e e benchmark de precisão, latência, tokens e garantia zero-cost
-- Target files: backend/spector/**, backend/app/bootstrap.py, backend/app/lifecycle.py, backend/urls.py, backend/config/schema.py, backend/config/defaults/default.yaml, backend/infrastructure/persistence/migrations/v030_spector_opportunity_intelligence.py, backend/infrastructure/persistence/migrations/__init__.py, pyproject.toml, tests/spector/**
-- Next action: Aguardar confirmação do usuário para iniciar S1 + S2 (ver `docs/spector/REFACTOR_PHASE1_AUDIT.md`).
 
-### OROS-20261221-004 — SPECTOR Refactor Fase 3: Reestruturação Frontend (S8 — Dossiê Comercial + Pain Intelligence)
-- Status: pending
-- Created: 2026-12-21T11:05:00-03:00
-- Updated: 2026-12-21T11:05:00-03:00
-- Objective: Reestruturar ambas as superfícies de frontend (`frontend/js/automations/plugins/spector.js` e templates standalone `backend/spector/dashboard.html` + `backend/spector/services.html`) e limpar `frontend/js/views/config.js`, destacando Seção 7 (Dossiê Comercial) e Seção 4 (Pain Intelligence).
+### OROS-20261222-009 — OROS Events Cinematic Phase G5.1 — Spector Opportunity Intelligence V2 (Radar Genesis)
+- Status: in_progress (A CONFIRMAR)
+- Created: 2026-12-22T20:16:38-03:00
+- Updated: 2026-12-22T20:20:00-03:00
+- Objective: Integrar `spector_prospecting` usando `OROS_DESIGN_SPEC/OROS_Spector_Opportunity_V2.html` (Radar Genesis), briefing read-only sobre SQLite do Spector e catálogo de 13 módulos cinematográficos (sem iniciar G6)
 - Acceptance criteria:
-  - [ ] Remover toda a UI legada de WhatsApp/QR/outreach/campanhas de `spector.js`, `dashboard.html` e `config.js` (`auto_outreach`)
-  - [ ] Seção 7 (Dossiê Comercial) completa: Oportunidade (0–100 + breakdown ponderado Seção 6), Maturidade Digital (0–100), Evidências, Perfil Econômico ("Não confirmado" quando ausente), Principais Dores com contagem, Diagnóstico com ressalva operacional, Solução Recomendada, Implantação / Mensalidade / Potencial 1º Ano e Estratégia de Abordagem
-  - [ ] Seção 4 (Pain Intelligence) completa: resumos (analisados, negativos, dores), distribuição de problemas, origem das evidências por fonte, tabela dos 8 critérios, deduplicação/corroboração e marcação de problemas fora do portfólio
-  - [ ] Complementos: matriz de Benchmark Competitivo (Seção 5) com estados `Verificado` / `Ausente` / `Desconhecido` e badge vivo da cota Google Places Zero-Cost / fallback `browser-use 0.13.14`
-- Target files: frontend/js/automations/plugins/spector.js, frontend/js/views/config.js, frontend/css/automations.css, backend/spector/dashboard.html, backend/spector/services.html
-- Next action: Aguardar conclusão da Fase 2 (`OROS-20261221-003`).
+  - [x] `backend/spector/briefing.py` (`build_spector_briefing`, `build_spector_narration` determinística, zero LLM, zero chamadas externas/Google Places, zero mutações)
+  - [x] `event_runner.py` usa briefing read-only por padrão em `spector_prospecting` (preservando `execute_live=True` e `spector_prospecting_runner` para execuções autônomas explícitas e testes S9)
+  - [x] `spector-opportunity.js` + CSS `.evt-spector*` + catálogo atualizado para 13 módulos (`CINEMATIC_MODULE_IDS`)
+  - [x] `OROS_DESIGN_SPEC/` intacto; G1–G5 e G5.1 mantidos como **A CONFIRMAR**
+  - [ ] Homologação visual humana em navegador (`1920x1080`)
+- Evidence:
+  - `node tests/frontend/test_event_presentation.mjs`: **22 passed** (incluindo fix de `toNumOrNull` para não converter `null` em `0`).
+  - `git diff --check` e `git diff --name-only OROS_DESIGN_SPEC/`: exit 0.
+- Target files: backend/spector/briefing.py, backend/events/event_runner.py, frontend/js/scenes/spector-opportunity.js, frontend/js/event-scene-manager.js, frontend/js/event-presentation.js, frontend/css/event-presentation.css, tests/events/test_cinematic_phase_g5_1.py, tests/frontend/test_event_presentation.mjs, docs/OROS_EVENTS_CINEMATIC_PHASE_G5_1_SPEC.md, docs/OROS_EVENTS_CINEMATIC_PHASE_G5_1.md
+- Next action: Reiniciar `oros-server`, dar `Ctrl+Shift+R` e homologar G1–G5.1; não iniciar G6 automaticamente.
+
+
+### OROS-20261222-008 — OROS Events Cinematic Phase G5 — Harmonic Universe V1.2 & Cortex V1.1 Living Mind
+- Status: in_progress (A CONFIRMAR)
+- Created: 2026-12-22T19:20:00-03:00
+- Updated: 2026-12-22T19:25:00-03:00
+- Objective: Integrar Harmonic Universe V1.2 (sem Orbit) e Cortex V1.1 Living Mind ao Scene Registry com transporte SSE incremental, controles autorizados via ExecutionGateway e interface Cortex somente leitura (sem iniciar G6)
+- Acceptance criteria:
+  - [x] `music-harmonic.js` (V1.2, `hybrid`/`resonance`/`frequency`/`spectrum`, zero `Orbit`, SSE `/api/events/music/stream`, controles via `/api/events/music/control` → `ExecutionGateway`, sem espectro falso, sem autoplay, sem parar reprodução ao fechar)
+  - [x] `cortex-living-mind.js` (V1.1, 3D, 9 regiões reais do `CortexProjectionService`, SSE `/api/observability/events/stream`, deduplicação e `resync_required`, estritamente read-only)
+  - [x] G1–G5 mantidos como **A CONFIRMAR**; `OROS_DESIGN_SPEC/` intacto; diagnósticos OAuth (`_SAFE_CALLBACK_ERRORS` e `standard_tier_not_confirmed`) preservados
+  - [ ] Homologação física/visual humana em navegador (`1920x1080`) com PipeWire/MPRIS2 local
+- Evidence:
+  - `DJANGO_SECRET_KEY=phase_g5_verify timeout -k 10s -s INT 180s .venv/bin/python -m pytest tests/events/ tests/integrations/ tests/contracts/test_integrations.py -q --tb=short -o faulthandler_timeout=30`: **137 passed in 14s** (incl. `test_cinematic_phase_g5.py` e testes OAuth).
+  - `node tests/frontend/test_event_presentation.mjs`: **21 passed in 54ms**.
+  - `node --check` (`music-harmonic.js`, `cortex-living-mind.js`, `event-presentation.js`), `git diff --check`, `git diff --name-only OROS_DESIGN_SPEC/`: exit 0.
+- Target files: backend/views.py, backend/urls.py, frontend/js/scenes/music-harmonic.js, frontend/js/scenes/cortex-living-mind.js, frontend/js/event-presentation.js, frontend/css/event-presentation.css, tests/events/test_cinematic_phase_g5.py, tests/frontend/test_event_presentation.mjs, docs/OROS_EVENTS_CINEMATIC_PHASE_G5_SPEC.md, docs/OROS_EVENTS_CINEMATIC_PHASE_G5.md
+- Next action: Reiniciar `oros-server`, dar `Ctrl+Shift+R` no navegador e aguardar homologação visual/física de G1–G5; não iniciar G6 automaticamente.
+
+
+### OROS-20261222-007 — OROS Events Cinematic Phase G4 — Project Intelligence & Continuity
+- Status: in_progress (A CONFIRMAR)
+- Created: 2026-12-22T16:12:43-03:00
+- Updated: 2026-12-22T16:17:00-03:00
+- Objective: Integrar Blueprint V3, Pathfinder V1.1, Pulse V1.1 e Adaptive Journey ao Scene Registry reutilizando os contratos e o snapshot compartilhado da Phase E (sem iniciar G5)
+- Acceptance criteria:
+  - [x] `daily-tasks-blueprint.js`, `weekly-focus-pathfinder.js`, `progress-pulse.js` e `motivation-adaptive.js` registrados no `EventSceneManager` com `SceneScope`, tema dinâmico e renderização somente leitura
+  - [x] G1, G2, G3 e G4 mantidos como **A CONFIRMAR**; `OROS_DESIGN_SPEC/` intacto
+  - [ ] Aprovação visual humana em navegador (`1920x1080`)
+- Evidence:
+  - `node tests/frontend/test_event_presentation.mjs`: **19 passed**.
+  - `node --check`, `git diff --check`, `git diff --name-only OROS_DESIGN_SPEC/`: exit 0.
+- Target files: frontend/js/scenes/daily-tasks-blueprint.js, frontend/js/scenes/weekly-focus-pathfinder.js, frontend/js/scenes/progress-pulse.js, frontend/js/scenes/motivation-adaptive.js, frontend/js/event-presentation.js, frontend/css/event-presentation.css, tests/frontend/test_event_presentation.mjs, docs/OROS_EVENTS_CINEMATIC_PHASE_G4_SPEC.md, docs/OROS_EVENTS_CINEMATIC_PHASE_G4.md
+- Next action: Aguardar homologação visual humana de G1–G4; não iniciar G5 automaticamente.
+
+
+### OROS-20261222-006 — OROS Events Cinematic Phase G3 — Relay V3 & Chronos V1.1
+- Status: in_progress (A CONFIRMAR)
+- Created: 2026-12-22T16:06:08-03:00
+- Updated: 2026-12-22T16:09:30-03:00
+- Objective: Integrar Email (Relay V3 Spatial Unfold) e Calendar (Chronos V1.1 Temporal Warp) no Scene Registry e consolidar granularidade/exclusão configurável de newsletters (sem iniciar G4)
+- Acceptance criteria:
+  - [x] `email-relay.js` e `calendar-chronos.js` registrados no `EventSceneManager` com `SceneScope`, tema dinâmico, sem mutações Gmail/Calendar e sem dados fictícios
+  - [x] `newsletter_item_presentations` (aditiva) + `POST /api/events/newsletters/confirm` com `item_id`, `evidence`, `state`, idempotência, isolamento por usuário e reconciliação do Relay sem recoleta Gmail
+  - [x] G1 e G2 mantidos como **A CONFIRMAR**; `OROS_DESIGN_SPEC/` intacto
+  - [ ] Aprovação visual humana em navegador (`1920x1080`)
+- Evidence:
+  - `tests/events/ tests/integrations/ tests/contracts/test_integrations.py`: **134 passed in 12s**.
+  - `node tests/frontend/test_event_presentation.mjs`: **15 passed**.
+  - `node --check` e `git diff --check`: exit 0.
+- Target files: backend/integrations/newsletters.py, backend/events/event_runner.py, backend/views.py, frontend/js/scenes/email-relay.js, frontend/js/scenes/calendar-chronos.js, frontend/js/event-presentation.js, frontend/css/event-presentation.css, tests/events/test_cinematic_phase_g3.py, tests/frontend/test_event_presentation.mjs, docs/OROS_EVENTS_CINEMATIC_PHASE_G3_SPEC.md, docs/OROS_EVENTS_CINEMATIC_PHASE_G3.md
+- Next action: Aguardar homologação visual humana de G1, G2 e G3; não iniciar G4 automaticamente.
+
+
+### OROS-20261222-005 — OROS Events Cinematic Phase G2 — Editorial & Radar Nexus + Quantum
+- Status: in_progress (A CONFIRMAR)
+- Created: 2026-12-22T15:54:00-03:00
+- Updated: 2026-12-22T16:02:00-03:00
+- Objective: Integrar News (Editorial) e Technology (Radar Nexus + Quantum) no Scene Registry com dados reais, mapeamento determinístico de efeitos, confirmação persistente de newsletters e CSS isolado (sem iniciar G3)
+- Acceptance criteria:
+  - [x] `news-editorial.js` e `technology-radar.js` registrados no `EventSceneManager` com `SceneScope`, validação segura de URLs, sem autoplay demo e sem URLs Unsplash
+  - [x] `POST /api/events/newsletters/confirm` valida `execution_id` + `message_id` real e persiste `presented` de forma idempotente (zero mutações Gmail)
+  - [x] Protótipos `OROS_DESIGN_SPEC/` intactos
+  - [ ] Aprovação visual humana em navegador (`1920x1080`)
+- Evidence:
+  - `node tests/frontend/test_event_presentation.mjs`: **13 passed**.
+  - `tests/events/ tests/integrations/ tests/contracts/test_integrations.py`: **130 passed**.
+  - `node --check` e `git diff --check`: exit 0.
+- Target files: frontend/js/scenes/news-editorial.js, frontend/js/scenes/technology-radar.js, frontend/js/event-presentation.js, frontend/css/event-presentation.css, backend/views.py, backend/urls.py, tests/frontend/test_event_presentation.mjs, tests/events/test_cinematic_phase_g2.py, docs/OROS_EVENTS_CINEMATIC_PHASE_G2_SPEC.md, docs/OROS_EVENTS_CINEMATIC_PHASE_G2.md
+- Next action: Aguardar validação/aprovação visual do usuário para Editorial e Radar Nexus; não iniciar G3 automaticamente.
+
+
+### OROS-20261222-004 — OROS Events Cinematic Phase G1 — Horizon V1.1 & Atmosphere V2.1
+- Status: in_progress (A CONFIRMAR)
+- Created: 2026-12-22T15:21:50-03:00
+- Updated: 2026-12-22T15:32:00-03:00
+- Objective: Integrar Welcome (Horizon V1.1) e Weather (Atmosphere V2.1) no Scene Registry com dados reais, SceneScope e CSS isolado (sem iniciar G2)
+- Acceptance criteria:
+  - [x] `welcome-horizon.js` e `weather-atmosphere.js` registrados no `EventSceneManager` com `SceneScope`, tema dinâmico e sem dados simulados
+  - [x] Protótipos `OROS_DESIGN_SPEC/` intactos (`git diff --name-only OROS_DESIGN_SPEC/` vazio)
+  - [x] Testes Node (11 passed) e Python (128 passed) aprovados
+  - [ ] Aprovação visual humana em navegador (`1920x1080`)
+- Evidence:
+  - `node tests/frontend/test_event_presentation.mjs`: **11 passed**.
+  - `tests/events/ tests/integrations/ tests/contracts/test_integrations.py`: **128 passed in 12s**; `git diff --check`: exit 0.
+- Target files: frontend/js/scenes/welcome-horizon.js, frontend/js/scenes/weather-atmosphere.js, frontend/js/event-presentation.js, frontend/css/event-presentation.css, tests/frontend/test_event_presentation.mjs, docs/OROS_EVENTS_CINEMATIC_PHASE_G1_SPEC.md, docs/OROS_EVENTS_CINEMATIC_PHASE_G1.md
+- Next action: Aguardar validação/aprovação visual do usuário para Horizon e Atmosphere; não iniciar G2 automaticamente.
+
+
+### OROS-20261222-003 — OROS Events Cinematic Phase G0 — Presentation Shell & Cinematic Foundation
+- Status: in_progress
+- Created: 2026-12-22T15:12:38-03:00
+- Updated: 2026-12-22T15:25:00-03:00
+- Objective: Consolidar Scene Registry (12 módulos), SceneScope cleanup, NarrationSync, tema dinâmico, auditoria dos 14 protótipos OROS_DESIGN_SPEC e segurança da execução individual (sem iniciar G1)
+- Acceptance criteria:
+  - [x] Inventário dos 14 arquivos `OROS_DESIGN_SPEC/` documentado em `OROS_EVENTS_CINEMATIC_PHASE_G0_SPEC.md` (0 edições nos protótipos)
+  - [x] `EventSceneManager` registra 12 módulos com `SceneScope` (rAF, timers, listeners, observers, subscriptions, canvas) e `updateTheme`/`refreshTheme`
+  - [x] `NarrationSync` distingue coleta, exibição, narração e conclusão/interrupção; `event_module_run` bloqueia `project_repos` via HTTP
+  - [ ] Inspeção visual em navegador (`playwright` ausente na `.venv`)
+- Evidence:
+  - `tests/events/ tests/integrations/ tests/contracts/test_integrations.py`: **128 passed in 12s**.
+  - `node tests/frontend/test_event_presentation.mjs`: **9 passed**; `node --check` e `git diff --check`: exit 0.
+- Target files: frontend/js/event-scene-manager.js, frontend/js/event-presentation.js, backend/views.py, tests/frontend/test_event_presentation.mjs, tests/events/test_cinematic_phase_g0.py, docs/OROS_EVENTS_CINEMATIC_PHASE_G0_SPEC.md, docs/OROS_EVENTS_CINEMATIC_PHASE_G0.md
+- Next action: Aguardar aprovação do usuário para iniciar Phase G1 (não iniciar automaticamente).
+
+
+### OROS-20261222-002 — OROS Events Cinematic Phase F — Real-time Intelligence & Operational Awareness
+- Status: in_progress
+- Created: 2026-12-22T14:53:12-03:00
+- Updated: 2026-12-22T15:05:00-03:00
+- Objective: Implementar botão flutuante Eventos por módulo (sem blackout de 2º monitor), Music (MPRIS + PipeWire 6-band FFT), Cortex (projeção operacional read-only) e consolidação residual F5 da Phase E
+- Acceptance criteria:
+  - [x] Botão flutuante Eventos permite executar cada módulo individualmente via `POST /api/events/modules/<id>/run` sem `PresentationWindow`/blackout
+  - [x] F1–F4: `MprisMediaBridge`, `register_music_controls` (`ExecutionGateway`), `MusicStreamSession` (PipeWire + `numpy` FFT 6 bandas, buffer limitado, lifecycle sob demanda) e `CortexProjectionService` (9 regiões, estados normalizados, sanitização, `revision`/`resync_required`)
+  - [x] F5: Classificação de checkpoints (`valid`, `age_exceeded`, `state_divergent`, `unverified`, `absent`)
+  - [ ] Validação física em sessão D-Bus/PipeWire local (pendente acesso local fora do Tailscale/sandbox)
+- Evidence:
+  - `tests/events/ tests/integrations/ tests/contracts/test_integrations.py`: **126 passed in 12s** (`timeout 180`, `faulthandler_timeout=30`).
+  - `node tests/frontend/test_event_presentation.mjs`: **7 passed**; `node --check frontend/js/event-presentation.js` e `git diff --check`: exit 0.
+- Target files: backend/integrations/music_mpris.py, backend/observability/cortex_projection.py, backend/events/event_runner.py, backend/events/project_intelligence.py, backend/app/bootstrap.py, backend/views.py, backend/urls.py, frontend/js/event-presentation.js, frontend/css/event-presentation.css, tests/events/test_cinematic_phase_f.py, docs/OROS_EVENTS_CINEMATIC_PHASE_F_SPEC.md, docs/OROS_EVENTS_CINEMATIC_PHASE_F.md
+- Next action: Validar player MPRIS e stream PipeWire em sessão física local quando disponível; não iniciar Phase G automaticamente.
+
+
+### OROS-20261222-001 — OROS Events Cinematic Phase E — Project Intelligence & Continuity
+- Status: in_progress
+- Created: 2026-12-22T14:01:36-03:00
+- Updated: 2026-12-22T14:50:00-03:00
+- Objective: Implementar inteligência de projetos determinística e continuidade compartilhada para Daily Tasks, Weekly Focus, Progress e Motivation (E0–E6)
+- Acceptance criteria:
+  - [x] E0–E5: Snapshot compartilhado sem deadlock, Blueprint (arquitetura vs dependências + ciclos), Pathfinder (marcos + progresso honesto), Pulse (Git read-only + timezone + deduplicação), Adaptive Journey (checkpoints + bloqueios + próxima ação determinística)
+  - [x] E6: Persistência SQLite de estados de newsletter (`collected`, `selected`, `presented`, `interrupted`) com exclusão do Relay apenas quando `presented`
+  - [x] Testes focados Phase E + regressão Phases B/C/D + Presentation Controller sem chamadas LLM (`tokens_used == 0`)
+- Evidence:
+  - `tests/events/`: **46 passed in 7.47s** (`timeout 180`, `faulthandler_timeout=30`).
+  - `tests/events/ tests/integrations/ tests/contracts/test_integrations.py`: **121 passed in 11s**.
+  - `node tests/frontend/test_event_presentation.mjs`: **7 passed**; `git diff --check`: exit 0.
+- Target files: backend/events/project_intelligence.py, backend/events/event_runner.py, backend/integrations/newsletters.py, backend/integrations/google_flows.py, tests/events/test_cinematic_phase_e.py, docs/OROS_EVENTS_CINEMATIC_PHASE_E_SPEC.md, docs/OROS_EVENTS_CINEMATIC_PHASE_E.md
+- Next action: Manter Phases C/D abertas para aceitação visual e OAuth/Open-Meteo ao vivo; não iniciar Phase F automaticamente.
+
+
+### OROS-20261221-007 — OROS Events Cinematic Phase D — Weather, Gmail e Calendar providers
+- Status: blocked
+- Created: 2026-12-21T18:23:39-03:00
+- Updated: 2026-12-22T14:00:00-03:00
+- Objective: OROS Events Cinematic Phase D — Weather, Gmail e Calendar providers (D-HOTFIX-01 aplicado)
+- Acceptance criteria:
+  - [ ] D1 weather/locality contract, provider config, caching and WMO normalization
+  - [ ] D2 least-privilege granular Google auth, endpoint status and setup guide
+  - [ ] D3 shared Gmail collection distributes safely to News, Technology and Relay
+  - [ ] D4 normalized Calendar reading, availability and authorized write tools
+  - [ ] D5 quotas, cache, timeout, observability and focused regression evidence
+- Progress:
+  - D1–D5 initial implementation report/spec written; Weather city/coordinates/timezone/units, granular OAuth, shared per-event Gmail, normalized Calendar and approved gateway writes added. Phase D stays open for real provider consent/acceptance.
+  - Config → Contas now accepts Google OAuth Client ID/Client Secret and account; OAuth client values are stored through existing encrypted CredentialManager and are never returned. Blank credential fields preserve prior values; DB values take precedence over env fallback.
+  - Fixed Google Workspace styling in Config → Contas by applying existing panel/field/button classes and scoped responsive styles; root cause was bare markup with no OROS control classes.
+  - Fixed both Config → Contas surfaces: Google Workspace and integration/provider settings now use design-system fields/buttons, scoped layouts and responsive status cards. Save action gives visible saving/success/error feedback.
+  - Fixed reported invalid_integration_settings workflow: Config PATCH now sends only changed fields; backend returns safe failing-field key; UI maps it to label. Save feedback remains visible, OAuth secret omitted from errors.
+  - D-HOTFIX-01: Fixed `google_oauth_client_settings` 2-tuple unpacking in `google_flows.service`, wired resolved `client_id` into `WorkspaceUsage`, fixed `connect()` 4-service selection limit, added `gmail_write` status in `configuration()`, returned `not_configured` when client credentials are absent, added `trash`/`untrash` to `register_gmail_writes` (approval-gated, no permanent delete), and isolated `USER_PREFS_FILE` in `test_event_runner.py`.
+- Evidence:
+  - Final evidence: 74 passed, 1 deselected; Python compile, JS syntax, Node presentation test, and diff check pass. External request count 0; LLM calls 0.
+  - Account/OAuth focused tests: 31 passed, 1 deselected; Python compile, JS syntax and git diff --check passed. Browser smoke attempted but Chromium launch blocked by sandbox crashpad permission.
+  - node --check frontend/js/google-config.js and git diff --check pass; browser visual check remains unavailable because Chromium launch is denied by sandbox crashpad permissions.
+  - 11 focused account/Phase D tests passed; node --check and git diff --check passed. Computer-use/browser host unavailable, so no live visual capture.
+  - Account/Phase D tests 11 passed; JS syntax, backend compile, diff check pass.
+  - D-HOTFIX-01: `.venv/bin/python -m pytest tests/events/ tests/integrations/ tests/contracts/test_integrations.py -q` -> 115 passed (including 5 new hotfix tests + trash/untrash parametrization); `node tests/frontend/test_event_presentation.mjs` -> 7 passed; `node --check frontend/js/google-config.js` -> OK; `git diff --check` -> OK.
+- Blockers:
+  - Google Cloud client and human consent absent; no real Gmail/Calendar provider validation. Phase C presented-message persistence remains absent. curl_cffi still prevents OAuth view test collection.
+  - No Google Cloud setup/consent or real Open-Meteo location/provider validation. Persistent presented newsletter IDs absent. curl_cffi declared but absent from interpreter; belongs to concurrent Spector dependency set.
+- Target files: backend/integrations/weather.py, backend/integrations/google_workspace.py, backend/integrations/google_flows.py, backend/integrations/calendar_sync.py, backend/events/event_runner.py, backend/contracts/integrations.py, backend/user_prefs.py, frontend/js/store.js, backend/integrations/accounts.py, frontend/js/google-config.js, tests/integrations/test_phase_d_contracts.py, docs/OROS_EVENTS_CINEMATIC_PHASE_D.md, docs/OROS_EVENTS_CINEMATIC_PHASE_D_SPEC.md, docs/OROS_GOOGLE_OAUTH_SETUP.md, tests/integrations/test_accounts.py, frontend/css/modules.css
+- Next action: Synchronize project dependency environment, then rerun excluded OAuth view and continue with human-authorized Google/Weather acceptance; do not start Phase E.
+### OROS-20261221-006 — OROS Events Cinematic Phase C — implementar C1–C6 consolidados
+- Status: in_progress
+- Created: 2026-12-21T17:55:11-03:00
+- Updated: 2026-12-21T18:20:06-03:00
+- Objective: OROS Events Cinematic Phase C — implementar C1–C6 consolidados
+- Acceptance criteria:
+  - [ ] C1–C6 implementados sem Gmail real, preservando Phase B e sequência
+  - [x] testes focados e documentação/spec atualizados; Phase D não iniciada
+- Progress:
+  - C1–C6 implementados e reportados; C6 permanece sem coleta real, conforme escopo, e Phase D não iniciada.
+  - Focused implementation and tests complete; acceptance remains open for unavailable project/checkpoint context and Phase D Gmail functionality.
+  - C1–C6 changes plus contract fixtures and reports recorded. Acceptance stays open for the documented context/Phase D gaps; no Phase D work.
+- Evidence:
+  - 45 Python passed, 1 excluded; 2 Node passed; git diff --check pending final
+  - DJANGO_SECRET_KEY=evt_phase_c_final python -m pytest ...: 45 passed, 1 deselected; node --test ...: 2 passed; git diff --check passed
+  - Final focused: 45 Python passed/1 deselected (curl_cffi blocker); 2 Node test files passed; 10 Phase C fixture tests passed; git diff --check passed
+- Blockers:
+  - Reliable checkpoint/project-resumption evidence is unavailable from current backend fields; shared real Gmail collection, persisted presented-message tracking and Relay filtering are Phase D.
+- Target files: backend/events/event_runner.py, backend/integrations/newsletters.py, backend/events/rss_source.py, backend/contracts/integrations.py, backend/user_prefs.py, tests/events/test_event_runner.py, tests/integrations/test_newsletters.py, tests/events/test_event_contracts.py, docs/OROS_EVENTS_CINEMATIC_PHASE_B.md
+- Next action: Review C1–C6 report and decide if Phase C should remain open pending richer context fields.
+### OROS-20261221-005 — OROS-EVT Phase B — consolidar contratos e fontes reais dos 12 módulos
+- Status: in_progress
+- Created: 2026-12-21T17:12:52-03:00
+- Updated: 2026-12-21T17:20:17-03:00
+- Objective: OROS-EVT Phase B — consolidar contratos e fontes reais dos 12 módulos
+- Acceptance criteria:
+  - [ ] Contratos extensivos preservam PresentationPayload v1 e estados específicos
+  - [ ] Todos os 12 módulos e Cortex têm matriz de fonte, campos, estados e interface JS documentada
+  - [ ] Testes de contratos, serialização e EventRunner passam sem provider simulado
+- Progress:
+  - Planejamento: contract v1 additive, provider-state normalization, frontend fallback, docs/Phase A correction and focused tests. Baseline focused suite: 34 passed, 1 failed during Django URL import because  is missing from the current Python environment; the failure entered Spector, outside this task.
+- Evidence:
+  - DJANGO_SECRET_KEY=evt_phase_b_baseline python -m pytest -o addopts='' -q tests/events/test_event_runner.py tests/integrations/test_google_flows.py tests/integrations/test_weather.py tests/integrations/test_technology_sources.py: 34 passed, 1 failed (missing curl_cffi while importing Spector URLs).
+- Target files: backend/contracts/event_execution.py:79-110, backend/contracts/event_execution.py, backend/events/event_runner.py, backend/integrations/google_flows.py, frontend/js/event-presentation.js, tests/events/test_event_contracts.py, tests/events/test_event_runner.py, tests/integrations/test_google_flows.py, tests/frontend/test_event_presentation.mjs, docs/OROS_EVENTS_CINEMATIC_PHASE_A.md, docs/OROS_EVENTS_CINEMATIC_PHASE_B.md, .session-manager/TASKS.md, .session-manager/SESSION.md
+- Next action: Implement additive status/completeness metadata and source normalization, correct Phase A inventory, then run focused contract and EventRunner regression.
+### OROS-20261221-003 — SPECTOR Refactor Fase 2: Refatoração Backend (S1–S7, S9)
+- Status: in_progress
+- Created: 2026-12-21T11:05:00-03:00
+- Updated: 2026-12-22T11:19:00-03:00
+- Objective: Refatorar o backend de coleta e Business Opportunity Intelligence do SPECTOR com Google Places API (New) free-tier + controlador Zero-Cost, coleta 100% determinística (sem IA) via `browser-use==0.13.11` (versão fixada, sem upgrade), 4 dimensões de inteligência, Pain Intelligence, Opportunity Score, Service Catalog, Pricing Engine e Commercial Strategy — preservando a stack WhatsApp intacta para integração futura.
+- Acceptance criteria:
+  - [x] S1: Extrair helpers compartilhados de `enrichment.py` (CNPJ/UF/URL) para `business/normalization.py`, desacoplar buscadores redundantes do pipeline BI preservando stack WhatsApp intacta e criar migração puramente aditiva `v030_spector_opportunity_intelligence.py` sem alterar `v006`–`v029` nem `backend/research_runtime/*`
+  - [x] S2: Estender Google Places Zero-Cost (`place_details`, `search_nearby`, `enterprise_atmosphere` reviews), atualizar fallback/enabled_sources defaults, `reconciliation.py` (`block_on_discrepancy`), `sku_catalog.yaml`, confiabilidades de novas fontes em `business/evidence.py` (mantendo persistência ToS-safe) e religar `_bi_runtime()` ao `GooglePlacesDiscoveryProvider`
+  - [x] S3: Integrar `browser-use==0.13.11` determinístico (sem IA, Chromium local via `BrowserSession` + `BrowserProfile` sem extensões) + `httpx + bs4` em modo híbrido (`httpx_first`), conectado como fallback preguiçoso do `GooglePlacesProvider`, com benchmark comparativo documentado em `docs/spector/S3_COLLECTOR_BENCHMARK.md`
+  - [x] S4: Unificar as 4 dimensões (Digital, Customer, Economic via BrasilAPI/CNPJ local, Competitive) no `ResearchController` + `OpportunitySufficiencyGate` determinístico
+  - [x] S5: Implementar Pain Intelligence e `EvidenceValidator` determinístico (deduplicação multi-fonte, viés de plataforma, 8 critérios e problemas fora do portfólio)
+  - [x] S6: Implementar `ServiceCatalogRegistry` declarativo (12 domínios) + `QualifiedOpportunityEngine` determinístico (0 tokens LLM, separação fato/hipótese, exclusão fora do portfólio, consolidação de sobreposições) + `Opportunity Score` configurável com cap de baixa confiança
+  - [x] S7: Implementar `PricingEngine` determinístico em `Decimal` (`cost / (1 - margin - tax)`, `pending_configuration` sem valores padrão inventados, validação de domínio) + persistência `v030` (`spector_opportunity_dossier`) + contrato SSE (`pricing.updated`) e campos aditivos do dossiê *(Estratégia Comercial LLM opcional / homologação live Google Places permanecem fora desta rodada determinística)*
+  - [x] S9: Suite de testes unitários/integração/e2e (`136/136`) + benchmark exploratório offline 15 empresas Catalão–GO + consolidação residual gap-driven + **importação real BigQuery Catalão–GO (`5205109`)** + **homologação real independente Browser Use `0.13.11`** + **homologação real Google Places API (New) `HTTP 200` (`spb_c8b26209293742bc`, `status="consumed"`, `1,21s` primeiro resultado, `948/950` disponíveis)** + **inspeção visual real Django+Chromium (`127.0.0.1:8794`)** concluídos (`0` tokens LLM, `0` vazamentos)
+- Target files: backend/spector/**, backend/app/bootstrap.py, backend/app/lifecycle.py, backend/urls.py, backend/config/schema.py, backend/config/defaults/default.yaml, backend/infrastructure/persistence/migrations/v030_spector_opportunity_intelligence.py, backend/infrastructure/persistence/migrations/__init__.py, pyproject.toml, scripts/benchmark_spector_s9.py, scripts/import_receita_cnpj.py, docs/spector/S9_BENCHMARK_REPORT.md, frontend/js/automations/plugins/spector.js, frontend/css/automations.css, frontend/js/views/config.js, tests/spector/**, tests/frontend/test_spector_ui_s8.mjs
+- Evidence:
+  - Checkpoint commit `6bb2d56` criado antes das edições da Fase 2.
+  - S1 + S2: **57 passed** (47s). S3: **62 passed** (50s). S4 + S5: **72 passed** (49s). S6 + S7: **82 passed** (50s). S8 + S9: **86 passed** (51s). S9 gap-driven: **92 passed** (50s). S9 BigQuery: **113 passed**. **Ativação Google Places + `GooglePlacesHTTPError` sanitizado: `136/136 passed` (`RC: 0`, `1m1s`)**.
+  - **Homologação real Google Places API (New) APROVADA (`2026-12-21T20:48Z`, `spb_c8b26209293742bc`, `107,57s`, `first_result_latency_ms=1208,39`, `0` BigQuery bytes delta, `0` tokens LLM, `no_aiza_leak=true`):**
+    - `gpr_38985f14c6564762` (`E967-44BC-B44D`, `text_search_enterprise`): **`status="consumed"`, `HTTP 200`**. Saldo `2026-12`: `consumed=1`, `uncertain=1` (403 anterior), `committed=2`, **`available=948/950`**, circuito fechado, `blocked_requests_count=0`.
+    - `text_search_ids_only` (`GP-ESS-TEXT-IDS`): `consumed=0`, `uncertain=1` (sonda 403 anterior, ilimitado/$0,00).
+    - Top 3 clínicas reais retornadas diretamente por `["google_places"]` (20 descobertas, 41 eventos SSE):
+      1. `Novva odonto Catalão` (`(64) 99916-4541`, `Av. João XXIII, 561 - São João, Catalão - GO, 75701-485`) — `web_development`, score `72.3`, `partial_economic_unknown`, `pending_configuration`.
+      2. `Vitória Clínica Odontológica - Dentista em Catalão` (`(64) 99307-0747`, `Av. Vinte de Agosto, 2110 - Centro, Catalão - GO, 75701-010`) — `web_development`, score `72.3`, `partial_economic_unknown`, `pending_configuration`.
+      3. `Clínica União Odontologia` (`(64) 3442-7005`, `Av. Vinte de Agosto, 1820 - 2° andar - St. Central, Catalão - GO, 75701-010`) — `insufficient_evidence`, `pending_configuration`.
+    - Screenshots reais atualizados (`spector_gp_live_discovery.png`, `spector_gp_live_config.png`): `Text Search Enterprise 2 / 950`, `Text Search — IDs Only 1 / ∞`, `Credencial presente`, `operator_declared_exclusive`, `pending_configuration`, sem vazamento.
+  - **Correção de qualidade pós-homologação S9 (Frentes A/B/C/D, `0` chamadas Google Places, `0` tokens LLM):**
+    - **A — Geo + CNPJ:** `parse_city_state_from_address`, `extract_location_from_address_components`, `resolve_verified_location` (IBGE local `5205109`, sem sobrescrever conflitos), normalização de número por extenso em ruas (`20 de agosto`), `GooglePlacesProvider._item_to_candidate` preenchendo `city`/`state` (FieldMasks intactos), `cnpj_local.py` priorizando `address_number` + `multi-token` antes de `ATIVA` e preferindo `ATIVA` sobre `BAIXADA` apenas com `address_match` (preservando `ambiguous=True` sem endereço).
+    - **B — Presença digital (8 categorias):** `classify_digital_url` em `normalization.py` separa `official_website`, `social_network`, `business_directory` (incl. `assistenciamedica.com.br`), `marketplace`, `link_aggregator`, `booking_platform`, `commercial_profile` e `unknown_url`; URLs de terceiros preservadas em `third_party_presence`/`social_profiles`, nunca `professional_site=verified` nem falso `ABSENCE_CONFIRMED`; validação de identidade de domínio em `ResearchController`.
+    - **C — Orçamento e cache:** `login_wall_required` fail-closed em `classify_page_access`, cache URL em `HybridMultiSourceCollector`, cache de busca + `entity_budget_seconds=12.0` em `WebEnrichmentEngine`, `SearchConnector(timeout=6.0)` em `views.py`, `entity_budget_seconds=35.0` + `social_source_timeout_seconds=10.0` + `ThreadPoolExecutor(max_workers=2)` + `latency_ms` em `ResearchController` (preservando `page_ready_timeout_seconds=15.0` do Browser Use).
+    - **D — Replay real 3 clínicas Catalão–GO (`ledger 3→3`, `0,422s` offline, `0` Google Places, `0` LLM):**
+      - `Novva odonto Catalão`: `null/null` → `Catalão/GO (5205109)`, `NOT_FOUND` → `26.698.453/0001-27` (`INAPTA`, capital `R$ 88.800,00`), `assistenciamedica.com.br` → `business_directory`, maturidade `65.8 → 2.0`, `web_development` → **`blocked_registration`**.
+      - `Vitória Clínica Odontológica`: `null/null` → `Catalão/GO (5205109)`, `NOT_FOUND` → `55.116.442/0001-90` (`ATIVA`, capital `R$ 200.000,00`), `instagram.com/...` → `social_network`, maturidade `58.5 → 2.0`, `web_development` → `insufficient_evidence`.
+      - `Clínica União Odontologia`: `null/null` → `Catalão/GO (5205109)`, `NOT_FOUND` → `39.432.071/0001-07` (`ATIVA`, capital `R$ 10.000,00`), maturidade `6.0 → 0.0`, `insufficient_evidence`.
+    - Regressões adicionadas em `tests/spector/test_s9_post_homologation_quality.py` (suíte consolidada: **141 testes**).
+  - **Tentativa anterior (histórico, `2026-12-21T20:11Z`, `spb_f6abc70265a44e27`):** havia retornado `HTTP 403 (ACCESS_DENIED)` (sonda `gpr_6cd18492c5f44bec`), caindo em fallback automático `browser_use_maps` (3 clínicas descobertas, 34 SSE). Resolvido pelo operador no GCP antes da rodada `spb_c8b26209293742bc`.
+  - **Preflight Google Places (read-only, gates intactos):** credencial nativa `cred-12ab3978-e6be-4267-bcd4-e7675a0e30fc` ativa e reconhecida (`active_key_present=True`, nunca exposta); `enabled=True`, `licensing_authorized=False`, `billing_account_ref="default-zero-cost"` (placeholder não vinculado a Billing Account ID real), `mode="zero_cost"`, `allow_paid_overage=False`, `auto_fetch_photos=False`, `auto_fetch_reviews=False`, 15 SKUs verificados em `2026-12-14` com consumo `0/0/0`, 5 serviços adjacentes desabilitados. Teste de bloqueio confirmou `used_google_places=False`, `blocked_reason="google_places_disabled_or_unlicensed"`, **0 chamadas externas**.
+  - **Homologação real independente Browser Use `0.13.11` (`/usr/bin/chromium`, 0 tokens LLM, 0 queries BigQuery):**
+    - `ILUMINARE MATERIAIS ELETRICOS LTDA` (`https://iluminarecatalao.com.br`): HTTP `200` (`4,119s`), 1 email, 1 telefone, 5 links WhatsApp, `professional_site=verified`, `business_whatsapp=verified`, `cnpj_status=CONFLICTING` (rejeitado por ambiguidade), `digital_maturity_score=69,2`, `pricing_status=pending_configuration`.
+    - `APICE ICAMENTOS E TRANSPORTES LTDA` (`https://apiceguindastes.com.br`): HTTP `200` (`12,76s`), 1 email, 3 telefones, `instagram`/`facebook` consultados, `digital_maturity_score=68,8`, 2 oportunidades (`seo_performance`, `web_development`), `commercial_readiness=partial_economic_unknown`, `pricing_status=pending_configuration`.
+    - `PLATAFORMAS SUDESTE LTDA` (`https://plataformassudeste.com.br`): HTTP `200` (`3,421s`), 1 email, 2 telefones, 1 WhatsApp, `cnpj_matched=30.709.395/0001-67` (`VERIFIED` via `LocalCNPJIndex`), `share_capital_brl=300000.0`, `annual_revenue_status=unknown`, `automated_support=verified`, `digital_maturity_score=74,8`, 1 oportunidade (`seo_performance`), `commercial_readiness=ready`, `pricing_status=pending_configuration`.
+    - Anti-bot fail-closed real (`https://www.reclameaqui.com.br/`): `status="blocked"`, `latency_seconds=3,375s` (sem polling de 15s), `challenge_timeout_seconds=0.0`, `notes="captcha_or_anti_bot_detected"`, `0` tokens LLM.
+  - **Suíte completa `tests/spector`:** `271` coletados → **`190` passed, `20` failed, `61` errors** (todos os 61 erros são migration count drift `f04..f20` esperando 18 migrations; falhas em `test_operational_api.py`, `test_foundation.py`, `test_spector_free_providers.py`, etc. são pré-existentes; `0` regressões no escopo S1–S9 + BigQuery).
+  - **P1 — `curl_cffi`, falsos positivos anti-bot e Pain Intelligence (validado ao vivo):**
+    - `curl_cffi==0.17.1` confirmado ativo e preservado em `http_collector.py` (`CurlSession(impersonate=...)`, sem novas bibliotecas).
+    - **Causa raiz do falso positivo:** `_is_captcha_or_block` em `enrichment_engine.py` buscava `"captcha"` no HTML bruto (`html[:20_000]`), bloqueando páginas HTTP `200` reais do Reclame Aqui (`502 KB`) por causa de `"PUBLIC_RECAPTCHA_KEY_INVISIBLE"` dentro de `<script>` JSON. Corrigido com `classify_page_access(html, status_code=...)` que analisa `<title>` + texto visível (sem `<script>`/`<style>`) e diferencia `ok`, `access_denied`, `captcha_interactive` e `anti_bot_challenge` (shadowing da antiga `_is_captcha_or_block` também removido).
+    - **Browser Use `0.13.11`:** `page_ready_timeout_seconds=15.0` restaurado para carregamento condicional normal de JS/SPA (encerra imediatamente quando hidratado), enquanto `challenge_timeout_seconds=0.0` permanece **fail-closed imediato** diante de bloqueios Cloudflare/CAPTCHA confirmados (sem evasão de restrições). Timeout distinguido como `status="unavailable", notes="timeout"`.
+    - **Extração semântica Reclame Aqui + ciclos:** `_extract_reports()` extrai `<article>` com `[id^="complaint-title-"]` / `[id^="complaint-desc-"]` (sem PII/author_hash). `collectors/__init__.py` (PEP 562 lazy `__getattr__`), `hybrid_collector.py` e `research_controller.py` (`TYPE_CHECKING`) eliminaram ciclos standalone.
+    - **Homologação real (`0` tokens LLM):**
+      - `curl_cffi` (`HybridMultiSourceCollector`): `reclameaqui.com.br/empresa/mercado-livre/` → **`ok` (`200`, `0,615s`, `5` reclamações reais)**; `lista-reclamacoes/` → **`ok` (`200`, `0,44s`, `5` reclamações reais)**; `consumidor.gov.br` → **`ok` (`200`, `0,987s`)**; `iluminarecatalao.com.br` → **`ok` (`200`, `0,434s`)**.
+      - `DeterministicBrowserUseCollector` (Chromium): `reclameaqui.com.br/` → **`blocked` (`anti_bot_challenge`, `3,905s`, `challenge_timeout_seconds=0.0`)** (desafio Cloudflare real, fail-closed imediato).
+      - Observação de qualidade `PainIntelligenceEngine` *(corrigida no refinamento determinístico abaixo)*: na rodada P1 inicial, 1 reclamação de entrega/reembolso caía em `no_online_booking` (`36,9`).
+  - **Refinamento determinístico do `PainIntelligenceEngine` (0 tokens LLM, 0 novas deps):**
+    - `backend/spector/business/pain_intelligence.py`: `_PainTaxonomyEntry` evoluído com matching por fronteira de palavra (`_has_phrase`), `strong_phrases`, `context_groups` (`domínio × sinal`), `exclude_terms`, `override_phrases` e `segment_boost_terms` (mantendo `keywords` opcional por compatibilidade).
+    - **Domínios separados:** `order_delivery_tracking` (`logistics_orders`), `billing_payment_friction` (`payments_billing`), `refund_reimbursement_dispute` (`refunds`, `solvable=False`), `post_sales_returns_cancellation` (`post_sales`, `solvable=False`), `no_online_booking` (`scheduling`, exclui termos de entrega/pedido/reembolso salvo override explícito), `slow_response_support` (`customer_support`), `poor_communication_followup` (`communication`), `broken_digital_experience` (`digital_experience`) + fora do portfólio preservados.
+    - **Desconhecido explícito:** `PainIntelligenceReport` ganhou `unclassified_reports_count` e `unclassified_evidence_ids` (campos aditivos); `classify_pain_text()` exportado; `research_controller.py` passou `business_segment=segment_profile`.
+    - **Comparação real Reclame Aqui (6 trechos já coletados, 0 novas chamadas HTTP):** `no_online_booking` caiu de **1 falso positivo → 0**; agora detecta `order_delivery_tracking` (`3` relatos, `55.0` cap), `post_sales_returns_cancellation` (`2` relatos, `47.4`, `solvable=False`), `slow_response_support` (`1` relato, `36.9`) e `refund_reimbursement_dispute` (`1` relato, `36.9`, `solvable=False`).
+    - **Limitação observada:** `"entregou para um vizinho"` classificou em `order_delivery_tracking`, mas sem rating/flag `is_negative=True` não disparou o regex `_is_negative`, ficando fora dos clusters.
+  - **Verificação visual real Django (`127.0.0.1:8793`) + Chromium:** 6 endpoints HTTP `200` (`status`, `config`, `gp_quota`, `bq_status`, `bi_metrics`, `whatsapp_status`); 13/13 checks DOM aprovados; screenshots salvas em `spector_live_ui_discovery.png` e `spector_live_ui_config.png` (sem vazamento de chave; `pending_configuration`, `40890 reg. · 2026-06-01`, `Credencial presente`, `zero_cost`, `licensing_authorized` desmarcado). Observação UI: badge `Sandbox: unknown` na aba `Configuração` é deliberado no GET offline (evita chamar Cloud Billing API em cada polling), e o card `Spector` na grade `Automações` aparece inicialmente `DESATIVADO` antes de `refreshAll()`.
+  - S9 Residual (BigQuery Final Consolidation — **importação real homologada em `oros-data`**):
+    - **Ciclo de importação corrigido:** `backend/spector/providers/__init__.py` (PEP 562 lazy `__getattr__`) e `research_controller.py` (`TYPE_CHECKING` + auto-attach de `LocalCNPJIndex` após `regional_feeder`). Todos os 4 imports standalone saem com exit 0.
+    - **Resolver oficial IBGE local:** `backend/spector/providers/ibge_municipality.py` + `backend/spector/providers/data/ibge_municipios.json` (**5.571 municípios** oficiais; `"Catalao"/"GO"` → `5205109 / Catalão`), sem adivinhação.
+    - **Concorrência & runtime:** `cnpj_local.py` (`_REGION_WRITE_LOCK` + `fcntl.flock` em `<db>.lock`); `bigquery_cnpj.py` (guard `_INFLIGHT_IMPORTS` contra importações duplicadas simultâneas, `X-Goog-User-Project` em chamadas BQ, `cloudbilling.googleapis.com` **sem** `X-Goog-User-Project`, partições `YYYYMM`/`YYYYMMDD`, dry-run via `POST /projects/{p}/jobs`, polling assíncrono `jobComplete` + `location`, `jobs.get` stats, `list_recent_project_jobs` e descoberta RLS de competência livre); `views.py` (`_make_regional_cnpj_feeder()` conectado ao `_bi_runtime()`, tornando `auto_prepare_region` funcional, + resolução IBGE em `estimate`/`import`).
+    - **Configuração persistida (`data/database/oros.sqlite3`):** `spector.bigquery.{enabled=true, project_id="oros-data", credentials_path="", sandbox_only=true, allow_paid_queries=false}`; `spector.google_places.licensing_authorized=false` intacto.
+    - **Auditoria real Zero-Cost & Importação real Catalão–GO (`5205109`):**
+      - Autenticação: `adc_available` (`project_id="oros-data"`).
+      - Financeiro via ADC (`cloudbilling.googleapis.com`): `billingEnabled: false` → **`billing_state="sandbox"`**.
+      - `maximumBytesBilled=0` real: HTTP `400` (`10485760 or higher required`); `10485760` (10 MiB): HTTP `200` (`10485760` B).
+      - Competência comum livre mais recente (RLS BD Pro ativo): **`2026-06-01`** (`lag_note`: `newest_restricted_bd_pro:2026-12-01->using_free:2026-06-01`).
+      - Tamanho lógico da partição `202606`: `empresas=5.747.638.769` B, `estabelecimentos=15.674.954.728` B.
+      - Importação real (`job_9vk4ae_c-m6_TEbq5Ek3Kh1tD9Eb`, `US`, `41,677s`): **`40.890` estabelecimentos**, **`0` rejeitados**, **`40.890` `cnpj14` distintos (100% unicidade)**, SQLite **`45.809.664` bytes (~43,7 MiB)**, **`0` tokens LLM**.
+      - Consumo / incerteza honestos: sob RLS, o BigQuery omitiu `totalBytesProcessed`/`totalBytesBilled` mesmo em `jobs.get` e `jobs.list`; o controlador manteve **`15.556.673.536` B (~14,5 GiB)** em `uncertain_bytes` (probes + import), saldo conservador restante **`974.003.791.462` B (~907,1 GiB)**, `billed_bytes=0`.
+      - Resolução real local: `ORAL PRIME ODONTOLOGIA` (`Catalão/GO`, sem CNPJ prévio) → **`matched=True`, `cnpj=67.183.733/0001-80`, `source=bigquery_basedosdados`, `0` tokens LLM**; `FAGUNDES MINERACAO` → **`ambiguous=True` (rejeitado corretamente)**.
+      - Reutilização local: 2ª chamada retornou `status="reused_local"` em **`0,0005s`**, **`0` bytes**, **`0` queries BQ**.
+      - API Django real: `GET /api/spector/bigquery/status` HTTP `200` com `records_count=40890`, `competencia="2026-06-01"`, `ibge_count=5571`, sem vazamento de credenciais (`secret_leak_check=false`).
+    - **Testes:** `test_s9_bigquery_integration.py` (**17/17 passed**), suíte consolidada S1–S9 + BigQuery (**113 passed** após fix de mock cap `524288` em `INFORMATION_SCHEMA.PARTITIONS`), `node --check` + `test_spector_ui_s8.mjs` (**OK**), `git diff --check` (**exit 0**).
+    - **Causas comprovadas das 3 falhas pré-existentes em `test_operational_api.py`:** (1) `default.yaml:252` define `spector.enabled: true` (teste espera `False`); (2) idem em `overview` (`enabled: True` vs `False`); (3) `backend/remote_access.py:70-89` (`RemoteAccessMiddleware`) retorna `401` para `REMOTE_ADDR="192.168.1.99"` antes de `_local_only()` retornar `403`. Expectativas de segurança preservadas.
+  - S9 Residual (Deterministic Gap-Driven Research):
+    - Matriz declarativa de 11 lacunas (`GAP_SOURCE_MATRIX`, `SourceExecutionLog`) integrada em `research_controller.py`, com `cnpj_local` primeiro, `web_enrichment` pulado quando `website`/`contacts`/`cnpj` já resolvidos, `cnpj_remote_api` bloqueada sem CNPJ válido, `lighthouse_local` degradando honestamente para `quick_scanner` e `investigation_trace` emitido no SSE `intelligence.updated` e `dossier["intelligence"]`.
+    - Proveniência unificada (`PROVENANCE_FAMILIES`, `provenance_family_for`, `summarize_evidence_provenance`) em `evidence.py`/`schemas.py`: `cnpj_local`, `bigquery_basedosdados`, `brasilapi`, `minha_receita`, `cnpja`, `cnpj_ws` e `receitaws` compartilham `receita_federal` (sem inflar confiança nem satisfazer `ABSENCE_CONFIRMED` sozinhos).
+    - `LocalCNPJIndex`: `create_if_missing`, `open_existing`, `inspect_health` (read-only: `missing|empty|corrupt|available`) ligados a `_bi_runtime()` e `spector_config_payload()` via `spector.cnpj_local_path` (default `data/spector-cnpj-local.sqlite3`; atualmente `missing` em `data/`).
+    - Importador streaming RFB (`receita_importer.py` + `scripts/import_receita_cnpj.py`) com swap atômico e tabela oficial de municípios (código RFB, não IBGE), validado em fixture (zero download automático).
+    - `browser_use_collector.py`: removido polling de 15s em desafio Cloudflare (`challenge_timeout_seconds=0.0`, fail-closed imediato; `wait_settle_seconds=1.2` preservado).
+    - Bug real capturado pela suíte: `WebEnrichmentEngine.enrich_entity` ignorava `existing_attributes` para `ResolvedEntity` (descartando campos resolvidos por `cnpj_local`); corrigido em `enrichment_engine.py:470-484`.
+    - Benchmark offline S9 (`docs/spector/S9_BENCHMARK_REPORT.md`): `170,23 ms` → `155,17 ms` (fixture offline, não representa rede real), `sources_consulted=66`, `sources_skipped=4`, `fallbacks_executed=13`, `ambiguous_cnpj_count=0`, `early_stop_count=8/15`, `create_website_false_positives=0`, `duplicate_opportunities=0`, `llm_tokens=0`.
+    - Preflight live (`--mode live`): **exit 2 (fail-closed, 0 chamadas externas)**. Gates financeiros e de licenciamento intactos.
+- Next action: Configurar ADC/Service Account do projeto `OROS DATA` (`gcloud auth application-default login` ou `GOOGLE_APPLICATION_CREDENTIALS`), executar importação real controlada de Catalão–GO (`5205109`) fora do sandbox, revisar `licensing_authorized` e `billing_account_ref` do Google Places e executar homologação ao vivo.
+
+### OROS-20261221-004 — SPECTOR Refactor Fase 3: Experiência Comercial Frontend (S8)
+- Status: in_progress
+- Created: 2026-12-21T11:05:00-03:00
+- Updated: 2026-12-21T14:26:00-03:00
+- Objective: Reestruturar a experiência comercial do SPECTOR no SPA OROS (`spector.js`, `automations.css`, `config.js`) com 4 áreas (Descoberta, Oportunidades, Dossiê Comercial, Configuração), preservando WhatsApp conforme emenda da ADR-0009.
+- Acceptance criteria:
+  - [x] 4 áreas funcionais em `spector.js` (`discovery`, `opportunities`, `dossier`, `config`) com SSE real/reconexão idempotente (`after_seq`), estados honestos e preservação do pareamento WhatsApp QR
+  - [x] Dossiê Comercial completo: Identificação, Qualificação Econômica (sem estimativa por capital social), Diagnóstico & Pain Intelligence (8 critérios + matrix competitiva), Opportunity Intelligence (fatos vs hipóteses + fora do portfólio), Pricing (`pending_configuration` quando ausente, zero valores inventados)
+  - [x] Badges epistêmicos distintos (7 estados: `verified`, `hypothesis`, `estimated`, `not_detected`, `unknown`, `conflicting`, `absent`) e nota explícita de não calibração estatística dos scores
+  - [x] `config.js` atualizado com fontes reais (`google_places`, `browser_use_maps_fallback`, `cnpj_local`), status Browser Use `0.13.11` e inputs de precificação (`hourly_cost_brl`, `target_margin_rate`, `proportional_tax_rate`)
+  - [x] Verificação JS/ESM (`test_spector_ui_s8.mjs`) e captura visual headless Chromium do Dossiê Comercial
+  - [ ] Alinhamento opcional dos templates standalone legados (`backend/spector/dashboard.html`, `services.html`) e inspeção interativa no navegador conectado ao Django real
+- Target files: frontend/js/automations/plugins/spector.js, frontend/js/views/config.js, frontend/css/automations.css, tests/frontend/test_spector_ui_s8.mjs
+- Next action: Inspeção interativa no navegador real conectado ao servidor Django após homologação Google Places.
 
 ### OROS-20261221-001 — OROS integrations INT-00 shared foundation and incremental provider integrations
 - Status: in_progress
@@ -481,3 +776,20 @@
 - Next action: inspeção visual no navegador e validação em execução real com internet.
 
 - `SPECTOR-VAL-01` (F07 real, [F07_LIVE_VALIDATION.md](../docs/spector/F07_LIVE_VALIDATION.md)), `OROS-ADAPT-01–06` ([OROS-ADAPT-20261211.md](archive/OROS-ADAPT-20261211.md)), `VOICE-F01–F10` ([VOICE-A-20261211.md](archive/VOICE-A-20261211.md)), `OROS-UI-DASH-LAYOUT`, `OROS-UI-V2-01` e 51 tarefas anteriores em [TASKS-202612.md](archive/TASKS-202612.md).
+
+## OROS-20261221-005 — OROS Events Cinematic Phase B
+
+- **State:** Phase B implementation and focused validation complete; Phase C not started.
+- **Implemented:** Additive v1 module availability/completeness/schema fields; EventRunner state normalization and scene propagation; Google read-only provider state distinction; frontend compatibility fallback.
+- **Docs:** `docs/OROS_EVENTS_CINEMATIC_PHASE_B.md` inventories all twelve modules, prototype JS interfaces, current/future sources, update strategy, states, and contract example. Phase A inventory corrected by addendum.
+- **Validation:** Focused run: 37 Python passed, 1 excluded, and Node Presentation Controller test passed. The excluded CSRF callback test has an unrelated Spector URL import blocker because `curl_cffi` is unavailable; no dependency installed.
+- **Limits:** Music and Cortex lack verified unified production providers; several richer fields remain future work. No prototype visuals, event ordering, providers, or EVT-03 physical behavior changed.
+
+## OROS-20261221-006 — OROS Events Cinematic Phase C (C1–C6)
+
+- **State:** implementation and focused validation recorded; acceptance remains open for context fields without current backend source. Phase D not started.
+- **Implemented:** Dashboard operatorName preference sync and Welcome; shared multi-source NewsItem normalization/provenance/dedup; RSS metadata images/categories; deterministic Technology taxonomy; Motivation deterministic environments, eligible task/action, task dependency filter and per-execution snapshot reuse; fixture-only newsletter routing and Relay exclusion.
+- **Safety:** EventRunner does not access Gmail for Email/News/Technology in Phase C. No message mutation, OAuth, provider, LLM call, sequence or prototype change.
+- **Reports:** `docs/OROS_EVENTS_CINEMATIC_PHASE_C_SPEC.md`, `docs/OROS_EVENTS_CINEMATIC_PHASE_C.md`; Phase B has C6 correction.
+- **Validation:** 45 Python passed, 1 excluded; 2 Node passed; `git diff --check` passed. Exclusion: `test_connect_csrf_and_denied_callback` imports Spector and lacks `curl_cffi` in this environment.
+- **Open:** Reliable last-checkpoint/project-interruption evidence is unavailable; persistent presented-message tracking and real shared Gmail routing are Phase D. Visual approval remains user-owned.

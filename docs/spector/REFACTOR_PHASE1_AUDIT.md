@@ -10,8 +10,8 @@ Decisão arquitetural: [ADR-0009](../../.session-manager/decisions/0009-spector-
 
 | Ref | Decisão |
 | --- | --- |
-| **A1** | Remover na Fase 2 toda a camada legada de outreach/WhatsApp/campanhas/canais/conversas/aprovações/handoff/policies. O SPECTOR passa a ser exclusivamente um motor de **Business Opportunity Intelligence**. |
-| **A2** | Coleta **100% determinística (sem IA)** usando **`browser-use==0.13.14`** (versão fixada, sem upgrade, sobre Chromium local via `BrowserSession` + `BrowserProfile` + scripts Playwright/CDP) tanto para o fallback do Google Maps quando o Google Places atingir limites quanto para a investigação complementar multi-fonte. **LLM restrito exclusivamente ao `OpportunityEngine` e `CommercialStrategy`** (via `SpectorInference` → `InferenceRuntime`). |
+| **A1** | ~~Remover toda a camada legada de outreach/WhatsApp/campanhas~~ **Revisada em 2026-12-21:** preservar intacta a stack de WhatsApp (`services/spector-whatsapp-bridge/`, `scripts/start-spector-whatsapp.sh`, `data/spector-whatsapp-auth/`, `channels.py`, `conversations.py`, `policies.py`, `approvals.py`, `handoff.py`, `campaigns.py` e rotas `whatsapp/*`) para integração futura. Refatorar o backend de coleta de empresas e **Business Opportunity Intelligence**. |
+| **A2** | Coleta **100% determinística (sem IA)** usando **`browser-use==0.13.11`** (versão fixada, sem upgrade, sobre Chromium local via `BrowserSession` + `BrowserProfile` + scripts Playwright/CDP) tanto para o fallback do Google Maps quando o Google Places atingir limites quanto para a investigação complementar multi-fonte. **LLM restrito exclusivamente ao `OpportunityEngine` e `CommercialStrategy`** (via `SpectorInference` → `InferenceRuntime`). |
 | **A3** | Reestruturar **ambas** as superfícies de frontend na Fase 3: plugin SPA do OROS (`frontend/js/automations/plugins/spector.js`) **e** templates standalone (`backend/spector/dashboard.html`, `backend/spector/services.html`), além da limpeza de `frontend/js/views/config.js`. |
 | **A4** | Executar a Fase 1 (Auditoria Completa + registro no `/session-manager`) sem editar código de produção. |
 
@@ -28,7 +28,7 @@ Decisão arquitetural: [ADR-0009](../../.session-manager/decisions/0009-spector-
 - **Ambiente:**
   - Python `3.12.11` (`.venv`)
   - Binários presentes: `/usr/bin/chromium`, `/usr/bin/google-chrome-stable`, `/usr/bin/uv`
-  - `browser-use==0.13.14`: **ainda não declarado/instalado** em `pyproject.toml` / `.venv`
+  - `browser-use==0.13.11`: **ainda não declarado/instalado** em `pyproject.toml` / `.venv`
   - Opcionais ausentes em `.venv`: `duckdb`, `pyarrow`, `rapidfuzz`, `selectolax`, `trafilatura`, `playwright` (fallbacks Python puro/SQLite já existem onde aplicável)
 - **Baseline de testes:**
   - `tests/spector/google_places/`: **15 passed** (controlador Zero-Cost sólido e reaproveitável).
@@ -101,13 +101,12 @@ Decisão arquitetural: [ADR-0009](../../.session-manager/decisions/0009-spector-
 3. **Política de persistência (`business/evidence.py:45-53`, `repository.py:98`):** hoje `is_source_persistable("google_places", field)` retorna `False` para todos os campos exceto `place_id`, apagando atributos vindos do Google Places ao salvar. Na S2, manter dados brutos do Google Places ToS-safe (efêmeros / ancorados em `place_id`), mas permitir persistência limpa de sinais diagnósticos **derivados/agregados**, clusters de dor, scores e resumos de evidência.
 
 ### 4.3 Segurança de Migração (`v030_spector_opportunity_intelligence.py`)
+> **Atualização (2026-12-21):** como a stack de WhatsApp/campanhas foi preservada para integração futura, a migração `v030` é **puramente aditiva** (nenhuma tabela ou trigger legado é removido).
+
 - **Nunca** editar ou apagar migrações históricas já aplicadas (`v006`–`v018`, `v023`–`v026`).
 - Criar nova migração progressiva `v030` que:
-  1. Remove primeiro os triggers de imutabilidade/FK das tabelas legadas.
-  2. Remove as tabelas legadas de outreach/campanha em ordem reversa de FK (tratando `spector_lgpd_request`, que tem `ON DELETE RESTRICT` para `spector_contact`).
-  3. Cria as novas tabelas BI persistentes: `spector_investigation_session`, `spector_pain_report`, `spector_pain_cluster`, `spector_competitor_benchmark`, `spector_opportunity_dossier`.
-  4. Adiciona colunas estruturadas de precificação em `spector_service` (setup, mensalidade, ciclo/escopo).
-  5. Amplia a CHECK constraint de `spector_trace_span.stage` para os novos estágios BI.
+  1. Cria as novas tabelas BI persistentes: `spector_investigation_session`, `spector_pain_report`, `spector_pain_cluster`, `spector_competitor_benchmark`, `spector_opportunity_dossier`.
+  2. Adiciona colunas estruturadas de precificação em `spector_service` (setup min/max, mensalidade min/max, `target_pain_keys_json`).
 
 ### 4.4 Conformidade e Regras Epistêmicas
 - Respeitar permissões e termos de uso de cada plataforma (especialmente Google Maps, Reclame Aqui e redes sociais). **Nunca** contornar CAPTCHAs, bloqueios anti-bot ou login walls.
@@ -125,7 +124,7 @@ Decisão arquitetural: [ADR-0009](../../.session-manager/decisions/0009-spector-
 ### Fase 2 — Refatoração Backend (`S1–S7, S9`)
 - **S1 — Limpeza & Migração:** Extrair helpers de `enrichment.py` → remover buscadores redundantes e camada legada de outreach/WhatsApp/campanhas → limpar `bootstrap.py`, `lifecycle.py`, `urls.py`, `views.py`, `config` → criar `v030_spector_opportunity_intelligence.py`.
 - **S2 — Google Places Free-Tier & Hardening:** Implementar `place_details`, `search_nearby` e `enterprise_atmosphere` (`reviews`/`reviewSummary`); corrigir `sku_catalog.yaml:207`, `reconciliation.py`, `rate_limiter.py`, fallback defaults e política de persistência ToS-safe.
-- **S3 — `browser-use==0.13.14` Determinístico (sem IA):** Adicionar `browser-use==0.13.14` (versão fixada, sem upgrade) usando Chromium local (`BrowserSession` + `BrowserProfile` + Playwright/CDP) para: (a) fallback automático do Google Maps quando Google Places atingir limites/circuit breaker; (b) coletor único determinístico com perfis por segmento e orçamento rígido de passos/tempo/páginas (Site institucional, Google Maps reviews, Reclame Aqui, redes públicas, Consumidor.gov.br, Trustpilot/Tripadvisor, lojas de apps, concorrentes).
+- **S3 — `browser-use==0.13.11` Determinístico (sem IA):** Adicionar `browser-use==0.13.11` (versão fixada, sem upgrade) usando Chromium local (`BrowserSession` + `BrowserProfile` + Playwright/CDP) para: (a) fallback automático do Google Maps quando Google Places atingir limites/circuit breaker; (b) coletor único determinístico com perfis por segmento e orçamento rígido de passos/tempo/páginas (Site institucional, Google Maps reviews, Reclame Aqui, redes públicas, Consumidor.gov.br, Trustpilot/Tripadvisor, lojas de apps, concorrentes).
 - **S4 — 4 Dimensões de Inteligência & Sufficiency Gate:** Unificar Digital, Customer, Economic (BrasilAPI/CNPJ local) e Competitive no `ResearchController`, com `OpportunitySufficiencyGate` determinístico para parada antecipada.
 - **S5 — Pain Intelligence & `EvidenceValidator`:** Extração/normalização de relatos, deduplicação multi-fonte (`content_hash` + similaridade), ponderação de viés de plataformas de reclamação, avaliação nos 8 critérios (Frequência, Recência, Gravidade, Recorrência temporal, Corroboração, Resolução, Viabilidade tecnológica, Confiança) e classificação explícita de problemas fora do portfólio.
 - **S6 — Opportunity Engine + Service Catalog + Opportunity Score:** Análise assistida por LLM (`SpectorInference` + `build_untrusted_prompt_block`) ligando dores e lacunas → causas prováveis (com ressalva operacional) → soluções do `ServiceCatalog`, ranqueadas pelo `Opportunity Score` determinístico (pesos iniciais: 20/20/10/20/20/10).
@@ -137,4 +136,4 @@ Decisão arquitetural: [ADR-0009](../../.session-manager/decisions/0009-spector-
 - Reestruturar **ambas** as superfícies (`frontend/js/automations/plugins/spector.js` + `backend/spector/dashboard.html` & `backend/spector/services.html`) com destaque para:
   - **Seção 7 — Dossiê Comercial (Resultado final de uma investigação):** cabeçalho (empresa, segmento/cidade, prioridade), Oportunidade (0–100 + breakdown ponderado da Seção 6), Maturidade Digital (0–100), Evidências, Perfil Econômico (Capital Social, Faturamento Anual "Não confirmado" quando ausente, Estrutura), Principais Dores com contagem de relatos, Diagnóstico com ressalva explícita de confirmação operacional, Solução Recomendada, Implantação / Mensalidade / Potencial 1º Ano e Estratégia de Abordagem.
   - **Seção 4 — Pain Intelligence (Classificação das dores):** cards de resumo (`Relatos analisados`, `Relatos negativos`, `Dores identificadas`), distribuição dos principais problemas, origem das evidências por plataforma, tabela de avaliação nos 8 critérios, indicadores de deduplicação/corroboração e marcação de problemas fora do portfólio.
-  - **Complementos:** matriz de Benchmark Competitivo (Seção 5) com estados `Verificado` / `Ausente` / `Desconhecido` e badge vivo de status da cota Google Places Zero-Cost / fallback determinístico `browser-use 0.13.14` no cabeçalho.
+  - **Complementos:** matriz de Benchmark Competitivo (Seção 5) com estados `Verificado` / `Ausente` / `Desconhecido` e badge vivo de status da cota Google Places Zero-Cost / fallback determinístico `browser-use 0.13.11` no cabeçalho.

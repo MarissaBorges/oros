@@ -47,3 +47,7 @@ Data: 2026-12-20. Esta entrega não conclui OROS-EVT nem a EVT-03. As pendência
 1. Fase B começa por Welcome, conectando `dashboardConfig.operatorName` existente, e News/Technology; Weather somente após confirmação de provider/contrato disponível. Implementar cada módulo contra seu HTML de referência, com preview usando o mesmo renderizador.
 2. E-mail e Calendar aguardam integração autorizada; não construir telas com conteúdo substituto.
 3. Fases C–E continuam conforme o plano do usuário, e os módulos sem fontes reais ficam indisponíveis de forma explícita.
+
+## Phase B audit correction (2026-12-21)
+
+Phase B re-audited the implementation and prototypes. The earlier provider-coverage statements in this Phase A inventory are superseded: Weather already uses the Open-Meteo `WeatherSource`; News and Technology use EventRunner RSS/public-source collection (with optional configured/authorized sources); Email and Calendar use the existing read-only Google Workspace flow and CalendarSync. Their real field coverage and limitations are documented in `OROS_EVENTS_CINEMATIC_PHASE_B.md`. Boot & Ignition is part of the Presentation Shell, not a content collection module. The approved Cortex prototype is present at `OROS_DESIGN_SPEC/OROS_Cortex_Living_Mind_V11.html`; existing automation, CLI, project, research, service/health and background-task sources are inventoried in Phase B, but no unified Cortex snapshot/provider exists. This correction does not claim visual integration or provider completeness.
