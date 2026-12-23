@@ -2,10 +2,9 @@
 name = "oros"
 version = "0.1.0"
 description = "Local autonomous assistant capabilities built on OpenJarvis"
-requires-python = ">=3.12,<3.14"
+requires-python = ">=3.12,<3.13"
 dependencies = [
   "django>=5",
-  "httpx>=0.27",
   "faster-whisper>=1.0",
   "av>=11,<19",
   "edge-tts>=6.1",
@@ -13,9 +12,12 @@ dependencies = [
   "pydantic>=2.7",
   "pyyaml>=6.0",
   "cryptography>=51.0.1",
-  "litellm>=1.113.2",
+  "litellm<1.113.2",
   "pytest>=9.2.0",
   "beautifulsoup4>=4.15.0",
+  "browser-use==0.13.11",
+  "curl-cffi>=0.17.1",
+  "psycopg2>=2.9.13",
 ]
 
 [project.optional-dependencies]
