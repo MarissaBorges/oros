@@ -277,11 +277,13 @@ spector:
   free_sources_only: true
   auto_outreach: false
   enabled_sources:
-    - google_maps_places
-    - google_maps_web
+    - google_places
+    - browser_use_maps_fallback
   google_places:
     enabled: false
     licensing_authorized: false
+    licensing_authorization_mode: none
+    exclusive_billing_declared: false
     billing_account_ref: default-zero-cost
     billing:
       mode: zero_cost
@@ -290,7 +292,7 @@ spector:
       safety_margin_percent: 5
       fail_closed: true
       require_verified_sku: true
-      require_verified_billing_account: true
+      require_exclusive_billing_declaration: true
       block_on_catalog_expiration: true
       block_on_billing_discrepancy: true
       block_on_detected_cost: true
@@ -320,7 +322,4 @@ spector:
       optimize_quota_usage: true
       automatic_fallback: true
       fallback_providers:
-        - searxng
-        - openstreetmap
-        - official_website
-        - cnpj_local
+        - browser_use_maps_fallback

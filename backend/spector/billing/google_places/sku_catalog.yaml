@@ -300,7 +300,7 @@ adjacent_disabled_services:
     reason: "Disabled by zero-cost policy until explicit functional requirement."
   geocoding:
     enabled: false
-    reason: "Use Nominatim/OSM free geocoding instead."
+    reason: "Disabled by zero-cost policy; use deterministic fallback."
   geolocation:
     enabled: false
     reason: "Disabled by zero-cost policy."

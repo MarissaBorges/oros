@@ -27,6 +27,13 @@ SEARCH_ENTERPRISE_FIELDS: tuple[str, ...] = (
     "places.regularOpeningHours",
 )
 
+SEARCH_ENTERPRISE_ATMOSPHERE_FIELDS: tuple[str, ...] = (
+    *SEARCH_ENTERPRISE_FIELDS,
+    "places.reviews",
+    "places.reviewSummary",
+    "places.editorialSummary",
+)
+
 DETAILS_IDS_ONLY_FIELDS: tuple[str, ...] = ("id", "name")
 
 DETAILS_ESSENTIALS_FIELDS: tuple[str, ...] = (
@@ -51,4 +58,11 @@ DETAILS_ENTERPRISE_FIELDS: tuple[str, ...] = (
     "rating",
     "userRatingCount",
     "regularOpeningHours",
+)
+
+DETAILS_ENTERPRISE_ATMOSPHERE_FIELDS: tuple[str, ...] = (
+    *DETAILS_ENTERPRISE_FIELDS,
+    "reviews",
+    "reviewSummary",
+    "editorialSummary",
 )

@@ -1521,11 +1521,15 @@ export function render(container, { store, lifeState, shell, esc }) {
       auto_deep_scan: false,
       free_sources_only: true,
       auto_outreach: false,
-      enabled_sources: ["google_maps_places", "google_maps_web"],
+      enabled_sources: ["google_places", "browser_use_maps_fallback"],
+      pricing: { hourly_cost_brl: null, target_margin_rate: null, proportional_tax_rate: null, configured: false },
+      browser_use: { version: "0.13.11", chromium_path: null, available: false },
     };
     const gp = spectorGpState || { credential_configured: false, config: { enabled: false, licensing_authorized: false, distribution_mode: "adaptive" }, quota: null };
     const quota = gp.quota || { budget_brl: 0.0, safety_margin_percent: 5, next_reset_at: "", blocked_requests_count: 0, alerts: [], skus: [], circuit_breaker: { blocked: false } };
     const enabledSet = new Set(cfg.enabled_sources || []);
+    const pricing = cfg.pricing || {};
+    const bu = cfg.browser_use || { version: "0.13.11", available: false };
     const skus = (quota.skus || []).filter((s) => {
       if (spectorSkuFilter === "alert") return s.alert?.level && !["normal", "unlimited"].includes(s.alert.level);
       if (spectorSkuFilter === "blocked") return s.alert?.level === "blocked";
@@ -1537,18 +1541,18 @@ export function render(container, { store, lifeState, shell, esc }) {
         <div class="panel-head">
           <div>
             <h2 class="panel-title">SPECTOR — Config</h2>
-            <p class="panel-sub">Fontes de descoberta, automação de análise e revisão humana obrigatória.</p>
+            <p class="panel-sub">Google Places Zero-Cost, Browser Use ${esc(bu.version || "0.13.11")} (${bu.available ? "Chromium local pronto" : "indisponível"}) e precificação determinística.</p>
           </div>
           <span class="badge ${cfg.enabled ? "badge-success" : "badge-secondary"}">${cfg.enabled ? "Ativo" : "Desativado"}</span>
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
           <label class="panel-quiet" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
-            <span>OpenStreetMap</span>
-            <input type="checkbox" data-spector-src="google_maps_places" ${enabledSet.has("google_maps_places") ? "checked" : ""}>
+            <span>Google Places API (New)</span>
+            <input type="checkbox" data-spector-src="google_places" ${enabledSet.has("google_places") ? "checked" : ""}>
           </label>
           <label class="panel-quiet" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
-            <span>SearXNG</span>
-            <input type="checkbox" data-spector-src="google_maps_web" ${enabledSet.has("google_maps_web") ? "checked" : ""}>
+            <span>Browser Use 0.13.11 (Fallback)</span>
+            <input type="checkbox" data-spector-src="browser_use_maps_fallback" ${enabledSet.has("browser_use_maps_fallback") ? "checked" : ""}>
           </label>
           <label class="panel-quiet" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
             <span>Base cadastral local (CNPJ)</span>
@@ -1571,7 +1575,22 @@ export function render(container, { store, lifeState, shell, esc }) {
             <input id="cfg-spector-auto-outreach" type="checkbox" ${cfg.auto_outreach ? "checked" : ""}>
           </label>
         </div>
-        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:12px;">
+          <label class="panel-quiet">
+            <span class="kicker">CUSTO-HORA (R$)</span>
+            <input id="cfg-spector-hourly-cost" type="number" step="0.01" min="0.01" class="field mono" placeholder="Ex: 120.00" value="${esc(pricing.hourly_cost_brl ?? "")}">
+          </label>
+          <label class="panel-quiet">
+            <span class="kicker">MARGEM DESEJADA (0–0.99)</span>
+            <input id="cfg-spector-margin-rate" type="number" step="0.01" min="0" max="0.99" class="field mono" placeholder="Ex: 0.30" value="${esc(pricing.target_margin_rate ?? "")}">
+          </label>
+          <label class="panel-quiet">
+            <span class="kicker">TRIBUTOS (0–0.99)</span>
+            <input id="cfg-spector-tax-rate" type="number" step="0.01" min="0" max="0.99" class="field mono" placeholder="Ex: 0.10" value="${esc(pricing.proportional_tax_rate ?? "")}">
+          </label>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap;">
+          <span class="badge ${pricing.configured ? "badge-success" : "badge-secondary"}">${pricing.configured ? "Precificação configurada" : "pending_configuration"}</span>
           <button type="button" id="cfg-spector-save" class="btn btn-sm btn-primary">Salvar Config SPECTOR</button>
         </div>
       </section>` : ""}
@@ -1591,8 +1610,12 @@ export function render(container, { store, lifeState, shell, esc }) {
             <input id="cfg-gp-enabled" type="checkbox" ${gp.config?.enabled ? "checked" : ""}>
           </label>
           <label class="panel-quiet" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
-            <span>Caso de uso autorizado por licença</span>
+            <span>Autorização explícita do operador (não é comprovação jurídica)</span>
             <input id="cfg-gp-licensed" type="checkbox" ${gp.config?.licensing_authorized ? "checked" : ""}>
+          </label>
+          <label class="panel-quiet" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
+            <span>Conta Google Maps de uso exclusivo do SPECTOR (declaração do operador)</span>
+            <input id="cfg-gp-exclusive" type="checkbox" ${gp.config?.exclusive_billing_declared ? "checked" : ""}>
           </label>
           <label class="panel-quiet">
             <span class="kicker">DISTRIBUIÇÃO</span>
@@ -1918,15 +1941,23 @@ export function render(container, { store, lifeState, shell, esc }) {
     container.querySelector("#cfg-spector-save")?.addEventListener("click", async () => {
       try {
         const sources = Array.from(container.querySelectorAll("[data-spector-src]:checked")).map((el) => el.getAttribute("data-spector-src"));
+        const rawHour = (container.querySelector("#cfg-spector-hourly-cost")?.value || "").trim();
+        const rawMargin = (container.querySelector("#cfg-spector-margin-rate")?.value || "").trim();
+        const rawTax = (container.querySelector("#cfg-spector-tax-rate")?.value || "").trim();
         const res = await apiPost("/api/spector/config", {
           enabled_sources: sources,
           auto_enrich_corporate: Boolean(container.querySelector("#cfg-spector-auto-enrich")?.checked),
           auto_deep_scan: Boolean(container.querySelector("#cfg-spector-deep-scan")?.checked),
           free_sources_only: Boolean(container.querySelector("#cfg-spector-free-only")?.checked),
           auto_outreach: Boolean(container.querySelector("#cfg-spector-auto-outreach")?.checked),
+          pricing: {
+            hourly_cost_brl: rawHour === "" ? null : Number(rawHour),
+            target_margin_rate: rawMargin === "" ? null : Number(rawMargin),
+            proportional_tax_rate: rawTax === "" ? null : Number(rawTax),
+          },
         });
         if (res?.config) spectorCfgState = res.config;
-        shell.notifyUser({ title: "SPECTOR Config salvo", detail: "Preferências atualizadas.", module: "SPECTOR", level: "success" });
+        shell.notifyUser({ title: "SPECTOR Config salvo", detail: "Preferências e precificação atualizadas.", module: "SPECTOR", level: "success" });
         draw();
       } catch (err) {
         shell.notifyUser({ title: "Falha ao salvar SPECTOR", detail: String(err), module: "SPECTOR", level: "error" });
@@ -1938,6 +1969,7 @@ export function render(container, { store, lifeState, shell, esc }) {
         const payload = {
           enabled: Boolean(container.querySelector("#cfg-gp-enabled")?.checked),
           licensing_authorized: Boolean(container.querySelector("#cfg-gp-licensed")?.checked),
+          exclusive_billing_declared: Boolean(container.querySelector("#cfg-gp-exclusive")?.checked),
           distribution_mode: container.querySelector("#cfg-gp-mode")?.value || "adaptive",
         };
         const apiKey = (container.querySelector("#cfg-gp-apikey")?.value || "").trim();

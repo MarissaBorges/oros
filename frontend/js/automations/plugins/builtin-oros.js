@@ -7,6 +7,8 @@ import {
   renderSectionHeader,
   renderStatusPill,
 } from "../contract.js";
+import { openEventBuilder, isOwnedByExternalAutomation } from "../../event-builder.js";
+import { CINEMATIC_MODULE_IDS } from "../../event-scene-manager.js";
 
 async function safeJson(url, options = {}) {
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
@@ -418,5 +420,168 @@ export function createBuiltinOrosPlugins({ store, lifeState, shell } = {}) {
     },
   };
 
-  return [wakePlugin, sentinelPlugin, vaultPlugin, guardianPlugin, runtimePlugin];
+  // 0. Eventos (sem botão flutuante)
+  let eventsState = { events: [], triggers: [], modules: [], updatedAt: null };
+  const eventsPlugin = {
+    id: "oros-events",
+    name: "Eventos",
+    category: "Apresentações & Voz",
+    icon: "auto_awesome",
+    description: "Crie eventos personalizados, defina gatilhos (voz, texto, agenda, manual) e ordene as 13 cenas cinematográficas.",
+    capabilities: ["customPanel", "manualRun"],
+    getStatus() {
+      const evCount = eventsState.events.length;
+      return {
+        status: "active",
+        label: evCount ? `${evCount} EVENTO(S)` : "ATIVO",
+        tone: "active",
+        trigger: "VOZ · AGENDA · MANUAL",
+        lastRun: formatRelativeBr(eventsState.updatedAt),
+        kind: "O.R.O.S. · Eventos",
+        summary: `${evCount} eventos · ${eventsState.triggers.length} gatilhos · ${CINEMATIC_MODULE_IDS.length} cenas`,
+      };
+    },
+    renderPanel(container, ctx) {
+      let errMsg = "";
+      async function load() {
+        try {
+          const [evRes, trgRes, modRes] = await Promise.all([
+            safeJson("/api/events/definitions"),
+            safeJson("/api/events/triggers").catch(() => ({ triggers: [] })),
+            safeJson("/api/events/modules").catch(() => ({ modules: [] })),
+          ]);
+          const ownedEvents = (Array.isArray(evRes.events) ? evRes.events : []).filter((ev) => !isOwnedByExternalAutomation(ev));
+          const ownedIds = new Set(ownedEvents.map((ev) => ev.id));
+          eventsState = {
+            events: ownedEvents,
+            triggers: (Array.isArray(trgRes.triggers) ? trgRes.triggers : []).filter((t) => ownedIds.has(t.event_id)),
+            modules: Array.isArray(modRes.modules)
+              ? modRes.modules.map((m) => ({ id: m.id, desc: m.description || m.desc || m.id }))
+              : CINEMATIC_MODULE_IDS.map((id) => ({ id, desc: id })),
+            updatedAt: new Date().toISOString(),
+          };
+        } catch (err) {
+          errMsg = err.message;
+        }
+        ctx?.onStatusUpdated?.();
+        draw();
+      }
+      function draw() {
+        const ep = window.orosApp?.eventPresentation;
+        container.innerHTML = `
+          <div class="oros-auto-workspace">
+            <header class="oros-auto-header">
+              <div>
+                <span class="kicker">APRESENTAÇÕES &amp; GATILHOS</span>
+                <div style="display:flex;align-items:center;gap:8px;margin-top:4px;">
+                  <h2 class="panel-title" style="margin:0;">Eventos</h2>
+                  ${renderStatusPill({ label: `${CINEMATIC_MODULE_IDS.length} CENAS`, tone: "active" })}
+                </div>
+              </div>
+              <div class="oros-auto-header-actions">
+                <button type="button" id="ev-refresh-btn" class="btn btn-sm">Atualizar</button>
+                <button type="button" id="ev-builder-btn" class="btn btn-sm btn-primary">+ Criar / gerenciar eventos</button>
+              </div>
+            </header>
+            ${errMsg ? `<div class="oros-auto-alert is-warning">${escHtml(errMsg)}</div>` : ""}
+            ${renderKpiStrip([
+              { label: "Eventos Salvos", value: String(eventsState.events.length) },
+              { label: "Gatilhos Ativos", value: String(eventsState.triggers.length) },
+              { label: "Cenas Disponíveis", value: String(CINEMATIC_MODULE_IDS.length) },
+            ])}
+            <section class="oros-auto-section">
+              ${renderSectionHeader({ kicker: "EVENTOS", title: "Executar Sequência Completa" })}
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-sm" data-run-event="cheguei">Executar Cheguei</button>
+                <button type="button" class="btn btn-sm" data-run-event="bom_dia">Executar Bom dia</button>
+                ${eventsState.events
+                  .filter((e) => e.id !== "cheguei" && e.id !== "bom_dia")
+                  .map((e) => `<button type="button" class="btn btn-sm" data-run-event="${escHtml(e.id)}">${escHtml(e.name)}</button>`)
+                  .join("")}
+              </div>
+            </section>
+            <section class="oros-auto-section">
+              ${renderSectionHeader({ kicker: "PRÉVIA INDIVIDUAL", title: "Testar Cena (sem desativar 2º monitor)" })}
+              <div class="evt-module-grid">
+                ${CINEMATIC_MODULE_IDS.map((id) => `<button type="button" class="btn btn-sm" data-run-module="${escHtml(id)}">${escHtml(id)}</button>`).join("")}
+              </div>
+            </section>
+          </div>`;
+        container.querySelector("#ev-refresh-btn")?.addEventListener("click", load);
+        container.querySelector("#ev-builder-btn")?.addEventListener("click", () => {
+          openEventBuilder({
+            modules: eventsState.modules,
+            onRunEvent: (eventId) => ep?.run?.(eventId),
+            onClose: load,
+          });
+        });
+        container.querySelectorAll("[data-run-event]").forEach((btn) => {
+          btn.addEventListener("click", () => ep?.run?.(btn.getAttribute("data-run-event")));
+        });
+        container.querySelectorAll("[data-run-module]").forEach((btn) => {
+          btn.addEventListener("click", () => ep?.runModule?.(btn.getAttribute("data-run-module")));
+        });
+      }
+      draw();
+      load();
+      return { cleanup() {} };
+    },
+    renderConfigPanel(container, ctx) {
+      let monitors = [];
+      async function loadMonitors() {
+        try {
+          const res = await safeJson("/api/events/presentation/monitors");
+          monitors = Array.isArray(res.monitors) ? res.monitors : [];
+        } catch {
+          monitors = [];
+        }
+        draw();
+      }
+      function draw() {
+        const prefs = store?.state?.prefs || {};
+        const selectedMonitor = prefs.eventDisplayMonitor || "auto";
+        const suspendSecondary = Boolean(prefs.eventSuspendSecondary);
+        const fullscreen = prefs.eventFullscreen !== false;
+        container.innerHTML = `
+          <div class="oros-auto-drawer-body" style="display:flex;flex-direction:column;gap:14px;">
+            <label style="display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--text-soft);">
+              <span>Monitor principal</span>
+              <select id="ev-cfg-primary-monitor" class="input">
+                <option value="auto"${selectedMonitor === "auto" ? " selected" : ""}>Automático</option>
+                ${monitors
+                  .map((m) => `<option value="${escHtml(m.name)}"${selectedMonitor === m.name ? " selected" : ""}>${escHtml(m.name)}</option>`)
+                  .join("")}
+              </select>
+            </label>
+            <label class="chip" style="cursor:pointer;">
+              <input type="checkbox" id="ev-cfg-fullscreen"${fullscreen ? " checked" : ""}>
+              <span>Janela dedicada em tela cheia</span>
+            </label>
+            <label class="chip" style="cursor:pointer;">
+              <input type="checkbox" id="ev-cfg-suspend-secondary"${suspendSecondary ? " checked" : ""}>
+              <span>Blackout no monitor secundário</span>
+            </label>
+            <button type="button" id="ev-cfg-open-ws" class="btn btn-sm btn-primary">Abrir Painel Completo</button>
+          </div>`;
+        container.querySelector("#ev-cfg-primary-monitor")?.addEventListener("change", (ev) => {
+          store?.updatePrefs?.({ eventDisplayMonitor: ev.target.value });
+          shell?.notifyUser?.({ title: "Monitor atualizado", detail: `Monitor principal: ${ev.target.value}`, module: "eventos", level: "info" });
+        });
+        container.querySelector("#ev-cfg-fullscreen")?.addEventListener("change", (ev) => {
+          store?.updatePrefs?.({ eventFullscreen: ev.target.checked });
+          shell?.notifyUser?.({ title: "Tela cheia atualizada", detail: ev.target.checked ? "Janela dedicada em tela cheia ativada." : "Janela dedicada desativada.", module: "eventos", level: "info" });
+        });
+        container.querySelector("#ev-cfg-suspend-secondary")?.addEventListener("change", (ev) => {
+          store?.updatePrefs?.({ eventSuspendSecondary: ev.target.checked });
+          shell?.notifyUser?.({ title: "Blackout atualizado", detail: ev.target.checked ? "Monitor secundário será escurecido nas apresentações." : "Monitor secundário mantido ativo.", module: "eventos", level: "info" });
+        });
+        container.querySelector("#ev-cfg-open-ws")?.addEventListener("click", () => ctx?.openWorkspace?.());
+      }
+      draw();
+      loadMonitors();
+      return { cleanup() {} };
+    },
+  };
+
+  return [eventsPlugin, wakePlugin, sentinelPlugin, vaultPlugin, guardianPlugin, runtimePlugin];
 }

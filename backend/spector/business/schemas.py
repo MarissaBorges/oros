@@ -54,6 +54,8 @@ class FieldEvidence(BaseContract):
     """Provenance record for a single observation supporting or refuting an attribute."""
 
     source: str = Field(min_length=1, max_length=120)
+    provenance_family: str | None = None
+    reference_date: str | None = None
     source_url: str | None = None
     retrieved_at: str = Field(default_factory=lambda: utc_now().isoformat())
     method: str = Field(min_length=1, max_length=120)

@@ -954,3 +954,122 @@ html[data-anim-level="off"] .spector-filter-chip {
     transform: none !important;
   }
 }
+
+/* ---- SPECTOR S8 Commercial Experience ---- */
+.spector-epistemic-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.14));
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.05));
+  color: var(--text-soft, #b8c0cc);
+  white-space: nowrap;
+}
+.spector-epistemic-badge.is-verified { color: var(--state-success, #34d399); border-color: rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.1); }
+.spector-epistemic-badge.is-hypothesis { color: var(--accent, #60a5fa); border-color: rgba(96, 165, 250, 0.35); background: rgba(96, 165, 250, 0.1); }
+.spector-epistemic-badge.is-estimated { color: var(--state-warning, #f59e0b); border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.1); }
+.spector-epistemic-badge.is-not-detected { color: #cbd5e1; border-color: rgba(148, 163, 184, 0.35); background: rgba(148, 163, 184, 0.08); }
+.spector-epistemic-badge.is-unknown { color: var(--text-muted, #8b949e); border-style: dashed; }
+.spector-epistemic-badge.is-conflicting { color: var(--state-danger, #f87171); border-color: rgba(248, 113, 113, 0.4); background: rgba(248, 113, 113, 0.1); }
+.spector-epistemic-badge.is-absent { color: #fb923c; border-color: rgba(251, 146, 60, 0.4); background: rgba(251, 146, 60, 0.1); }
+
+.spector-dossier-shell { display: flex; flex-direction: column; gap: 12px; }
+.spector-dossier-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.spector-dossier-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.spector-dossier-kpis { display: flex; gap: 8px; flex-wrap: wrap; }
+.spector-mini-kpi {
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.04));
+  display: flex;
+  flex-direction: column;
+  min-width: 96px;
+}
+.spector-mini-kpi span { font-size: 10px; color: var(--text-muted, #8b949e); text-transform: uppercase; }
+.spector-mini-kpi strong { font-size: 14px; }
+
+.spector-dossier-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.spector-dossier-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1));
+  background: var(--bg-surface, rgba(255, 255, 255, 0.025));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.spector-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+.spector-summary-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.spector-dl { display: grid; gap: 6px; margin: 0; }
+.spector-dl > div { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 8px; font-size: 12px; }
+.spector-dl dt { color: var(--text-muted, #8b949e); }
+.spector-dl dd { margin: 0; word-break: break-word; }
+
+.spector-caveat, .spector-calibration-note { margin: 0; font-size: 11px; color: var(--text-muted, #8b949e); font-style: italic; }
+.spector-feature-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.spector-feature-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  font-size: 11px;
+}
+
+.spector-table-wrap { width: 100%; overflow-x: auto; }
+.spector-pain-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.spector-pain-table th, .spector-pain-table td {
+  padding: 7px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  vertical-align: top;
+}
+.spector-pain-table th { font-size: 10px; text-transform: uppercase; color: var(--text-muted, #8b949e); }
+.spector-pain-table tr.is-target-row { background: rgba(96, 165, 250, 0.08); }
+
+.spector-opp-item {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.02));
+}
+.spector-ev-block { margin-top: 6px; font-size: 11px; }
+.spector-ev-block ul { margin: 4px 0 0; padding-left: 16px; }
+.spector-oop-box {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-subtle, rgba(255, 255, 255, 0.16));
+  font-size: 11px;
+  color: var(--text-soft, #b8c0cc);
+}
+.spector-oop-box ul { margin: 4px 0 0; padding-left: 16px; }
+.spector-assumptions { margin: 4px 0 0; padding-left: 16px; font-size: 11px; color: var(--text-soft, #b8c0cc); }
+
+.spector-sse-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1));
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.03));
+}
+.spector-filter-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.spector-quota-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+
+.spector-badge.is-high { color: var(--state-success, #34d399); border-color: rgba(52, 211, 153, 0.4); }
+.spector-badge.is-medium { color: var(--state-warning, #f59e0b); border-color: rgba(245, 158, 11, 0.4); }
+.spector-badge.is-low { color: var(--text-soft, #b8c0cc); }
+
+@media (max-width: 900px) {
+  .spector-dossier-grid { grid-template-columns: 1fr; }
+  .spector-dl > div { grid-template-columns: 1fr; gap: 2px; }
+}

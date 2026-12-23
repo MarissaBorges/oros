@@ -261,7 +261,13 @@ class QuotaManager:
                 http_status=http_status,
             )
 
-    def mark_uncertain(self, reservation: QuotaReservation, *, reason: str = "timeout_or_disconnect") -> None:
+    def mark_uncertain(
+        self,
+        reservation: QuotaReservation,
+        *,
+        reason: str = "timeout_or_disconnect",
+        http_status: int | None = None,
+    ) -> None:
         """Never refund quota on timeout/error: move reserved -> uncertain conservatively."""
         if not reservation.authorized or not reservation.reservation_id:
             return
@@ -285,6 +291,7 @@ class QuotaManager:
                 conn,
                 reservation_id=reservation.reservation_id,
                 status="uncertain",
+                http_status=http_status,
                 reason=reason,
             )
 

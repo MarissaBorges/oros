@@ -10,13 +10,6 @@ from typing import Any, Callable, Literal, Protocol
 from pydantic import Field
 
 from backend.contracts.common import BaseContract
-from backend.research_runtime.connectors import SearchConnector
-from backend.spector.enrichment import (
-    BRAZILIAN_STATES,
-    GoogleMapsWebConnector,
-    MapsBusinessConnector,
-    normalize_uf,
-)
 
 from .entity_resolution import (
     AmbiguousMatch,
@@ -25,7 +18,7 @@ from .entity_resolution import (
     EntityResolver,
     ResolvedEntity,
 )
-from .normalization import normalize_category, normalize_text
+from .normalization import BRAZILIAN_STATES, normalize_category, normalize_text, normalize_uf
 
 CATEGORY_SYNONYMS: dict[str, list[str]] = {
     "architecture_design": [
@@ -208,145 +201,6 @@ class DiscoveryProviderProtocol(Protocol):
     ) -> list[EntityCandidate]: ...
 
 
-class OSMProviderAdapter:
-    """Wrap existing MapsBusinessConnector into EntityCandidate output."""
-
-    name = "openstreetmap"
-
-    def __init__(self, connector: MapsBusinessConnector) -> None:
-        self.connector = connector
-
-    def discover(
-        self,
-        intent: ParsedSearchIntent,
-        *,
-        limit: int,
-        page: int = 1,
-        cancel_event: threading.Event | None = None,
-    ) -> list[EntityCandidate]:
-        if cancel_event and cancel_event.is_set():
-            return []
-        term = intent.expanded_terms[0] if intent.expanded_terms else intent.raw_query
-        geo = {
-            "scope": "regional",
-            "city": intent.city,
-            "state": intent.state,
-            "website_filter": intent.filters.get("website_filter", "all"),
-            "only_offer_eligible": bool(intent.filters.get("only_offer_eligible", False)),
-        }
-        fetch_limit = min(100, limit * max(1, page))
-        raw_items = self.connector.search(term, fetch_limit, task_id="spector_osm", geo=geo)
-        offset = (max(1, page) - 1) * limit
-        sliced = raw_items[offset : offset + limit]
-        candidates: list[EntityCandidate] = []
-        for idx, item in enumerate(sliced):
-            candidates.append(
-                EntityCandidate(
-                    id=f"osm_{page}_{idx}",
-                    source=self.name,
-                    source_url=item.source_url,
-                    name=item.name,
-                    website=item.website,
-                    phone=item.phone,
-                    email=item.email,
-                    address=item.address,
-                    city=item.city or intent.city or None,
-                    state=item.state or intent.state or None,
-                    category=item.maps_category or intent.category_family,
-                    social_profiles=dict(item.social_profiles),
-                    extra={
-                        "maps_url": item.maps_url,
-                        "maps_rating": item.maps_rating,
-                        "maps_reviews_count": item.maps_reviews_count,
-                        "quality": item.quality,
-                    },
-                )
-            )
-        return candidates
-
-
-class SearXNGProviderAdapter:
-    """Wrap SearchConnector or GoogleMapsWebConnector for online presence discovery."""
-
-    name = "searxng"
-
-    def __init__(
-        self,
-        *,
-        search_connector: SearchConnector | None = None,
-        web_connector: GoogleMapsWebConnector | None = None,
-    ) -> None:
-        self.search_connector = search_connector
-        self.web_connector = web_connector
-
-    def discover(
-        self,
-        intent: ParsedSearchIntent,
-        *,
-        limit: int,
-        page: int = 1,
-        cancel_event: threading.Event | None = None,
-    ) -> list[EntityCandidate]:
-        if cancel_event and cancel_event.is_set():
-            return []
-        terms = intent.expanded_terms[:2] or [intent.raw_query]
-        loc = " ".join(p for p in (intent.city, intent.state) if p).strip()
-        candidates: list[EntityCandidate] = []
-
-        if self.web_connector is not None:
-            for idx, term in enumerate(terms):
-                if cancel_event and cancel_event.is_set():
-                    break
-                raw_items = self.web_connector.search(
-                    term,
-                    limit,
-                    task_id=f"spector_searx_{page}_{idx}",
-                    geo={"scope": "regional", "city": intent.city, "state": intent.state},
-                )
-                for j, item in enumerate(raw_items):
-                    candidates.append(
-                        EntityCandidate(
-                            id=f"sx_{page}_{idx}_{j}",
-                            source=self.name,
-                            source_url=item.source_url,
-                            name=item.name,
-                            cnpj=item.document_number,
-                            website=item.website,
-                            phone=item.phone,
-                            email=item.email,
-                            address=item.address,
-                            city=item.city or intent.city or None,
-                            state=item.state or intent.state or None,
-                            category=item.maps_category or intent.category_family,
-                            social_profiles=dict(item.social_profiles),
-                            extra={"snippet": item.snippet, "maps_url": item.maps_url},
-                        )
-                    )
-            return candidates[:limit]
-
-        if self.search_connector is not None:
-            for idx, term in enumerate(terms):
-                if cancel_event and cancel_event.is_set():
-                    break
-                q = f"{term} {loc}".strip()
-                results = self.search_connector.search(q, limit=limit)
-                for j, res in enumerate(results):
-                    candidates.append(
-                        EntityCandidate(
-                            id=f"sx_{page}_{idx}_{j}",
-                            source=self.name,
-                            source_url=res.url,
-                            name=res.title,
-                            website=res.url,
-                            city=intent.city or None,
-                            state=intent.state or None,
-                            category=intent.category_family,
-                            extra={"snippet": res.snippet},
-                        )
-                    )
-        return candidates[:limit]
-
-
 class CallableDiscoveryProvider:
     """Generic provider adapter for cnpj_local, permitted directories, or google_places."""
 
@@ -456,7 +310,17 @@ class MultiSourceDiscoveryOrchestrator:
                     continue
                 try:
                     items = future.result()
-                    provider_status[pname] = "ok"
+                    p_obj = self.providers[pname]
+                    reported_status = str(getattr(p_obj, "last_status", "ok") or "ok")
+                    reported_err = getattr(p_obj, "last_error", None)
+                    provider_status[pname] = reported_status
+                    if reported_err:
+                        provider_errors[pname] = str(reported_err)[:200]
+                    if reported_status == "unavailable" and on_event:
+                        on_event(
+                            "provider.unavailable",
+                            {"provider": pname, "error": provider_errors.get(pname, "unavailable")},
+                        )
                     for item in items:
                         if cancel_event and cancel_event.is_set():
                             break

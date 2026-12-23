@@ -22,14 +22,18 @@ from backend.spector.business.discovery import (
 )
 from backend.spector.business.enrichment_engine import WebEnrichmentEngine
 from backend.spector.business.entity_resolution import ResolvedEntity
-from backend.spector.business.evidence import filter_persistable_attributes
+from backend.spector.business.evidence import filter_persistable_attributes, is_source_persistable
 from backend.spector.business.opportunity import OpportunityEngine
+from backend.spector.business.opportunity_intelligence import QualifiedOpportunityEngine
+from backend.spector.business.pricing_engine import CommercialPricingConfig, PricingEngine
+from backend.spector.business.research_controller import ResearchController
 from backend.spector.business.schemas import FieldAttribute, FieldStatus
 from backend.spector.business.scoring import LeadScoringEngine
 from backend.spector.digital.deep_scan import DeepScanner
 from backend.spector.digital.quick_scan import QuickScanner
 from backend.spector.infrastructure.telemetry import SpectorTelemetry
 from backend.spector.providers.cnpj_local import CNPJIntelligenceService
+from backend.spector.repository import SpectorRepository
 from backend.spector.security import redact_secrets
 
 TERMINAL_EVENTS = frozenset({"search.completed", "search.failed", "search.cancelled"})
@@ -44,7 +48,9 @@ ALL_SSE_EVENTS: tuple[str, ...] = (
     "evidence.verified",
     "analysis.started",
     "analysis.completed",
+    "intelligence.updated",
     "opportunity.updated",
+    "pricing.updated",
     "provider.unavailable",
     "search.completed",
     "search.failed",
@@ -123,12 +129,57 @@ def _rss_mb() -> float:
         return 0.0
 
 
+def _sanitize_pain_report_dict(pain: dict[str, Any]) -> dict[str, Any]:
+    pain_copy = dict(pain)
+    if isinstance(pain.get("reports"), list):
+        pain_copy["reports"] = [
+            r
+            for r in pain["reports"]
+            if isinstance(r, dict) and is_source_persistable(str(r.get("source") or ""))
+        ]
+    if isinstance(pain.get("clusters"), list):
+        cleaned_clusters: list[Any] = []
+        for cluster in pain["clusters"]:
+            if not isinstance(cluster, dict):
+                cleaned_clusters.append(cluster)
+                continue
+            sources = cluster.get("sources") if isinstance(cluster.get("sources"), dict) else {}
+            has_non_persistable = any(not is_source_persistable(str(src)) for src in sources)
+            if has_non_persistable:
+                c_copy = dict(cluster)
+                c_copy["sample_excerpts"] = []
+                cleaned_clusters.append(c_copy)
+            else:
+                cleaned_clusters.append(cluster)
+        pain_copy["clusters"] = cleaned_clusters
+    return pain_copy
+
+
+def sanitize_dossier_for_client(dossier: dict[str, Any]) -> dict[str, Any]:
+    """Strip non-persistable raw review text (e.g. google_places) before exposing dossier to UI/API."""
+    rec = dict(dossier)
+    pain = rec.get("pain_intelligence")
+    if isinstance(pain, dict):
+        rec["pain_intelligence"] = _sanitize_pain_report_dict(pain)
+    intel = rec.get("intelligence")
+    if isinstance(intel, dict) and isinstance(intel.get("customer"), dict):
+        cust = dict(intel["customer"])
+        cpain = cust.get("pain_report")
+        if isinstance(cpain, dict):
+            cust["pain_report"] = _sanitize_pain_report_dict(cpain)
+        intel_copy = dict(intel)
+        intel_copy["customer"] = cust
+        rec["intelligence"] = intel_copy
+    return rec
+
+
 class SearchSession:
     """Thread-safe progressive search state and SSE stream generator."""
 
-    def __init__(self, session_id: str, query: str) -> None:
+    def __init__(self, session_id: str, query: str, *, objective: str = "") -> None:
         self.session_id = session_id
         self.query = query
+        self.objective = objective
         self.status: str = "searching"
         self.created_at = utc_now().isoformat()
         self.updated_at = self.created_at
@@ -201,14 +252,25 @@ class SearchSession:
             return {
                 "session_id": self.session_id,
                 "query": self.query,
+                "objective": self.objective,
                 "status": self.status,
                 "created_at": self.created_at,
                 "updated_at": self.updated_at,
+                "last_seq": self._seq,
                 "provider_status": dict(self.provider_status),
                 "provider_errors": dict(self.provider_errors),
                 "metrics": dict(self.metrics),
                 "dossiers": ordered,
                 "events_count": len(self.events),
+                "recent_events": [
+                    {
+                        "seq": ev["seq"],
+                        "event": ev["event"],
+                        "timestamp": ev["timestamp"],
+                        "payload": ev["payload"],
+                    }
+                    for ev in self.events[-12:]
+                ],
             }
 
     def iter_sse(self, *, after_seq: int = 0, heartbeat_seconds: float = 15.0) -> Iterator[str]:
@@ -253,6 +315,11 @@ class SpectorBIRuntime:
         deep_scanner: DeepScanner | None = None,
         opportunity_engine: OpportunityEngine | None = None,
         scoring_engine: LeadScoringEngine | None = None,
+        opportunity_intelligence_engine: QualifiedOpportunityEngine | None = None,
+        pricing_engine: PricingEngine | None = None,
+        pricing_config: CommercialPricingConfig | None = None,
+        research_controller: ResearchController | None = None,
+        repository: SpectorRepository | None = None,
         concurrency: RuntimeConcurrencyConfig | None = None,
         notification_manager: NotificationManager | None = None,
         quota_manager: QuotaManager | None = None,
@@ -265,6 +332,18 @@ class SpectorBIRuntime:
         self.deep_scanner = deep_scanner or DeepScanner(quick_scanner=self.quick_scanner)
         self.opportunity_engine = opportunity_engine or OpportunityEngine()
         self.scoring_engine = scoring_engine or LeadScoringEngine()
+        self.opportunity_intelligence_engine = (
+            opportunity_intelligence_engine or QualifiedOpportunityEngine()
+        )
+        self.pricing_engine = pricing_engine or PricingEngine()
+        self.pricing_config = pricing_config
+        self.research_controller = research_controller or ResearchController(
+            web_enricher=self.web_enricher,
+            cnpj_service=self.cnpj_service,
+            quick_scanner=self.quick_scanner,
+            collector=None,
+        )
+        self.repository = repository
         self.concurrency = concurrency or RuntimeConcurrencyConfig()
         self.notification_manager = notification_manager
         self.quota_manager = quota_manager
@@ -285,19 +364,29 @@ class SpectorBIRuntime:
         *,
         default_city: str = "",
         default_state: str = "",
+        objective: str = "",
+        max_candidates: int = 10,
         auto_enrich: bool = True,
         auto_quick_scan: bool = True,
         offered_service_tags: list[str] | None = None,
         run_async: bool = True,
     ) -> SearchSession:
-        session = SearchSession(make_id("spb"), query)
+        bounded_max = max(1, min(50, int(max_candidates or 10)))
+        session = SearchSession(make_id("spb"), query, objective=objective)
         with self._sessions_lock:
             self._sessions[session.session_id] = session
 
         def _execute() -> None:
             terminal_emitted = False
             try:
-                session.emit("search.started", {"query": query})
+                session.emit(
+                    "search.started",
+                    {
+                        "query": query,
+                        "objective": objective,
+                        "max_candidates": bounded_max,
+                    },
+                )
                 if session.cancel_event.is_set():
                     session.emit("search.cancelled", {"reason": "cancelled_before_discovery"})
                     terminal_emitted = True
@@ -313,6 +402,8 @@ class SpectorBIRuntime:
                     query,
                     default_city=default_city,
                     default_state=default_state,
+                    page_size=bounded_max,
+                    max_candidates=bounded_max,
                     cancel_event=session.cancel_event,
                     on_event=_on_disc_event,
                 )
@@ -386,7 +477,12 @@ class SpectorBIRuntime:
                 self.telemetry.record_gauge("spector.api.estimated_cost", 0.0)
                 if self.quota_manager is not None:
                     try:
-                        qsnap = self.quota_manager.snapshot()
+                        billing_ref = getattr(
+                            getattr(getattr(self.research_controller, "places_provider", None), "config", None),
+                            "billing_account_ref",
+                            "default-zero-cost",
+                        )
+                        qsnap = self.quota_manager.snapshot(billing_ref)
                         used_units = sum(
                             int(row.get("consumed", 0)) + int(row.get("reserved", 0))
                             for row in qsnap.get("skus", [])
@@ -405,6 +501,19 @@ class SpectorBIRuntime:
                         "ranked_entity_ids": list(session.ranked_entity_ids),
                     },
                 )
+                if self.repository is not None:
+                    try:
+                        self.repository.save_investigation_session(
+                            session.session_id,
+                            query=query,
+                            city=default_city,
+                            state=default_state,
+                            status=session.status,
+                            provider_status=session.provider_status,
+                            metrics=session.metrics,
+                        )
+                    except Exception:
+                        pass
                 terminal_emitted = True
             except Exception as exc:
                 session.emit(
@@ -460,77 +569,55 @@ class SpectorBIRuntime:
         session: SearchSession,
         entity: ResolvedEntity,
         *,
+        peer_entities: list[ResolvedEntity] | None = None,
         auto_quick_scan: bool,
         offered_service_tags: list[str] | None,
     ) -> tuple[str, dict[str, Any], Any]:
         if session.cancel_event.is_set():
             raise InterruptedError("cancelled")
 
-        attrs: dict[str, FieldAttribute] = dict(entity.field_attributes)
+        scan_t0: list[float] = []
+
+        def _on_research_event(event_type: str, payload: dict[str, Any]) -> None:
+            if event_type == "analysis.started":
+                scan_t0.append(time.monotonic())
+            elif event_type == "analysis.completed" and scan_t0:
+                self.telemetry.record_duration(
+                    "spector.website_scan.duration",
+                    (time.monotonic() - scan_t0.pop(0)) * 1000.0,
+                    tags={"mode": "quick_scan"},
+                    trace_id=session.session_id,
+                    stage="quick_scan",
+                )
+            session.emit(event_type, payload)
+
         with self._http_sem:
-            web_res = self.web_enricher.enrich_entity(entity, existing_attributes=attrs)
-        attrs = dict(web_res.field_attributes)
+            research = self.research_controller.investigate(
+                entity,
+                peer_entities=peer_entities,
+                session_id=session.session_id,
+                auto_quick_scan=auto_quick_scan,
+                cancel_event=session.cancel_event,
+                on_event=_on_research_event,
+            )
 
-        cand = entity.members[0].model_copy(
-            update={
-                "name": entity.canonical_name,
-                "website": attrs.get("website", FieldAttribute(field="website")).value or entity.members[0].website,
-                "address": attrs.get("address", FieldAttribute(field="address")).value or entity.members[0].address,
-                "city": attrs.get("city", FieldAttribute(field="city")).value or entity.members[0].city,
-                "state": attrs.get("state", FieldAttribute(field="state")).value or entity.members[0].state,
-                "cnpj": attrs.get("cnpj", FieldAttribute(field="cnpj")).value or entity.members[0].cnpj,
-            }
-        )
-        cnpj_res = self.cnpj_service.discover_and_verify(cand, existing_attributes=attrs)
-        attrs = dict(cnpj_res.field_attributes)
+        attrs = dict(research.field_attributes)
+        quick_rep = research.quick_scan
+        verified_site = research.digital.website
 
-        verified_site = (
-            attrs["website"].value
-            if attrs.get("website") and attrs["website"].status in (FieldStatus.VERIFIED, FieldStatus.UNVERIFIED)
-            else None
-        )
         session.emit(
-            "business.updated",
+            "intelligence.updated",
             {
                 "entity_id": entity.entity_id,
-                "website": verified_site,
-                "website_status": attrs.get("website", FieldAttribute(field="website")).status.value,
-                "cnpj": attrs.get("cnpj", FieldAttribute(field="cnpj")).value,
+                "digital_maturity_score": research.digital.digital_maturity_score,
+                "pains_identified_count": research.customer.pain_report.pains_identified_count,
+                "competitors_analyzed": research.competitive.competitors_analyzed,
+                "sufficiency_sufficient": research.sufficiency.sufficient,
+                "skipped_steps": list(research.sufficiency.skipped_steps),
+                "sources_consulted": sum(1 for t in research.investigation_trace if t.status == "consulted"),
+                "sources_skipped": sum(1 for t in research.investigation_trace if t.status == "skipped"),
             },
         )
-        if attrs.get("website") and attrs["website"].status == FieldStatus.VERIFIED:
-            session.emit(
-                "evidence.verified",
-                {
-                    "entity_id": entity.entity_id,
-                    "field": "website",
-                    "value": verified_site,
-                    "confidence": attrs["website"].confidence,
-                },
-            )
-
-        quick_rep = None
-        if auto_quick_scan and verified_site and not session.cancel_event.is_set():
-            session.emit("analysis.started", {"entity_id": entity.entity_id, "url": verified_site, "mode": "quick_scan"})
-            scan_t0 = time.monotonic()
-            with self._http_sem:
-                quick_rep = self.quick_scanner.scan(verified_site)
-            self.telemetry.record_duration(
-                "spector.website_scan.duration",
-                (time.monotonic() - scan_t0) * 1000.0,
-                tags={"mode": "quick_scan"},
-                trace_id=session.session_id,
-                stage="quick_scan",
-            )
-            session.emit(
-                "analysis.completed",
-                {
-                    "entity_id": entity.entity_id,
-                    "url": verified_site,
-                    "status": quick_rep.status,
-                    "seo_score": quick_rep.seo_score,
-                },
-            )
 
         assessment = self.opportunity_engine.evaluate(
             entity.entity_id,
@@ -543,6 +630,12 @@ class SpectorBIRuntime:
             assessment,
             offered_service_tags=offered_service_tags,
         )
+        qualified_report = self.opportunity_intelligence_engine.evaluate(research)
+        pricing_report = self.pricing_engine.price_report(
+            qualified_report,
+            economic=research.economic,
+            config=self.pricing_config,
+        )
         self.telemetry.record_gauge("spector.enrichment.coverage", float(score_res.information_coverage))
         conflict_fields = sum(1 for a in attrs.values() if a.status == FieldStatus.CONFLICTING)
         if conflict_fields:
@@ -554,6 +647,19 @@ class SpectorBIRuntime:
                 "primary_opportunity": assessment.primary_opportunity.value,
                 "commercial_score": score_res.commercial_score,
                 "priority": score_res.priority,
+                "opportunity_score": qualified_report.primary_opportunity_score,
+                "commercial_readiness": qualified_report.commercial_readiness,
+                "pricing_status": pricing_report.status,
+                "pricing_confidence": pricing_report.pricing_confidence,
+            },
+        )
+        session.emit(
+            "pricing.updated",
+            {
+                "entity_id": entity.entity_id,
+                "status": pricing_report.status,
+                "pricing_confidence": pricing_report.pricing_confidence,
+                "pending_information": list(pricing_report.pending_information),
             },
         )
 
@@ -566,6 +672,9 @@ class SpectorBIRuntime:
                 "document_number": attrs.get("cnpj", FieldAttribute(field="cnpj")).value,
                 "phone": attrs.get("phone", FieldAttribute(field="phone")).value,
                 "email": attrs.get("email", FieldAttribute(field="email")).value,
+                "address": attrs.get("address", FieldAttribute(field="address")).value or dossier.get("address"),
+                "city": attrs.get("city", FieldAttribute(field="city")).value or dossier.get("city"),
+                "state": attrs.get("state", FieldAttribute(field="state")).value or dossier.get("state"),
                 "social_profiles": attrs.get("social_profiles", FieldAttribute(field="social_profiles")).value or {},
                 "registration_status": attrs.get("registration_status", FieldAttribute(field="registration_status")).value,
                 "company_size": attrs.get("company_size", FieldAttribute(field="company_size")).value,
@@ -576,8 +685,60 @@ class SpectorBIRuntime:
                 "primary_opportunity": assessment.primary_opportunity.value,
                 "blocked_opportunities": assessment.blocked_opportunities,
                 "score": score_res.model_dump(mode="json"),
+                "intelligence": {
+                    "digital": research.digital.model_dump(mode="json"),
+                    "customer": research.customer.model_dump(mode="json"),
+                    "economic": research.economic.model_dump(mode="json"),
+                    "competitive": research.competitive.model_dump(mode="json"),
+                    "sufficiency": research.sufficiency.model_dump(mode="json"),
+                    "gaps_initial": list(research.gaps_initial),
+                    "gaps_remaining": list(research.gaps_remaining),
+                    "investigation_trace": [t.model_dump(mode="json") for t in research.investigation_trace],
+                    "lighthouse_available": research.lighthouse_available,
+                },
+                "digital_maturity_score": research.digital.digital_maturity_score,
+                "pain_intelligence": research.customer.pain_report.model_dump(mode="json"),
+                "competitive_benchmark": research.competitive.model_dump(mode="json"),
+                "economic_profile": research.economic.model_dump(mode="json"),
+                "qualified_opportunities": [o.model_dump(mode="json") for o in qualified_report.opportunities],
+                "opportunity_intelligence": qualified_report.model_dump(mode="json"),
+                "opportunity_score": qualified_report.primary_opportunity_score,
+                "pricing": pricing_report.model_dump(mode="json"),
+                "pricing_confidence": pricing_report.pricing_confidence,
+                "commercial_readiness": qualified_report.commercial_readiness,
             }
         )
+
+        if self.repository is not None:
+            try:
+                self.repository.save_pain_intelligence(
+                    entity.entity_id,
+                    session.session_id,
+                    research.customer.pain_report,
+                )
+                self.repository.save_competitor_benchmark(
+                    entity.entity_id,
+                    session.session_id,
+                    research.competitive,
+                )
+                self.repository.save_opportunity_dossier(
+                    entity.entity_id,
+                    session.session_id,
+                    qualified_report=qualified_report,
+                    pricing_report=pricing_report,
+                    digital_maturity_score=research.digital.digital_maturity_score,
+                    evidence_count=research.customer.pain_report.unique_reports_count,
+                    economic_profile=research.economic.model_dump(mode="json"),
+                    pain_summary={
+                        "total_reports_analyzed": research.customer.pain_report.total_reports_analyzed,
+                        "negative_reports_count": research.customer.pain_report.negative_reports_count,
+                        "pains_identified_count": research.customer.pain_report.pains_identified_count,
+                        "out_of_portfolio_pains_count": research.customer.pain_report.out_of_portfolio_pains_count,
+                    },
+                    dossier_snapshot=sanitize_dossier_for_client(dossier),
+                )
+            except Exception:
+                pass
         return entity.entity_id, dossier, score_res
 
     def _enrich_and_analyze_entities(
@@ -599,6 +760,7 @@ class SpectorBIRuntime:
                         self._process_one_entity,
                         session,
                         ent,
+                        peer_entities=entities,
                         auto_quick_scan=auto_quick_scan,
                         offered_service_tags=offered_service_tags,
                     )
@@ -687,6 +849,8 @@ class SpectorBIRuntime:
                 rec["website"] = None
             if filtered_attrs.get("phone", {}).get("value") is None:
                 rec["phone"] = None
+            # ToS-safe export: drop raw non-persistable review reports (e.g. google_places)
+            rec = sanitize_dossier_for_client(rec)
             cleaned.append(rec)
         return cleaned
 

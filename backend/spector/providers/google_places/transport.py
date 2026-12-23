@@ -9,9 +9,41 @@ import httpx
 from backend.spector.billing.google_places.policies import DirectTransportAccessError
 from backend.spector.billing.google_places.sku_resolver import GooglePlacesRequestSpec
 from backend.spector.billing.google_places.zero_cost_gateway import _verify_gateway_token
-from backend.spector.security import validate_public_url
+from backend.spector.security import redact_secrets, validate_public_url
 
 _PLACES_BASE_URL = "https://places.googleapis.com/v1"
+
+
+class GooglePlacesHTTPError(RuntimeError):
+    """Sanitized HTTP error preserving GCP status/reason without leaking secrets."""
+
+    def __init__(self, message: str, *, http_status: int, error_reason: str = "") -> None:
+        super().__init__(message)
+        self.http_status = http_status
+        self.error_reason = error_reason
+
+
+def _format_google_http_error(resp: httpx.Response) -> GooglePlacesHTTPError:
+    reason = ""
+    msg = ""
+    try:
+        body = resp.json()
+        err = body.get("error") if isinstance(body, dict) else None
+        if isinstance(err, dict):
+            reason = str(err.get("status") or "").strip()
+            msg = str(err.get("message") or "").strip()
+            details = err.get("details")
+            if isinstance(details, list):
+                for item in details:
+                    if isinstance(item, dict) and item.get("reason"):
+                        reason = str(item["reason"]).strip()
+                        break
+    except Exception:
+        msg = resp.reason_phrase or ""
+    safe_reason = redact_secrets(reason)[:64]
+    safe_msg = redact_secrets(msg or resp.reason_phrase or "http_error")[:180]
+    label = f"HTTP {resp.status_code} ({safe_reason}): {safe_msg}" if safe_reason else f"HTTP {resp.status_code}: {safe_msg}"
+    return GooglePlacesHTTPError(label, http_status=resp.status_code, error_reason=safe_reason)
 
 
 class GooglePlacesTransport:
@@ -57,7 +89,8 @@ class GooglePlacesTransport:
                 resp = client.post(url, json=request.params, headers=headers)
             else:
                 resp = client.get(url, headers=headers)
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                raise _format_google_http_error(resp)
             data = resp.json()
             return data if isinstance(data, dict) else {"raw": data}
         finally:

@@ -31,6 +31,7 @@ export function render(container, { store, lifeState, shell, esc }) {
   let unsubTheme = null;
   let unsubDrawerTheme = null;
   let delegateLog = "";
+  let delegateTargetTab = "";
 
   function unmountWorkspace() {
     if (unsubTheme) {
@@ -192,6 +193,18 @@ export function render(container, { store, lifeState, shell, esc }) {
     }
 
     if (drawerItem.sourceType === "oros") {
+      if (typeof drawerItem.plugin?.renderConfigPanel === "function") {
+        drawerHandle = drawerItem.plugin.renderConfigPanel(host, {
+          onStatusUpdated: () => refreshAll(),
+          openWorkspace: () => {
+            selectedId = drawerItem.id;
+            mode = "workspace";
+            configDrawerId = null;
+            renderWorkspace();
+          },
+        }) || null;
+        return;
+      }
       host.innerHTML = `
         <div class="oros-auto-drawer-body">
           <div class="oros-auto-alert">
@@ -295,6 +308,10 @@ export function render(container, { store, lifeState, shell, esc }) {
     }
 
     if (active.sourceType === "oros" && activeTab === "oros") {
+      const tabLabels = Object.fromEntries(tabs.map((t) => [t.id, t.label]));
+      const quickPrompts = active.id === "spector"
+        ? ["Status e cotas", "Ver oportunidades", "Aprovações WhatsApp pendentes", "Listar eventos"]
+        : [];
       host.innerHTML = `
         <div class="oros-auto-workspace">
           <header class="oros-auto-header">
@@ -305,13 +322,26 @@ export function render(container, { store, lifeState, shell, esc }) {
           </header>
           <form id="auto-oros-delegate-form" class="oros-auto-section">
             <span class="kicker">Instrução natural para ${esc(active.name)}</span>
-            <input id="auto-oros-delegate-input" class="field" placeholder="Ex: busque clínicas odontológicas na minha região ou gere o QR code...">
-            <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <input id="auto-oros-delegate-input" class="field" placeholder="Ex: busque 3 clínicas odontológicas em Catalão GO, status das cotas ou agendar clínicas às 08:30...">
+            ${quickPrompts.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${quickPrompts.map((p) => `<button type="button" class="btn btn-sm btn-ghost" data-auto-delegate-chip="${esc(p)}">${esc(p)}</button>`).join("")}</div>` : ""}
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">
               <button type="submit" class="btn btn-sm btn-primary">Delegar ao O.R.O.S.</button>
             </div>
           </form>
           ${delegateLog ? `<div class="code-box">${esc(delegateLog)}</div>` : ""}
+          ${delegateTargetTab && tabLabels[delegateTargetTab] ? `<div style="margin-top:8px;"><button type="button" id="auto-delegate-jump-tab" class="btn btn-sm btn-primary">Abrir ${esc(tabLabels[delegateTargetTab])}</button></div>` : ""}
         </div>`;
+      host.querySelectorAll("[data-auto-delegate-chip]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const inp = host.querySelector("#auto-oros-delegate-input");
+          if (inp) inp.value = btn.getAttribute("data-auto-delegate-chip") || "";
+          host.querySelector("#auto-oros-delegate-form")?.requestSubmit();
+        });
+      });
+      host.querySelector("#auto-delegate-jump-tab")?.addEventListener("click", () => {
+        activeTab = delegateTargetTab;
+        draw();
+      });
       host.querySelector("#auto-oros-delegate-form")?.addEventListener("submit", async (e) => {
         e.preventDefault();
         const val = host.querySelector("#auto-oros-delegate-input")?.value.trim();
@@ -319,9 +349,11 @@ export function render(container, { store, lifeState, shell, esc }) {
         lifeState.set("thinking", { source: "AUTOMATIONS", reason: val, durationMs: 1200 });
         try {
           let resultMsg = "";
+          delegateTargetTab = "";
           if (typeof active.plugin.onDelegate === "function") {
             const res = await active.plugin.onDelegate(val, { store, lifeState, shell });
             resultMsg = res?.message || "Comando processado.";
+            delegateTargetTab = res?.targetTab || "";
           } else {
             const res = await fetch("/api/chat", {
               method: "POST",

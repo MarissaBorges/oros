@@ -31,6 +31,7 @@ from .v026_spector_google_places_quota import MIGRATION_V026
 from .v027_observability_traces import MIGRATION_V027
 from .v028_event_triggers import MIGRATION_V028
 from .v029_event_execution import MIGRATION_V029
+from .v030_spector_opportunity_intelligence import MIGRATION_V030
 
 ALL_MIGRATIONS = [
     MIGRATION_V001,
@@ -62,6 +63,7 @@ ALL_MIGRATIONS = [
     MIGRATION_V027,
     MIGRATION_V028,
     MIGRATION_V029,
+    MIGRATION_V030,
 ]
 
 __all__ = [
@@ -92,4 +94,5 @@ __all__ = [
     "MIGRATION_V024",
     "MIGRATION_V025",
     "MIGRATION_V026",
+    "MIGRATION_V030",
 ]

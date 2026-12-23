@@ -46,6 +46,7 @@ class BillingReconciler:
         billing_account_ref: str,
         external_usage_by_sku: dict[str, int] | None = None,
         reported_cost_usd: float = 0.0,
+        block_on_discrepancy: bool = False,
         now: datetime | None = None,
     ) -> ReconciliationOutcome:
         window = self.cycle_manager.current_window(now)
@@ -100,7 +101,7 @@ class BillingReconciler:
                 if entry and entry.internal_monthly_limit is not None and int(ext_count) >= entry.internal_monthly_limit:
                     reasons.append(f"external_reached_internal_limit:{sku_key}")
 
-        should_block = cost_detected
+        should_block = cost_detected or (block_on_discrepancy and discrepancy)
         if should_block:
             self.breaker.trip(
                 billing_account_ref,

@@ -60,6 +60,11 @@ class ZeroCostGateway:
             raise ZeroCostBlockedError("google_places_disabled")
         if not self.config.licensing_authorized:
             raise LicensingNotAuthorizedError("google_places_licensing_not_authorized")
+        if (
+            self.config.billing.require_exclusive_billing_declaration
+            and not self.config.exclusive_billing_declared
+        ):
+            raise ZeroCostBlockedError("google_places_exclusive_billing_not_declared")
         if self.config.billing.allow_paid_overage:
             raise ZeroCostBlockedError("paid_overage_forbidden")
 
@@ -155,7 +160,11 @@ class ZeroCostGateway:
                 payload=response,
             )
         except Exception as exc:
-            self.quota_manager.mark_uncertain(reservation, reason=f"{type(exc).__name__}:{str(exc)[:120]}")
+            self.quota_manager.mark_uncertain(
+                reservation,
+                reason=f"{type(exc).__name__}:{str(exc)[:220]}",
+                http_status=getattr(exc, "http_status", None),
+            )
             if fallback_handler is not None and self.config.routing.automatic_fallback:
                 fb_data = fallback_handler(request, f"transport_error:{type(exc).__name__}")
                 return GatewayExecutionResult(

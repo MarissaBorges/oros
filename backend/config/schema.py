@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
@@ -196,6 +196,9 @@ class EvolutionConfig(BaseContract):
     security_changes_require_approval: Literal[True] = True
 
 
+DEFAULT_PLACEHOLDER_BILLING_ACCOUNT_REF = "default-zero-cost"
+
+
 class GooglePlacesBillingConfig(BaseContract):
     mode: Literal["zero_cost"] = "zero_cost"
     monthly_budget_brl: Literal[0.0] = 0.0
@@ -203,7 +206,7 @@ class GooglePlacesBillingConfig(BaseContract):
     safety_margin_percent: int = Field(default=5, ge=1, le=50)
     fail_closed: Literal[True] = True
     require_verified_sku: Literal[True] = True
-    require_verified_billing_account: bool = True
+    require_exclusive_billing_declaration: bool = True
     block_on_catalog_expiration: bool = True
     block_on_billing_discrepancy: bool = True
     block_on_detected_cost: Literal[True] = True
@@ -239,18 +242,71 @@ class GooglePlacesRoutingConfig(BaseContract):
     optimize_quota_usage: bool = True
     automatic_fallback: bool = True
     fallback_providers: list[str] = Field(
-        default_factory=lambda: ["searxng", "openstreetmap", "official_website", "cnpj_local"]
+        default_factory=lambda: ["browser_use_maps_fallback"]
     )
 
 
 class GooglePlacesConfig(BaseContract):
     enabled: bool = False
     licensing_authorized: bool = False
-    billing_account_ref: str = Field(default="default-zero-cost", min_length=1)
+    licensing_authorization_mode: Literal["none", "operator_declared"] = "none"
+    licensing_authorized_by: str = ""
+    licensing_authorized_at: str = ""
+    exclusive_billing_declared: bool = False
+    exclusive_billing_declared_by: str = ""
+    exclusive_billing_declared_at: str = ""
+    billing_account_ref: str = Field(default=DEFAULT_PLACEHOLDER_BILLING_ACCOUNT_REF, min_length=1)
     billing: GooglePlacesBillingConfig = Field(default_factory=GooglePlacesBillingConfig)
     quotas: GooglePlacesQuotasConfig = Field(default_factory=GooglePlacesQuotasConfig)
     requests: GooglePlacesRequestsConfig = Field(default_factory=GooglePlacesRequestsConfig)
     routing: GooglePlacesRoutingConfig = Field(default_factory=GooglePlacesRoutingConfig)
+
+    @property
+    def is_placeholder_billing_ref(self) -> bool:
+        return self.billing_account_ref.strip().lower() == DEFAULT_PLACEHOLDER_BILLING_ACCOUNT_REF
+
+    @property
+    def billing_account_status(self) -> str:
+        # Never report "verified" for placeholder or operator-only declarations.
+        if self.exclusive_billing_declared:
+            return "operator_declared_exclusive"
+        if self.is_placeholder_billing_ref:
+            return "unverified_placeholder"
+        return "unverified_unconfirmed"
+
+    @property
+    def licensing_status(self) -> str:
+        return "operator_authorized_unverified_legal" if self.licensing_authorized else "unauthorized"
+
+
+class SpectorPricingConfig(BaseContract):
+    """Explicit commercial pricing parameters (None means pending configuration)."""
+
+    hourly_cost_brl: float | None = Field(default=None, gt=0)
+    target_margin_rate: float | None = Field(default=None, ge=0.0, lt=1.0)
+    proportional_tax_rate: float | None = Field(default=None, ge=0.0, lt=1.0)
+    expenses_brl: float = Field(default=0.0, ge=0.0)
+    setup_infra_brl: float = Field(default=0.0, ge=0.0)
+    monthly_infra_brl: float = Field(default=0.0, ge=0.0)
+    integration_unit_cost_brl: float = Field(default=0.0, ge=0.0)
+
+
+class SpectorBigQueryConfig(BaseContract):
+    """BigQuery + Base dos Dados regional CNPJ feeder settings (Zero-Cost default)."""
+
+    enabled: bool = False
+    project_id: str = ""
+    credentials_path: str = ""
+    sandbox_only: bool = True
+    allow_paid_queries: Literal[False] = False
+    monthly_free_limit_bytes: int = Field(default=1_099_511_627_776, ge=1_048_576)
+    safety_margin_percent: int = Field(default=10, ge=1, le=50)
+    max_bytes_per_query: int = Field(default=10 * 1024**3, ge=1_048_576)
+    quota_db_path: str = "data/spector-bigquery-quota.sqlite3"
+    auto_prepare_region: bool = False
+    include_simples: bool = False
+    dataset_project: str = "basedosdados"
+    dataset_name: str = "br_rf_cnpj"
 
 
 class SpectorConfig(BaseContract):
@@ -276,9 +332,22 @@ class SpectorConfig(BaseContract):
     free_sources_only: bool = True
     auto_outreach: bool = False
     enabled_sources: list[str] = Field(
-        default_factory=lambda: ["google_maps_places", "google_maps_web"]
+        default_factory=lambda: ["google_places", "browser_use_maps_fallback"]
     )
+    cnpj_local_path: str = "data/spector-cnpj-local.sqlite3"
+    bigquery: SpectorBigQueryConfig = Field(default_factory=SpectorBigQueryConfig)
     google_places: GooglePlacesConfig = Field(default_factory=GooglePlacesConfig)
+    pricing: SpectorPricingConfig = Field(default_factory=SpectorPricingConfig)
+    service_catalog_overrides: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    out_of_scope_items: list[str] = Field(
+        default_factory=lambda: [
+            "Hardware, equipamentos físicos, servidores locais ou infraestrutura predial/elétrica",
+            "Logística física, transporte, frete, entrega ou operação presencial",
+            "Gestão de tráfego pago, compra de mídia/anúncios, social media ou produção de conteúdo",
+            "Assessoria contábil, fiscal, jurídica ou financeira",
+            "Mão de obra operacional ou atendimento humano terceirizado fora de software e automação",
+        ]
+    )
 
 
 class ResearchRuntimeConfig(BaseContract):

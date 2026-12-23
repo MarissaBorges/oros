@@ -8,7 +8,7 @@ import httpx
 from pydantic import Field
 
 from backend.contracts.common import BaseContract
-from backend.spector.enrichment import format_cnpj, is_valid_cnpj, normalize_cnpj, normalize_uf
+from backend.spector.business.normalization import format_cnpj, is_valid_cnpj, normalize_cnpj, normalize_uf
 from backend.spector.security import validate_public_url
 
 

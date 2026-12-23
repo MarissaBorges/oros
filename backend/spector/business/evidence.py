@@ -21,14 +21,27 @@ if TYPE_CHECKING:
 
 SOURCE_RELIABILITY: dict[str, float] = {
     "cnpj_local": 0.96,
+    "bigquery_basedosdados": 0.96,
     "brasilapi": 0.95,
+    "minha_receita": 0.95,
     "cnpja": 0.94,
+    "cnpj_ws": 0.94,
     "receitaws": 0.92,
     "official_website": 0.92,
     "google_places": 0.88,
+    "derived_intelligence": 0.88,
+    "consumidor_gov": 0.86,
     "http_probe": 0.85,
+    "browser_use_maps": 0.84,
+    "reclame_aqui": 0.82,
     "openstreetmap": 0.78,
     "google_maps_places": 0.78,
+    "linkedin": 0.78,
+    "tripadvisor": 0.76,
+    "app_store": 0.76,
+    "trustpilot": 0.74,
+    "instagram": 0.68,
+    "facebook": 0.66,
     "searxng": 0.65,
     "web_search": 0.62,
     "google_maps_web": 0.62,
@@ -42,6 +55,8 @@ METHOD_WEIGHTS: dict[str, float] = {
     "identity_match": 0.98,
     "json_ld": 0.95,
     "http_probe": 0.92,
+    "deterministic_browser": 0.88,
+    "derived_analysis": 0.85,
     "osm_tag": 0.85,
     "web_search": 0.75,
     "heuristic": 0.60,
@@ -49,6 +64,46 @@ METHOD_WEIGHTS: dict[str, float] = {
 }
 
 _NON_PERSISTABLE_SOURCES = frozenset({"google_places"})
+
+# Multiple API mirrors sharing Receita Federal underlying data MUST NOT count as independent corroboration.
+PROVENANCE_FAMILIES: dict[str, str] = {
+    "cnpj_local": "receita_federal",
+    "bigquery_basedosdados": "receita_federal",
+    "brasilapi": "receita_federal",
+    "minha_receita": "receita_federal",
+    "cnpja": "receita_federal",
+    "cnpj_ws": "receita_federal",
+    "receitaws": "receita_federal",
+}
+
+
+def provenance_family_for(source: str, explicit_family: str | None = None) -> str:
+    """Return canonical primary-origin family for a provider/source."""
+    if explicit_family and explicit_family.strip():
+        return explicit_family.strip().casefold()
+    clean = (source or "").strip().casefold()
+    return PROVENANCE_FAMILIES.get(clean, clean)
+
+
+def summarize_evidence_provenance(evidence: list[FieldEvidence]) -> dict[str, Any]:
+    """Distinguish consulted providers from independent primary origins."""
+    providers = list(dict.fromkeys(e.source.strip().casefold() for e in evidence if e.source and e.source.strip()))
+    origins = list(
+        dict.fromkeys(
+            provenance_family_for(e.source, e.provenance_family)
+            for e in evidence
+            if e.source and e.source.strip()
+        )
+    )
+    rfb_providers = [p for p in providers if PROVENANCE_FAMILIES.get(p) == "receita_federal"]
+    return {
+        "providers_consulted": providers,
+        "providers_count": len(providers),
+        "independent_origins": origins,
+        "independent_origins_count": len(origins),
+        "registry_consistency_confirmed": len(rfb_providers) >= 2,
+        "independent_corroboration": len(origins) >= 2,
+    }
 
 
 def _is_empty(value: Any) -> bool:
@@ -100,30 +155,32 @@ def compute_confidence(
     if status in (FieldStatus.NOT_SEARCHED, FieldStatus.UNAVAILABLE):
         return 0.0
 
-    unique_checked = {s.strip().casefold() for s in (checked_sources or []) if s and s.strip()}
+    unique_checked_origins = {
+        provenance_family_for(s) for s in (checked_sources or []) if s and s.strip()
+    }
     if status == FieldStatus.NOT_FOUND:
-        return round(min(0.45, 0.15 * max(1, len(unique_checked))), 3)
+        return round(min(0.45, 0.15 * max(1, len(unique_checked_origins))), 3)
 
     if status == FieldStatus.ABSENCE_CONFIRMED:
-        if len(unique_checked) < 2:
-            return round(min(0.45, 0.15 * max(1, len(unique_checked))), 3)
-        return round(min(0.95, 0.70 + 0.08 * len(unique_checked)), 3)
+        if len(unique_checked_origins) < 2:
+            return round(min(0.45, 0.15 * max(1, len(unique_checked_origins))), 3)
+        return round(min(0.95, 0.70 + 0.08 * len(unique_checked_origins)), 3)
 
-    best_by_source: dict[str, float] = {}
+    best_by_origin: dict[str, float] = {}
     for ev in evidence:
         score = min(0.98, max(0.0, _reliability_for(ev) * ev.match_score * _method_weight_for(ev)))
-        src_key = ev.source.strip().casefold()
-        if src_key not in best_by_source or score > best_by_source[src_key]:
-            best_by_source[src_key] = score
+        origin_key = provenance_family_for(ev.source, ev.provenance_family)
+        if origin_key not in best_by_origin or score > best_by_origin[origin_key]:
+            best_by_origin[origin_key] = score
 
-    if not best_by_source:
+    if not best_by_origin:
         return 0.0
 
     if status == FieldStatus.CONFLICTING:
-        return round(max(best_by_source.values()) * 0.4, 3)
+        return round(max(best_by_origin.values()) * 0.4, 3)
 
     miss_prob = 1.0
-    for score in best_by_source.values():
+    for score in best_by_origin.values():
         miss_prob *= 1.0 - score
     combined = 1.0 - miss_prob
 
@@ -175,6 +232,7 @@ def merge_field_evidence(
 
     eff_ev = evidence.model_copy(
         update={
+            "provenance_family": provenance_family_for(evidence.source, evidence.provenance_family),
             "observed_value": incoming_value if not _is_empty(incoming_value) else evidence.observed_value,
             "persistable": evidence.persistable and is_source_persistable(evidence.source, field),
             "source_reliability": SOURCE_RELIABILITY.get(
@@ -189,8 +247,8 @@ def merge_field_evidence(
 
     if _is_empty(base.value):
         ev_list = _dedup_evidence([*base.evidence, eff_ev])
-        distinct_sources = {e.source.strip().casefold() for e in ev_list}
-        next_status = FieldStatus.VERIFIED if (verified or len(distinct_sources) >= 2) else FieldStatus.UNVERIFIED
+        distinct_origins = {provenance_family_for(e.source, e.provenance_family) for e in ev_list}
+        next_status = FieldStatus.VERIFIED if (verified or len(distinct_origins) >= 2) else FieldStatus.UNVERIFIED
         conf = compute_confidence(ev_list, next_status, checked_sources=checked)
         return FieldAttribute(
             field=field,
@@ -208,10 +266,10 @@ def merge_field_evidence(
 
     if existing_norm == incoming_norm:
         ev_list = _dedup_evidence([*base.evidence, eff_ev])
-        distinct_sources = {e.source.strip().casefold() for e in ev_list}
+        distinct_origins = {provenance_family_for(e.source, e.provenance_family) for e in ev_list}
         if base.status == FieldStatus.CONFLICTING:
             next_status = FieldStatus.CONFLICTING
-        elif verified or base.status == FieldStatus.VERIFIED or len(distinct_sources) >= 2:
+        elif verified or base.status == FieldStatus.VERIFIED or len(distinct_origins) >= 2:
             next_status = FieldStatus.VERIFIED
         else:
             next_status = FieldStatus.UNVERIFIED
@@ -389,7 +447,7 @@ def confirm_absence(
         (ev.notes or "").lower().find("unavailable") >= 0 or ev.method == "provider_error"
         for ev in merged_ev
     )
-    unique_sources = {s.strip().casefold() for s in merged_checked if s and s.strip()}
+    unique_origins = {provenance_family_for(s) for s in merged_checked if s and s.strip()}
 
     if has_unavailable:
         return base.model_copy(
@@ -402,7 +460,7 @@ def confirm_absence(
             }
         )
 
-    next_status = FieldStatus.ABSENCE_CONFIRMED if len(unique_sources) >= 2 else FieldStatus.NOT_FOUND
+    next_status = FieldStatus.ABSENCE_CONFIRMED if len(unique_origins) >= 2 else FieldStatus.NOT_FOUND
     conf = compute_confidence(merged_ev, next_status, checked_sources=merged_checked)
     return base.model_copy(
         update={

@@ -24,6 +24,21 @@ from .business.evidence import (
     record_not_found,
     record_unavailable,
 )
+from .business.normalization import (
+    BRAZILIAN_STATES,
+    _BLOCKED_WEB_DOMAINS,
+    _DIRECTORY_DOMAINS,
+    _RE_CNPJ,
+    _RE_PHONE_BR,
+    _SOCIAL_LINK_DOMAINS,
+    _strip_accents,
+    extract_cnpjs_from_text,
+    format_cnpj,
+    is_social_or_directory_url,
+    is_valid_cnpj,
+    normalize_cnpj,
+    normalize_uf,
+)
 from .business.schemas import (
     BusinessDossierAttributes,
     FieldAttribute,
@@ -34,80 +49,10 @@ from .discovery import DiscoveryCandidate
 from .models import Company, Evidence
 from .repository import SpectorRepository, _document_key, _domain
 
-BRAZILIAN_STATES: dict[str, dict[str, Any]] = {
-    "AC": {"name": "Acre", "capital": "Rio Branco", "macro_region": "Norte", "lat": -9.9754, "lon": -67.8249},
-    "AL": {"name": "Alagoas", "capital": "Maceió", "macro_region": "Nordeste", "lat": -9.6658, "lon": -35.7353},
-    "AM": {"name": "Amazonas", "capital": "Manaus", "macro_region": "Norte", "lat": -3.1190, "lon": -60.0217},
-    "AP": {"name": "Amapá", "capital": "Macapá", "macro_region": "Norte", "lat": 0.0349, "lon": -51.0694},
-    "BA": {"name": "Bahia", "capital": "Salvador", "macro_region": "Nordeste", "lat": -12.9714, "lon": -38.5014},
-    "CE": {"name": "Ceará", "capital": "Fortaleza", "macro_region": "Nordeste", "lat": -3.7319, "lon": -38.5267},
-    "DF": {"name": "Distrito Federal", "capital": "Brasília", "macro_region": "Centro-Oeste", "lat": -15.7975, "lon": -47.8919},
-    "ES": {"name": "Espírito Santo", "capital": "Vitória", "macro_region": "Sudeste", "lat": -20.3155, "lon": -40.3128},
-    "GO": {"name": "Goiás", "capital": "Goiânia", "macro_region": "Centro-Oeste", "lat": -16.6869, "lon": -49.2648},
-    "MA": {"name": "Maranhão", "capital": "São Luís", "macro_region": "Nordeste", "lat": -2.5307, "lon": -44.3068},
-    "MG": {"name": "Minas Gerais", "capital": "Belo Horizonte", "macro_region": "Sudeste", "lat": -19.9167, "lon": -43.9345},
-    "MS": {"name": "Mato Grosso do Sul", "capital": "Campo Grande", "macro_region": "Centro-Oeste", "lat": -20.4697, "lon": -54.6201},
-    "MT": {"name": "Mato Grosso", "capital": "Cuiabá", "macro_region": "Centro-Oeste", "lat": -15.6014, "lon": -56.0979},
-    "PA": {"name": "Pará", "capital": "Belém", "macro_region": "Norte", "lat": -1.4558, "lon": -48.5044},
-    "PB": {"name": "Paraíba", "capital": "João Pessoa", "macro_region": "Nordeste", "lat": -7.1195, "lon": -34.8450},
-    "PE": {"name": "Pernambuco", "capital": "Recife", "macro_region": "Nordeste", "lat": -8.0476, "lon": -34.8770},
-    "PI": {"name": "Piauí", "capital": "Teresina", "macro_region": "Nordeste", "lat": -5.0892, "lon": -42.8019},
-    "PR": {"name": "Paraná", "capital": "Curitiba", "macro_region": "Sul", "lat": -25.4284, "lon": -49.2733},
-    "RJ": {"name": "Rio de Janeiro", "capital": "Rio de Janeiro", "macro_region": "Sudeste", "lat": -22.9068, "lon": -43.1729},
-    "RN": {"name": "Rio Grande do Norte", "capital": "Natal", "macro_region": "Nordeste", "lat": -5.7793, "lon": -35.2009},
-    "RO": {"name": "Rondônia", "capital": "Porto Velho", "macro_region": "Norte", "lat": -8.7612, "lon": -63.9004},
-    "RR": {"name": "Roraima", "capital": "Boa Vista", "macro_region": "Norte", "lat": 2.8235, "lon": -60.6758},
-    "RS": {"name": "Rio Grande do Sul", "capital": "Porto Alegre", "macro_region": "Sul", "lat": -30.0346, "lon": -51.2177},
-    "SC": {"name": "Santa Catarina", "capital": "Florianópolis", "macro_region": "Sul", "lat": -27.5954, "lon": -48.5480},
-    "SE": {"name": "Sergipe", "capital": "Aracaju", "macro_region": "Nordeste", "lat": -10.9472, "lon": -37.0731},
-    "SP": {"name": "São Paulo", "capital": "São Paulo", "macro_region": "Sudeste", "lat": -23.5505, "lon": -46.6333},
-    "TO": {"name": "Tocantins", "capital": "Palmas", "macro_region": "Norte", "lat": -10.1840, "lon": -48.3336},
-}
-
-_BLOCKED_WEB_DOMAINS = frozenset({
-    "wikipedia.org", "pt.wikipedia.org", "en.wikipedia.org", "g1.globo.com", "uol.com.br",
-    "folha.uol.com.br", "estadao.com.br", "r7.com", "cnnbrasil.com.br", "youtube.com",
-    "youtu.be", "medium.com", "reddit.com", "quora.com", "tiktok.com", "brainly.com.br",
-    "todamateria.com.br", "significados.com.br", "mundoeducacao.uol.com.br",
-    "brasilescola.uol.com.br", "infoescola.com", "jusbrasil.com.br", "scielo.br",
-    "researchgate.net", "bbc.com", "terra.com.br", "ig.com.br", "mercadolivre.com.br",
-    "amazon.com.br", "shopee.com.br", "magazineluiza.com.br",
-    "indeed.com", "catho.com.br", "infojobs.com.br", "vagas.com.br", "gupy.io",
-    "glassdoor.com", "glassdoor.com.br", "jooble.org", "trabalhabrasil.com.br",
-    "empregos.com.br", "bne.com.br", "reclameaqui.com.br", "consumidor.gov.br",
-    "gov.br", "sebrae.com.br", "olx.com.br", "enjoei.com.br", "americanas.com.br",
-    "submarino.com.br", "casasbahia.com.br", "kabum.com.br",
-})
-
 _EDITORIAL_TITLE_PREFIXES = (
     "top 10", "top 5", "os melhores", "as melhores", "melhores ", "como ",
     "o que é", "o que e ", "guia completo", "dicas de", "wikipédia", "wikipedia",
     "saiba como", "entenda o que", "lista de ", "ranking dos", "ranking das",
-)
-
-_DIRECTORY_DOMAINS = (
-    "google.com/maps", "maps.google.", "casadosdados.com.br", "cnpj.biz",
-    "econodata.com.br", "empresite.com.br", "consultascnpj.com", "cnpja.com",
-    "guiamais.com.br", "telelistas.net", "apontador.com.br", "solutudo.com.br",
-    "infoplex.com.br", "serasaexperian.com.br", "situacaocadastral.com.br",
-    "listapa.com.br", "guiatelefone.com", "empresafone.com.br", "leadjet.com.br",
-    "empresaqui.com.br", "empresaaqui.com.br", "informecadastral.com.br",
-    "cnpj.info", "cnpj.services", "cnpj.rocks", "consultacnpj.com",
-    "speedio.com.br", "b2bleads.com.br", "hagah.com.br", "kekanto.com.br",
-    "foursquare.com", "yelp.com", "yelp.com.br", "tripadvisor.com",
-    "tripadvisor.com.br", "paginasamarelas.com.br", "achecerto.com.br",
-    "guiadecidades.com.br", "encontra.com.br", "cybo.com", "infobel.com",
-    "tuugo.com.br", "cylex.com.br", "hotfrog.com.br", "yalwa.com.br",
-    "getninjas.com.br", "habitissimo.com.br", "starofservice.com.br",
-    "doctoralia.com.br", "boaconsulta.com", "booking.com", "decolar.com",
-    "airbnb.com", "expedia.com", "kompass.com", "dnb.com", "listamais.com.br",
-    "telefones.com.br", "br.empresas.net", "achei.com.br", "encontre.com.br",
-)
-
-_SOCIAL_LINK_DOMAINS = (
-    "instagram.com", "facebook.com", "fb.com", "linktr.ee", "bio.link",
-    "beacons.ai", "wa.me", "whatsapp.com", "ifood.com.br", "t.me",
-    "tiktok.com", "linkedin.com", "twitter.com", "x.com",
 )
 
 _OSM_CATEGORY_RULES: tuple[tuple[tuple[str, ...], list[tuple[str, str]]], ...] = (
@@ -130,8 +75,6 @@ _OSM_CATEGORY_RULES: tuple[tuple[tuple[str, ...], list[tuple[str, str]]], ...] =
     (("imobiliária", "imobiliaria", "corretora"), [("office", "estate_agent")]),
 )
 
-_RE_CNPJ = re.compile(r"\b\d{2}\.?\d{3}\.?\d{3}/?\d{4}-?\d{2}\b")
-_RE_PHONE_BR = re.compile(r"(?:\+?55\s?)?(?:\(?\d{2}\)?\s?)(?:9?\d{4}[-.\s]?\d{4})")
 _RE_EMPLOYEES = re.compile(
     r"(?:(\d{1,5}(?:\s*(?:a|-|–)\s*\d{1,5})?|\+\s*\d{1,5})\s*(?:funcion[áa]rios?|colaboradores?|empregados?))"
     r"|(?:porte\s+de\s+(\d{1,5}(?:-\d{1,5})?)\s+funcion[áa]rios?)",
@@ -152,26 +95,6 @@ _RE_REVIEWS_COUNT = re.compile(
     r"|(?:\((\d{1,3}(?:[.,]\d{3})*|\d+)\))",
     re.IGNORECASE,
 )
-
-
-def _strip_accents(value: str) -> str:
-    norm = unicodedata.normalize("NFD", value)
-    return "".join(ch for ch in norm if unicodedata.category(ch) != "Mn")
-
-
-def normalize_uf(value: str | None) -> str:
-    """Resolve a Brazilian UF code or full state name to uppercase 2-letter UF."""
-    cleaned = (value or "").strip()
-    if not cleaned:
-        return ""
-    upper = cleaned.upper()
-    if upper in BRAZILIAN_STATES:
-        return upper
-    fold = _strip_accents(cleaned).casefold()
-    for uf, info in BRAZILIAN_STATES.items():
-        if _strip_accents(info["name"]).casefold() == fold:
-            return uf
-    return upper if len(upper) == 2 and upper.isalpha() else ""
 
 
 def _build_maps_url(name: str, address: str | None = None, city: str | None = None, state: str | None = None) -> str:
@@ -271,48 +194,6 @@ class GeoSearchScope(BaseContract):
 # ---------------------------------------------------------------------------
 # Brazilian CNPJ & corporate helpers
 # ---------------------------------------------------------------------------
-
-def normalize_cnpj(raw: str | None) -> str | None:
-    if not raw:
-        return None
-    digits = re.sub(r"\D", "", raw)
-    return digits if len(digits) == 14 else None
-
-
-def is_valid_cnpj(cnpj: str | None) -> bool:
-    digits = normalize_cnpj(cnpj)
-    if not digits or len(set(digits)) == 1:
-        return False
-
-    def _calc_digit(base: str, weights: tuple[int, ...]) -> str:
-        total = sum(int(d) * w for d, w in zip(base, weights))
-        rem = total % 11
-        return "0" if rem < 2 else str(11 - rem)
-
-    w1 = (5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2)
-    w2 = (6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2)
-    d1 = _calc_digit(digits[:12], w1)
-    d2 = _calc_digit(digits[:12] + d1, w2)
-    return digits[12:] == d1 + d2
-
-
-def format_cnpj(cnpj: str | None) -> str:
-    digits = normalize_cnpj(cnpj)
-    if not digits:
-        return cnpj or ""
-    return f"{digits[:2]}.{digits[2:5]}.{digits[5:8]}/{digits[8:12]}-{digits[12:]}"
-
-
-def extract_cnpjs_from_text(text: str | None) -> list[str]:
-    if not text:
-        return []
-    found: list[str] = []
-    for match in _RE_CNPJ.findall(text):
-        digits = normalize_cnpj(match)
-        if digits and is_valid_cnpj(digits) and digits not in found:
-            found.append(digits)
-    return found
-
 
 def classify_company_type(
     natureza_juridica: str | None,
@@ -515,17 +396,6 @@ def is_non_business_listing(url: str, title: str, *, cnpj: str | None = None) ->
     if not has_valid_cnpj and not is_maps_url and _RE_NON_BUSINESS_PATH.search(parsed.path or ""):
         return True
     return False
-
-
-def is_social_or_directory_url(url: str | None) -> bool:
-    """Return True when URL points to social media, link-in-bio, messaging, or business directories."""
-    if not url:
-        return False
-    lower = url.lower()
-    if any(marker in lower for marker in _DIRECTORY_DOMAINS):
-        return True
-    host = (urlsplit(url).hostname or "").lower().removeprefix("www.")
-    return any(host == dom or host.endswith("." + dom) for dom in _SOCIAL_LINK_DOMAINS)
 
 
 def extract_rating_and_reviews(text: str | None) -> tuple[float | None, int | None]:

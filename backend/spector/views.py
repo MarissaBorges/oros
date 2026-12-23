@@ -1,10 +1,14 @@
 import csv
+from decimal import Decimal, InvalidOperation
 import io
 import ipaddress
 import json
 import logging
 import os
+import re
+import shutil
 import sqlite3
+import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -18,18 +22,35 @@ from backend.app.bootstrap import get_application
 import backend.app.bootstrap as _bootstrap_mod
 from backend.config.config_manager import ConfigManager
 from backend.contracts.common import make_id, utc_now
+from backend.contracts.event_execution import EventModule
+from backend.contracts.event_triggers import TriggerType
 from backend.intelligence.credentials.manager import CredentialManager
 from backend.research_runtime.connectors import SearchConnector
 from .analytics import SpectorAnalytics
-from .approvals import ApprovalError, ApprovalNotFound, OutreachApprovalService, draft_content_hash
-from .billing.google_places.quota_manager import QuotaManager
-from .business.discovery import (
-    MultiSourceDiscoveryOrchestrator,
-    OSMProviderAdapter,
-    SearXNGProviderAdapter,
+from .approvals import (
+    ApprovalError,
+    ApprovalNotFound,
+    OutreachApprovalService,
+    current_draft_version,
+    draft_content_hash,
 )
+from .autonomous import (
+    ensure_company_and_contact,
+    list_pending_outreach_drafts,
+    parse_delegate_intent,
+    reject_outreach_draft,
+)
+from .billing.bigquery_zero_cost import BigQueryZeroCostController
+from .billing.google_places.quota_manager import QuotaManager
+from .business.discovery import MultiSourceDiscoveryOrchestrator
 from .business.enrichment_engine import WebEnrichmentEngine
 from .business.evidence import build_attributes_from_company, filter_persistable_attributes
+from .business.opportunity_intelligence import QualifiedOpportunityEngine
+from .business.pricing_engine import CommercialPricingConfig, PricingEngine
+from .business.research_controller import ResearchController
+from .business.service_catalog import ServiceCatalogRegistry, build_configured_service_catalog
+from .collectors import HybridMultiSourceCollector
+from .collectors.browser_use_collector import detect_chromium_path
 from .campaigns import CampaignManager, CampaignNotFound
 from .channels import ChannelDeliveryError, OutreachDispatcher, WhatsAppWebBotAdapter
 from .conversations import ConversationManager
@@ -39,17 +60,23 @@ from .enrichment import (
     BRAZILIAN_STATES,
     CorporateEnrichmentService,
     GeoSearchScope,
-    GoogleMapsWebConnector,
-    MapsBusinessConnector,
     normalize_uf,
 )
 from .handoff import HandoffNotFound, HandoffService
 from .models import Company, Contact, OutreachDraft
 from .problem_detection import ProblemDetectionEngine
+from .providers.bigquery_cnpj import BigQueryCNPJAdapter, BigQueryError
 from .providers.brasilapi import BrasilAPICNPJProvider
-from .providers.cnpj_local import CNPJIntelligenceService
+from .providers.cnpj_local import CNPJIntelligenceService, LocalCNPJIndex
+from .providers.ibge_municipality import (
+    ibge_catalog_status,
+    resolve_by_ibge_code,
+    resolve_municipality_ibge,
+)
+from .providers.google_places import GooglePlacesDiscoveryProvider, GooglePlacesProvider
 from .qualification import QualificationEngine
-from .runtime import SpectorBIRuntime
+from .repository import SpectorRepository
+from .runtime import SpectorBIRuntime, sanitize_dossier_for_client
 from .security import OperatorPrincipal, SpectorAuthError, SpectorPermissionError, SpectorSecurityService
 from .services import ServiceCatalog, ServiceConflict, ServiceNotFound
 from .strategy import SalesStrategyEngine
@@ -162,9 +189,177 @@ def _enrichment() -> CorporateEnrichmentService:
     )
 
 
+_BQ_IMPORT_LOCK = threading.Lock()
+_BQ_IMPORT_STATE: dict = {
+    "running": False,
+    "stage": "idle",
+    "uf": "",
+    "municipality_ibge": "",
+    "municipality_name": "",
+    "records_imported": 0,
+    "estimated_bytes": None,
+    "processed_bytes": None,
+    "billed_bytes": None,
+    "error": None,
+    "updated_at": None,
+}
+
+_RFB_IMPORT_LOCK = threading.Lock()
+_RFB_IMPORT_STATE: dict = {
+    "running": False,
+    "stage": "idle",
+    "competencia": "",
+    "file": "",
+    "current": 0,
+    "total": 0,
+    "records_imported": 0,
+    "capitals_count": 0,
+    "error": None,
+    "updated_at": None,
+}
+
+
+def _resolve_repo_path(raw_path: str, default_rel: str) -> Path:
+    target = Path(str(raw_path or default_rel).strip())
+    if not target.is_absolute():
+        target = Path(__file__).resolve().parents[2] / target
+    return target
+
+
+def _cnpj_local_path() -> Path:
+    raw = get_application().context.config_manager.get().spector.cnpj_local_path
+    return _resolve_repo_path(raw, "data/spector-cnpj-local.sqlite3")
+
+
+def _cnpj_local_health() -> dict:
+    return LocalCNPJIndex.inspect_health(_cnpj_local_path())
+
+
+def _bigquery_adapter() -> BigQueryCNPJAdapter:
+    bq_cfg = get_application().context.config_manager.get().spector.bigquery
+    quota_path = _resolve_repo_path(bq_cfg.quota_db_path, "data/spector-bigquery-quota.sqlite3")
+    controller = BigQueryZeroCostController(
+        quota_path,
+        monthly_free_limit_bytes=bq_cfg.monthly_free_limit_bytes,
+        safety_margin_percent=bq_cfg.safety_margin_percent,
+        max_bytes_per_query=bq_cfg.max_bytes_per_query,
+        sandbox_only=bq_cfg.sandbox_only,
+        allow_paid_queries=False,
+    )
+    return BigQueryCNPJAdapter(
+        enabled=bq_cfg.enabled,
+        project_id=bq_cfg.project_id,
+        credentials_path=bq_cfg.credentials_path,
+        dataset_project=bq_cfg.dataset_project,
+        dataset_name=bq_cfg.dataset_name,
+        quota_controller=controller,
+    )
+
+
+def _make_regional_cnpj_feeder():
+    """Return a region-level feeder callable for ResearchController when auto_prepare_region is enabled."""
+    bq_cfg = get_application().context.config_manager.get().spector.bigquery
+    if not (bq_cfg.enabled and bq_cfg.auto_prepare_region):
+        return None
+
+    def _feed(uf: str, city: str) -> dict:
+        match = resolve_municipality_ibge(city, uf)
+        if match is None:
+            return {"status": "unavailable", "reason": "ibge_municipality_not_resolved"}
+        idx_path = _cnpj_local_path()
+        if LocalCNPJIndex.open_existing(idx_path).has_regional_coverage(match.uf, match.ibge_code):
+            return {"status": "reused_local", "index_path": str(idx_path), "municipality_ibge": match.ibge_code}
+        res = _bigquery_adapter().import_region_to_local_index(
+            index_path=idx_path,
+            uf=match.uf,
+            municipality_ibge=match.ibge_code,
+            municipality_name=match.canonical_name,
+            include_simples=bq_cfg.include_simples,
+        )
+        return {**res, "index_path": str(idx_path), "municipality_ibge": match.ibge_code}
+
+    return _feed
+
+
+def _bigquery_status_payload() -> dict:
+    bq_cfg = get_application().context.config_manager.get().spector.bigquery
+    adapter = _bigquery_adapter()
+    payload = adapter.status(_cnpj_local_path())
+    payload["ibge_catalog"] = ibge_catalog_status()
+    payload["config"] = {
+        "enabled": bq_cfg.enabled,
+        "project_id": bq_cfg.project_id,
+        "credentials_configured": bool(bq_cfg.credentials_path),
+        "sandbox_only": bq_cfg.sandbox_only,
+        "allow_paid_queries": False,
+        "monthly_free_limit_bytes": bq_cfg.monthly_free_limit_bytes,
+        "safety_margin_percent": bq_cfg.safety_margin_percent,
+        "max_bytes_per_query": bq_cfg.max_bytes_per_query,
+        "auto_prepare_region": bq_cfg.auto_prepare_region,
+        "include_simples": bq_cfg.include_simples,
+        "dataset_project": bq_cfg.dataset_project,
+        "dataset_name": bq_cfg.dataset_name,
+    }
+    with _BQ_IMPORT_LOCK:
+        payload["import_progress"] = dict(_BQ_IMPORT_STATE)
+    return payload
+
+
+def _resolve_local_cnpj_index() -> LocalCNPJIndex | None:
+    health = _cnpj_local_health()
+    if not health.get("available"):
+        return None
+    return LocalCNPJIndex.open_existing(Path(health["path"]))
+
+
+def _gp_config_payload(gp_cfg) -> dict:
+    return {
+        "enabled": gp_cfg.enabled,
+        "licensing_authorized": gp_cfg.licensing_authorized,
+        "licensing_authorization_mode": gp_cfg.licensing_authorization_mode if gp_cfg.licensing_authorized else "none",
+        "licensing_status": gp_cfg.licensing_status,
+        "licensing_authorized_by": gp_cfg.licensing_authorized_by,
+        "licensing_authorized_at": gp_cfg.licensing_authorized_at,
+        "exclusive_billing_declared": gp_cfg.exclusive_billing_declared,
+        "exclusive_billing_declared_by": gp_cfg.exclusive_billing_declared_by,
+        "exclusive_billing_declared_at": gp_cfg.exclusive_billing_declared_at,
+        "require_exclusive_billing_declaration": gp_cfg.billing.require_exclusive_billing_declaration,
+        "billing_account_ref": gp_cfg.billing_account_ref,
+        "billing_account_verified": False,
+        "billing_account_is_placeholder": gp_cfg.is_placeholder_billing_ref,
+        "billing_account_status": gp_cfg.billing_account_status,
+        "mode": gp_cfg.billing.mode,
+        "allow_paid_overage": gp_cfg.billing.allow_paid_overage,
+        "safety_margin_percent": gp_cfg.billing.safety_margin_percent,
+        "distribution_mode": gp_cfg.quotas.distribution_mode,
+    }
+
+
 def _spector_config_payload() -> dict:
     app = get_application()
     cfg = app.context.config_manager.get().spector
+    pricing = cfg.pricing
+    pricing_configured = (
+        pricing.hourly_cost_brl is not None
+        and pricing.target_margin_rate is not None
+        and pricing.proportional_tax_rate is not None
+    )
+    chromium_path = detect_chromium_path()
+    catalog_items = [
+        {
+            "service_id": spec.service_id,
+            "enabled": spec.enabled,
+            "name": spec.name,
+            "category": spec.category,
+            "description": spec.description,
+            "requirements": list(spec.requirements),
+            "limitations": list(spec.limitations),
+            "pain_keys": list(spec.pain_keys),
+            "implementation_hours_range": list(spec.implementation_hours_range),
+            "monthly_maintenance_hours_range": list(spec.monthly_maintenance_hours_range),
+        }
+        for spec in build_configured_service_catalog(cfg.service_catalog_overrides, include_disabled=True).list_all()
+    ]
     return {
         "enabled": cfg.enabled,
         "default_city": cfg.default_city,
@@ -179,12 +374,32 @@ def _spector_config_payload() -> dict:
         "free_sources_only": cfg.free_sources_only,
         "auto_outreach": cfg.auto_outreach,
         "enabled_sources": list(cfg.enabled_sources),
-        "google_places": {
-            "enabled": cfg.google_places.enabled,
-            "licensing_authorized": cfg.google_places.licensing_authorized,
-            "billing_account_ref": cfg.google_places.billing_account_ref,
-            "distribution_mode": cfg.google_places.quotas.distribution_mode,
+        "google_places": _gp_config_payload(cfg.google_places),
+        "pricing": {
+            "hourly_cost_brl": pricing.hourly_cost_brl,
+            "target_margin_rate": pricing.target_margin_rate,
+            "proportional_tax_rate": pricing.proportional_tax_rate,
+            "expenses_brl": pricing.expenses_brl,
+            "setup_infra_brl": pricing.setup_infra_brl,
+            "monthly_infra_brl": pricing.monthly_infra_brl,
+            "integration_unit_cost_brl": pricing.integration_unit_cost_brl,
+            "configured": pricing_configured,
         },
+        "browser_use": {
+            "version": "0.13.11",
+            "chromium_path": chromium_path,
+            "available": bool(chromium_path),
+            "deterministic_zero_llm": True,
+        },
+        "cnpj_local": _cnpj_local_health(),
+        "rfb_capitals": {**_RFB_IMPORT_STATE, "capitals_total": 27},
+        "bigquery": _bigquery_status_payload(),
+        "lighthouse": {
+            "available": bool(shutil.which("lighthouse")),
+            "fallback": "quick_scanner",
+        },
+        "service_catalog": catalog_items,
+        "out_of_scope_items": list(cfg.out_of_scope_items),
     }
 
 
@@ -1179,7 +1394,7 @@ def spector_config(request):
     try:
         payload = _body(request) if request.body else {}
         patch: dict = {}
-        for key in ("default_city", "default_region", "default_country"):
+        for key in ("default_city", "default_region", "default_country", "cnpj_local_path"):
             if key in payload:
                 patch[key] = str(payload[key] or "").strip()
         if "default_state" in payload:
@@ -1199,12 +1414,106 @@ def spector_config(request):
             if not isinstance(payload["enabled_sources"], list):
                 raise ValueError("enabled_sources must be a list")
             patch["enabled_sources"] = [str(s).strip() for s in payload["enabled_sources"] if str(s).strip()]
+        if "pricing" in payload:
+            raw_pricing = payload["pricing"]
+            if not isinstance(raw_pricing, dict):
+                raise ValueError("pricing must be an object")
+            pricing_patch: dict = {}
+
+            def _opt_dec(key: str) -> Decimal | None:
+                val = raw_pricing.get(key)
+                if val in (None, ""):
+                    return None
+                try:
+                    dec = Decimal(str(val))
+                except (InvalidOperation, ValueError) as exc:
+                    raise ValueError(f"{key} inválido") from exc
+                if not dec.is_finite():
+                    raise ValueError(f"{key} deve ser finito")
+                return dec
+
+            for key in ("hourly_cost_brl", "target_margin_rate", "proportional_tax_rate"):
+                if key in raw_pricing:
+                    dec = _opt_dec(key)
+                    if dec is not None:
+                        if key == "hourly_cost_brl" and dec <= 0:
+                            raise ValueError("hourly_cost_brl deve ser maior que zero")
+                        if key in ("target_margin_rate", "proportional_tax_rate") and (dec < 0 or dec >= 1):
+                            raise ValueError(f"{key} deve estar em [0, 1)")
+                    pricing_patch[key] = float(dec) if dec is not None else None
+            for key in ("expenses_brl", "setup_infra_brl", "monthly_infra_brl", "integration_unit_cost_brl"):
+                if key in raw_pricing:
+                    dec = _opt_dec(key)
+                    if dec is not None and dec < 0:
+                        raise ValueError(f"{key} não pode ser negativo")
+                    pricing_patch[key] = float(dec) if dec is not None else 0.0
+
+            cur_pricing = get_application().context.config_manager.get().spector.pricing
+            eff_margin = pricing_patch.get("target_margin_rate", cur_pricing.target_margin_rate)
+            eff_tax = pricing_patch.get("proportional_tax_rate", cur_pricing.proportional_tax_rate)
+            if eff_margin is not None and eff_tax is not None:
+                if Decimal(str(eff_margin)) + Decimal(str(eff_tax)) >= Decimal("1"):
+                    raise ValueError("target_margin_rate + proportional_tax_rate deve ser menor que 1")
+            if pricing_patch:
+                patch["pricing"] = pricing_patch
+        if "service_catalog_overrides" in payload:
+            raw_ov = payload["service_catalog_overrides"]
+            if not isinstance(raw_ov, dict):
+                raise ValueError("service_catalog_overrides must be an object")
+            valid_ids = {s.service_id for s in ServiceCatalogRegistry().list_all()}
+            clean_ov: dict[str, dict] = {}
+            for sid, item in raw_ov.items():
+                if sid not in valid_ids:
+                    raise ValueError(f"service_id desconhecido: {sid}")
+                if not isinstance(item, dict):
+                    raise ValueError(f"override inválido para {sid}")
+                entry: dict = {}
+                if "enabled" in item:
+                    if not isinstance(item["enabled"], bool):
+                        raise ValueError(f"enabled inválido para {sid}")
+                    entry["enabled"] = item["enabled"]
+                if "name" in item:
+                    nm = str(item["name"] or "").strip()
+                    if not nm or len(nm) > 120:
+                        raise ValueError(f"name inválido para {sid}")
+                    entry["name"] = nm
+                if "description" in item:
+                    desc = str(item["description"] or "").strip()
+                    if not desc or len(desc) > 600:
+                        raise ValueError(f"description inválida para {sid}")
+                    entry["description"] = desc
+                for list_key in ("requirements", "limitations", "pain_keys"):
+                    if list_key in item:
+                        raw_list = item[list_key]
+                        if not isinstance(raw_list, list):
+                            raise ValueError(f"{list_key} deve ser lista em {sid}")
+                        entry[list_key] = [str(v).strip()[:240] for v in raw_list if str(v).strip()][:20]
+                for rng_key in ("implementation_hours_range", "monthly_maintenance_hours_range"):
+                    if rng_key in item:
+                        raw_rng = item[rng_key]
+                        if not isinstance(raw_rng, list) or len(raw_rng) != 2:
+                            raise ValueError(f"{rng_key} deve ter [min, max] em {sid}")
+                        lo, hi = float(raw_rng[0]), float(raw_rng[1])
+                        if lo < 0 or hi < lo or (rng_key == "implementation_hours_range" and hi <= 0):
+                            raise ValueError(f"Faixa de horas inválida em {sid} ({rng_key})")
+                        entry[rng_key] = [lo, hi]
+                if entry:
+                    clean_ov[sid] = entry
+            patch["service_catalog_overrides"] = clean_ov
+        if "out_of_scope_items" in payload:
+            raw_oos = payload["out_of_scope_items"]
+            if not isinstance(raw_oos, list):
+                raise ValueError("out_of_scope_items deve ser uma lista")
+            patch["out_of_scope_items"] = [
+                str(v).strip()[:240] for v in raw_oos if str(v).strip()
+            ][:30]
 
         app = get_application()
         cfg_mgr = app.context.config_manager
         persist = cfg_mgr._repository is not None
         if patch:
             cfg_mgr.update({"spector": patch}, persist=persist, updated_by=request.spector_principal.label)
+            _BI_RUNTIMES.clear()
         return JsonResponse({"ok": True, "config": _spector_config_payload(), "overview": _build_overview_payload()})
     except (ValueError, ValidationError) as exc:
         return _error(exc)
@@ -1527,38 +1836,16 @@ def outreach_send(request):
         company_name = str(payload.get("company_name") or "").strip() or f"Cliente {recipient}"
         contact_name = str(payload.get("contact_name") or "").strip() or company_name
 
-        if company_id is None:
-            company = Company(legal_name=company_name, phone=recipient, source_status="observed")
-            repo.save(company)
-            company_id = company.id
-        else:
-            existing_company = repo.get(Company, company_id)
-            if existing_company is None:
-                raise OpportunityNotFound("Empresa não encontrada")
-
-        now_iso = utc_now().isoformat()
-        with repo.db.transaction() as conn:
-            conn.execute(
-                "INSERT OR IGNORE INTO spector_campaign_company (campaign_id, company_id, discovered_at) VALUES (?,?,?)",
-                (campaign_id, company_id, now_iso),
-            )
-            contact_row = conn.execute(
-                "SELECT id FROM spector_contact WHERE company_id = ? AND (phone = ? OR email = ?) LIMIT 1",
-                (company_id, recipient, recipient),
-            ).fetchone()
-        if contact_row is not None:
-            contact_id = str(contact_row["id"])
-        else:
-            contact = Contact(
-                company_id=company_id,
-                name=contact_name,
-                phone=recipient if "@" not in recipient else None,
-                email=recipient if "@" in recipient else None,
-                channel=channel,
-                verification_status="observed",
-            )
-            repo.save(contact)
-            contact_id = contact.id
+        company_id, contact_id = ensure_company_and_contact(
+            repo,
+            campaign_id=campaign_id,
+            company_id=company_id,
+            company_name=company_name,
+            recipient=recipient,
+            channel=channel,
+        )
+        if contact_id is None:
+            raise ValueError("recipient é obrigatório")
 
         draft = OutreachDraft(
             company_id=company_id,
@@ -1647,21 +1934,58 @@ def _bi_runtime() -> SpectorBIRuntime:
     runtime = _BI_RUNTIMES.get(key)
     if runtime is not None:
         return runtime
-    tools = app.spector_agents.tools if getattr(app, "spector_agents", None) is not None else None
-    search_conn = SearchConnector(config_manager=app.context.config_manager)
-    osm_adapter = OSMProviderAdapter(MapsBusinessConnector(config=app.context.config_manager))
-    searx_adapter = (
-        SearXNGProviderAdapter(web_connector=GoogleMapsWebConnector(tools))
-        if tools is not None and tools.is_governed
-        else SearXNGProviderAdapter(search_connector=search_conn)
+    search_conn = SearchConnector(config_manager=app.context.config_manager, timeout=6.0)
+    qm = _quota_manager()
+    gp_cfg = app.context.config_manager.get().spector.google_places
+    pricing_raw = app.context.config_manager.get().spector.pricing
+    pricing_cfg = (
+        CommercialPricingConfig(
+            hourly_cost_brl=str(pricing_raw.hourly_cost_brl) if pricing_raw.hourly_cost_brl is not None else None,
+            target_margin_rate=str(pricing_raw.target_margin_rate) if pricing_raw.target_margin_rate is not None else None,
+            proportional_tax_rate=str(pricing_raw.proportional_tax_rate) if pricing_raw.proportional_tax_rate is not None else None,
+            expenses_brl=str(pricing_raw.expenses_brl),
+            setup_infra_brl=str(pricing_raw.setup_infra_brl),
+            monthly_infra_brl=str(pricing_raw.monthly_infra_brl),
+            integration_unit_cost_brl=str(pricing_raw.integration_unit_cost_brl),
+        )
+        if pricing_raw is not None
+        else None
     )
-    orch = MultiSourceDiscoveryOrchestrator([osm_adapter, searx_adapter])
+    collector = HybridMultiSourceCollector()
+    gp_provider = GooglePlacesProvider(
+        config=gp_cfg,
+        quota_manager=qm,
+        credential_manager=_credentials_manager(),
+        fallback_fn=collector.fallback_maps_search,
+    )
+    web_enricher = WebEnrichmentEngine(search_connector=search_conn)
+    cnpj_service = CNPJIntelligenceService(
+        local_index=_resolve_local_cnpj_index(),
+        remote_provider=BrasilAPICNPJProvider(),
+    )
+    research_controller = ResearchController(
+        web_enricher=web_enricher,
+        cnpj_service=cnpj_service,
+        collector=collector,
+        places_provider=gp_provider,
+        regional_feeder=_make_regional_cnpj_feeder(),
+    )
+    spector_cfg = app.context.config_manager.get().spector
+    configured_catalog = build_configured_service_catalog(
+        spector_cfg.service_catalog_overrides, include_disabled=False
+    )
+    orch = MultiSourceDiscoveryOrchestrator([GooglePlacesDiscoveryProvider(gp_provider)])
     runtime = SpectorBIRuntime(
         discovery_orchestrator=orch,
-        web_enricher=WebEnrichmentEngine(search_connector=search_conn),
-        cnpj_service=CNPJIntelligenceService(remote_provider=BrasilAPICNPJProvider()),
+        web_enricher=web_enricher,
+        cnpj_service=cnpj_service,
+        research_controller=research_controller,
+        opportunity_intelligence_engine=QualifiedOpportunityEngine(catalog=configured_catalog),
+        pricing_engine=PricingEngine(catalog=configured_catalog),
+        pricing_config=pricing_cfg,
+        repository=SpectorRepository(app.db),
         notification_manager=app.notification_manager,
-        quota_manager=_quota_manager(),
+        quota_manager=qm,
     )
     _BI_RUNTIMES[key] = runtime
     return runtime
@@ -1685,12 +2009,16 @@ def bi_search_start(request):
             query,
             default_city=str(payload.get("city") or app_cfg.default_city or ""),
             default_state=str(payload.get("state") or app_cfg.default_state or ""),
+            objective=str(payload.get("objective") or "").strip(),
+            max_candidates=max(1, min(50, int(payload.get("max_candidates", app_cfg.default_max_candidates or 10)))),
             auto_enrich=bool(payload.get("auto_enrich", app_cfg.auto_enrich_corporate)),
             auto_quick_scan=bool(payload.get("auto_quick_scan", True)),
             offered_service_tags=list(payload.get("service_tags") or []),
             run_async=bool(payload.get("run_async", True)),
         )
-        return JsonResponse({"ok": True, "session": session.snapshot()}, status=202 if payload.get("run_async", True) else 200)
+        snap = session.snapshot()
+        snap["dossiers"] = [sanitize_dossier_for_client(d) for d in snap.get("dossiers", [])]
+        return JsonResponse({"ok": True, "session": snap}, status=202 if payload.get("run_async", True) else 200)
     except (ValueError, ValidationError) as exc:
         return _error(exc)
 
@@ -1702,7 +2030,20 @@ def bi_search_detail(request, session_id: str):
     session = _bi_runtime().get_session(session_id)
     if session is None:
         return JsonResponse({"error": "Sessão BI não encontrada"}, status=404)
-    return JsonResponse({"ok": True, "session": session.snapshot()})
+    snap = session.snapshot()
+    snap["dossiers"] = [sanitize_dossier_for_client(d) for d in snap.get("dossiers", [])]
+    gp_cfg = get_application().context.config_manager.get().spector.google_places
+    qsnap = _quota_manager().snapshot(gp_cfg.billing_account_ref)
+    snap["quota_summary"] = {
+        "mode": gp_cfg.billing.mode,
+        "enabled": gp_cfg.enabled,
+        "licensing_authorized": gp_cfg.licensing_authorized,
+        "exclusive_billing_declared": gp_cfg.exclusive_billing_declared,
+        "billing_account_status": gp_cfg.billing_account_status,
+        "blocked_requests_count": qsnap.get("blocked_requests_count", 0),
+        "circuit_breaker": qsnap.get("circuit_breaker", {"blocked": False}),
+    }
+    return JsonResponse({"ok": True, "session": snap})
 
 
 @require_GET
@@ -1836,6 +2177,564 @@ def bi_export(request):
 
 
 @require_GET
+def bi_dossiers_list(request):
+    if error := _local_operator_or_rbac(request, permission="read"):
+        return error
+    session_id = str(request.GET.get("session_id") or "").strip() or None
+    try:
+        limit = max(1, min(500, int(request.GET.get("limit", "100") or 100)))
+    except ValueError:
+        limit = 100
+    items = get_application().spector_repository.list_opportunity_dossiers(
+        session_id=session_id, limit=limit
+    )
+    sanitized = [sanitize_dossier_for_client(d) for d in items]
+    return JsonResponse({"ok": True, "count": len(sanitized), "dossiers": sanitized})
+
+
+@require_GET
+def bi_sessions_list(request):
+    if error := _local_operator_or_rbac(request, permission="read"):
+        return error
+    try:
+        limit = max(1, min(200, int(request.GET.get("limit", "30") or 30)))
+    except ValueError:
+        limit = 30
+    items = get_application().spector_repository.list_investigation_sessions(limit=limit)
+    return JsonResponse({"ok": True, "count": len(items), "sessions": items})
+
+
+@require_GET
+def outreach_pending_list(request):
+    if error := _local_operator_or_rbac(request, permission="read"):
+        return error
+    try:
+        limit = max(1, min(200, int(request.GET.get("limit", "50") or 50)))
+    except ValueError:
+        limit = 50
+    drafts = list_pending_outreach_drafts(get_application().spector_repository, limit=limit)
+    return JsonResponse({"ok": True, "count": len(drafts), "drafts": drafts})
+
+
+@csrf_exempt
+def outreach_pending_approve(request, draft_id: str):
+    if error := _local_operator_or_rbac(request, permission="approve"):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    if not _enabled():
+        return JsonResponse(
+            {"error": "Spector está desativado. Ative o módulo Spector antes de aprovar envios."},
+            status=409,
+        )
+    try:
+        payload = _body(request) if request.body else {}
+        app = get_application()
+        repo = app.spector_repository
+        draft = repo.get(OutreachDraft, draft_id)
+        if draft is None:
+            return JsonResponse({"error": "Rascunho não encontrado"}, status=404)
+        if draft.sent_at is not None or draft.approval_status == "sent":
+            return JsonResponse({"error": "Rascunho já foi enviado"}, status=409)
+        if draft.approval_status == "rejected":
+            return JsonResponse({"error": "Rascunho já foi descartado"}, status=409)
+
+        approved_by = str(payload.get("approved_by") or request.spector_principal.label or "").strip()
+        new_message = payload.get("message")
+        if new_message is not None:
+            clean_msg = str(new_message).strip()
+            if not clean_msg:
+                raise ValueError("Mensagem não pode ficar vazia")
+            if clean_msg != draft.message:
+                draft = draft.model_copy(update={"message": clean_msg, "updated_at": utc_now()})
+                repo.save(draft)
+
+        ctx = dict(draft.personalization_context or {})
+        recipient = str(payload.get("recipient") or ctx.get("recipient") or "").strip()
+        if not recipient and draft.contact_id:
+            ct = repo.get(Contact, draft.contact_id)
+            if ct is not None:
+                recipient = str(ct.phone or ct.email or "").strip()
+        if not recipient:
+            raise ValueError("recipient (telefone WhatsApp) é obrigatório para aprovar o envio")
+
+        company = repo.get(Company, draft.company_id)
+        company_name = (company.legal_name if company else None) or str(ctx.get("company_name") or "Empresa")
+        channel = (draft.channel or "whatsapp").strip().lower()
+        _, contact_id = ensure_company_and_contact(
+            repo,
+            campaign_id=draft.campaign_id,
+            company_id=draft.company_id,
+            company_name=company_name,
+            recipient=recipient,
+            channel=channel,
+        )
+        if contact_id and contact_id != draft.contact_id:
+            draft = draft.model_copy(update={"contact_id": contact_id, "updated_at": utc_now()})
+            repo.save(draft)
+
+        with repo.db.connect() as conn:
+            version = current_draft_version(conn, draft.id)
+        expected_hash = draft_content_hash(
+            draft_id=draft.id,
+            campaign_id=draft.campaign_id,
+            company_id=draft.company_id,
+            contact_id=draft.contact_id,
+            recipient=recipient,
+            channel=channel,
+            draft_version=version,
+            message=draft.message,
+        )
+        approval = _approvals().approve_draft(
+            campaign_id=draft.campaign_id,
+            company_id=draft.company_id,
+            draft_id=draft.id,
+            recipient=recipient,
+            channel=channel,
+            approved_by=approved_by,
+            expected_content_sha256=expected_hash,
+            contact_id=draft.contact_id,
+        )
+        outbox_result = _channels().send_initial_outreach(
+            campaign_id=draft.campaign_id,
+            company_id=draft.company_id,
+            draft_id=draft.id,
+            approval_id=approval["approval_id"],
+            approval_token=approval["token"],
+            recipient=recipient,
+            channel=channel,
+            idempotency_key=make_id("idem"),
+            contact_id=draft.contact_id,
+        )
+        return JsonResponse(
+            {
+                "ok": True,
+                "draft_id": draft.id,
+                "approval_id": approval["approval_id"],
+                "outbox": outbox_result,
+                "overview": _build_overview_payload(),
+            },
+            status=201,
+        )
+    except ChannelDeliveryError as exc:
+        return JsonResponse({"error": str(exc)}, status=409)
+    except (ValueError, ValidationError, sqlite3.IntegrityError) as exc:
+        return _error(exc)
+
+
+@csrf_exempt
+def outreach_pending_reject(request, draft_id: str):
+    if error := _local_operator_or_rbac(request, permission="approve"):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        payload = _body(request) if request.body else {}
+        reason = str(payload.get("reason") or "operator_rejected").strip()[:200]
+        res = reject_outreach_draft(
+            get_application().spector_repository,
+            draft_id,
+            actor=request.spector_principal.label,
+            reason=reason,
+        )
+        return JsonResponse({"ok": True, "draft": res})
+    except LookupError as exc:
+        return JsonResponse({"error": str(exc)}, status=404)
+    except (ValueError, ValidationError) as exc:
+        return _error(exc)
+
+
+def _is_spector_event(definition) -> bool:
+    return any(m.id == "spector_prospecting" for m in definition.modules)
+
+
+def _serialize_spector_event(app, definition) -> dict:
+    mod = next((m for m in definition.modules if m.id == "spector_prospecting"), None)
+    triggers = [
+        {
+            "id": t.id,
+            "name": t.name,
+            "type": t.type.value,
+            "enabled": t.enabled,
+            "parameters": t.parameters,
+        }
+        for t in app.event_trigger_service.list()
+        if t.event_id == definition.id
+    ]
+    last_exec = None
+    with app.event_runner.repository.db.connect() as conn:
+        row = conn.execute(
+            """SELECT execution_id, status, created_at, updated_at, error
+               FROM event_executions
+               WHERE event_id = ?
+               ORDER BY created_at DESC LIMIT 1""",
+            (definition.id,),
+        ).fetchone()
+    if row is not None:
+        exec_payload = app.event_runner.get_execution(str(row["execution_id"]))
+        mod_data = {}
+        if exec_payload is not None:
+            for mres in exec_payload.modules:
+                if mres.module_id == "spector_prospecting":
+                    mod_data = dict(mres.data or {})
+                    break
+        last_exec = {
+            "execution_id": str(row["execution_id"]),
+            "status": str(row["status"]),
+            "created_at": str(row["created_at"]),
+            "updated_at": str(row["updated_at"]),
+            "error": row["error"],
+            "result": mod_data,
+        }
+    return {
+        "id": definition.id,
+        "name": definition.name,
+        "enabled": definition.enabled,
+        "config": dict(mod.config) if mod else {},
+        "triggers": triggers,
+        "last_execution": last_exec,
+    }
+
+
+def _slug_event_id(name: str) -> str:
+    base = re.sub(r"[^a-z0-9]+", "_", name.casefold()).strip("_")[:48]
+    if not base or not base[0].isalpha():
+        base = f"evt_{base or 'busca'}"
+    if not base.startswith("spector_"):
+        base = f"spector_{base}"
+    return base[:100]
+
+
+def _create_or_update_spector_event(app, payload: dict) -> dict:
+    app_cfg = app.context.config_manager.get().spector
+    raw_name = str(payload.get("name") or "").strip()
+    query = str(payload.get("query") or "").strip()
+    city = str(payload["city"] if "city" in payload else (app_cfg.default_city or "")).strip()
+    state = str(payload["state"] if "state" in payload else (app_cfg.default_state or "")).strip().upper()
+    objective = str(payload.get("objective") or "").strip()
+    scope_label = city or (f"Estado {state}" if state else "Nacional")
+    name = raw_name or f"Spector · {query[:45] or 'Todos segmentos'} · {scope_label}"
+    max_candidates = max(1, min(20, int(payload.get("max_candidates", 5))))
+    min_score = float(payload.get("min_opportunity_score", 50.0))
+    prepare_drafts = bool(payload.get("prepare_whatsapp_drafts", True))
+    enabled = bool(payload.get("enabled", True))
+    schedule_time = str(payload.get("schedule_time") or "").strip()
+    raw_days = payload.get("schedule_days")
+    schedule_days = (
+        [int(d) for d in raw_days if isinstance(d, int) and 0 <= d <= 6]
+        if isinstance(raw_days, list) and raw_days
+        else list(range(7))
+    )
+    tz = str(payload.get("timezone") or app.context.config_manager.get().system.timezone or "America/Sao_Paulo").strip()
+
+    req_id = str(payload.get("id") or "").strip()
+    event_id = req_id or f"{_slug_event_id(name)}_{make_id('ev')[-6:].lower()}"
+    existing = app.event_runner.get_event(event_id)
+    if existing is not None and not _is_spector_event(existing):
+        raise ValueError("Conflito com evento não pertencente ao Spector")
+
+    module_cfg = {
+        "query": query[:160],
+        "city": city[:80],
+        "state": state[:4],
+        "objective": objective[:160],
+        "max_candidates": max_candidates,
+        "min_opportunity_score": max(0.0, min(100.0, min_score)),
+        "prepare_whatsapp_drafts": prepare_drafts,
+    }
+    defn = app.event_runner.save_event(
+        {
+            "id": event_id,
+            "name": name[:120],
+            "enabled": enabled,
+            "modules": [
+                EventModule(
+                    id="spector_prospecting",
+                    enabled=True,
+                    config=module_cfg,
+                    timeout_seconds=300,
+                ).model_dump(mode="json")
+            ],
+            "max_concurrency": 1,
+            "timeout_seconds": 300,
+        }
+    )
+
+    existing_triggers = [t for t in app.event_trigger_service.list() if t.event_id == defn.id]
+    has_manual = any(t.type == TriggerType.MANUAL for t in existing_triggers)
+    if not has_manual:
+        app.event_trigger_service.create(
+            {
+                "name": f"Manual · {defn.name}"[:120],
+                "type": TriggerType.MANUAL.value,
+                "event_id": defn.id,
+                "enabled": enabled,
+                "parameters": {},
+                "conditions": {
+                    "require_active_session": False,
+                    "respect_do_not_disturb": False,
+                    "cooldown_seconds": 0,
+                    "deduplication_seconds": 0,
+                },
+            }
+        )
+    sched_triggers = [t for t in existing_triggers if t.type == TriggerType.SCHEDULE]
+    if schedule_time:
+        sched_params = {"schedule": {"time": schedule_time, "days": schedule_days, "timezone": tz}}
+        if sched_triggers:
+            app.event_trigger_service.update(
+                sched_triggers[0].id,
+                {"parameters": sched_params, "enabled": enabled},
+            )
+        else:
+            app.event_trigger_service.create(
+                {
+                    "name": f"Agenda {schedule_time} · {defn.name}"[:120],
+                    "type": TriggerType.SCHEDULE.value,
+                    "event_id": defn.id,
+                    "enabled": enabled,
+                    "parameters": sched_params,
+                    "conditions": {
+                        "require_active_session": False,
+                        "respect_do_not_disturb": False,
+                        "cooldown_seconds": 60,
+                        "deduplication_seconds": 3600,
+                    },
+                }
+            )
+    else:
+        for st in sched_triggers:
+            app.event_trigger_service.delete(st.id)
+
+    return _serialize_spector_event(app, defn)
+
+
+@csrf_exempt
+def spector_events_collection(request):
+    if error := _local_operator_or_rbac(request, permission="read" if request.method == "GET" else "write"):
+        return error
+    app = get_application()
+    if request.method == "GET":
+        events = [
+            _serialize_spector_event(app, defn)
+            for defn in app.event_runner.list_events()
+            if _is_spector_event(defn)
+        ]
+        pending_count = len(list_pending_outreach_drafts(app.spector_repository, limit=200))
+        return JsonResponse(
+            {
+                "ok": True,
+                "count": len(events),
+                "events": events,
+                "pending_approvals_count": pending_count,
+            }
+        )
+    if request.method == "POST":
+        try:
+            payload = _body(request)
+            created = _create_or_update_spector_event(app, payload)
+            return JsonResponse({"ok": True, "event": created}, status=201)
+        except (ValueError, ValidationError) as exc:
+            return _error(exc)
+    return JsonResponse({"error": "Use GET ou POST"}, status=405)
+
+
+@csrf_exempt
+def spector_event_run(request, event_id: str):
+    if error := _local_operator_or_rbac(request, permission="write"):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    if not _enabled():
+        return JsonResponse({"error": "Spector está desativado."}, status=409)
+    app = get_application()
+    defn = app.event_runner.get_event(event_id)
+    if defn is None or not _is_spector_event(defn):
+        return JsonResponse({"error": "Evento Spector não encontrado"}, status=404)
+    if not defn.enabled:
+        return JsonResponse({"error": "Evento está pausado"}, status=409)
+    manual = next(
+        (t for t in app.event_trigger_service.list() if t.event_id == event_id and t.type == TriggerType.MANUAL and t.enabled),
+        None,
+    )
+    if manual is None:
+        return JsonResponse({"error": "Gatilho manual não encontrado"}, status=409)
+    outcome = app.event_trigger_service.activate_manual(manual.id, context={"requested_via": "spector_ui"})
+    activation_id = (outcome.get("activation") or {}).get("activation_id")
+    execution_id = app.event_runner.find_execution(activation_id) if activation_id else None
+    return JsonResponse(
+        {"ok": bool(outcome.get("accepted")), **outcome, "execution_id": execution_id},
+        status=202 if outcome.get("accepted") else 409,
+    )
+
+
+@csrf_exempt
+def spector_event_toggle(request, event_id: str):
+    if error := _local_operator_or_rbac(request, permission="write"):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    app = get_application()
+    defn = app.event_runner.get_event(event_id)
+    if defn is None or not _is_spector_event(defn):
+        return JsonResponse({"error": "Evento Spector não encontrado"}, status=404)
+    payload = _body(request) if request.body else {}
+    target_enabled = bool(payload["enabled"]) if "enabled" in payload else (not defn.enabled)
+    updated = app.event_runner.update_event(event_id, {"enabled": target_enabled})
+    for t in app.event_trigger_service.list():
+        if t.event_id == event_id:
+            app.event_trigger_service.set_enabled(t.id, target_enabled)
+    return JsonResponse({"ok": True, "event": _serialize_spector_event(app, updated)})
+
+
+@csrf_exempt
+def spector_event_delete(request, event_id: str):
+    if error := _local_operator_or_rbac(request, permission="write"):
+        return error
+    if request.method not in ("POST", "DELETE"):
+        return JsonResponse({"error": "Use DELETE ou POST"}, status=405)
+    app = get_application()
+    defn = app.event_runner.get_event(event_id)
+    if defn is None or not _is_spector_event(defn):
+        return JsonResponse({"error": "Evento Spector não encontrado"}, status=404)
+    for t in app.event_trigger_service.list():
+        if t.event_id == event_id:
+            app.event_trigger_service.delete(t.id)
+    app.event_runner.delete_event(event_id)
+    return JsonResponse({"ok": True, "deleted": event_id})
+
+
+@csrf_exempt
+def spector_delegate(request):
+    if error := _local_operator_or_rbac(request, permission="write"):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    if not _enabled():
+        return JsonResponse({"error": "Spector está desativado."}, status=409)
+    try:
+        payload = _body(request)
+        prompt = str(payload.get("prompt") or "").strip()
+        if not prompt:
+            raise ValueError("prompt é obrigatório")
+        app = get_application()
+        app_cfg = app.context.config_manager.get().spector
+        default_city = str(payload.get("city") or app_cfg.default_city or "").strip()
+        default_state = str(payload.get("state") or app_cfg.default_state or "").strip()
+        intent = parse_delegate_intent(
+            prompt,
+            default_city=default_city,
+            default_state=default_state,
+            default_max_candidates=app_cfg.default_max_candidates or 10,
+        )
+        action = intent["action"]
+
+        if action == "whatsapp_qr":
+            wa = _channels().request_qr("whatsapp")
+            return JsonResponse({"ok": True, "action": action, "message": f"QR Code WhatsApp atualizado ({wa.get('status', 'ok')}).", "whatsapp": wa, "llm_tokens_used": 0})
+        if action == "whatsapp_status":
+            wa = _channels().channel_status("whatsapp")
+            st_lbl = "conectado" if wa.get("connected") else wa.get("status", "desconectado")
+            return JsonResponse({"ok": True, "action": action, "message": f"WhatsApp: {st_lbl}.", "whatsapp": wa, "llm_tokens_used": 0})
+        if action == "pending_approvals":
+            drafts = list_pending_outreach_drafts(app.spector_repository, limit=20)
+            msg = (
+                f"{len(drafts)} rascunho(s) de 1ª abordagem WhatsApp aguardando sua aprovação na aba Eventos."
+                if drafts
+                else "Nenhuma abordagem WhatsApp pendente de aprovação."
+            )
+            return JsonResponse({"ok": True, "action": action, "message": msg, "count": len(drafts), "drafts": drafts, "target_tab": "events", "llm_tokens_used": 0})
+        if action == "status":
+            gp_cfg = app_cfg.google_places
+            qsnap = _quota_manager().snapshot(gp_cfg.billing_account_ref)
+            ent_sku = next((s for s in qsnap.get("skus", []) if s.get("key") == "text_search_enterprise"), None)
+            avail = ent_sku.get("available") if ent_sku else "n/d"
+            idx_h = _cnpj_local_health()
+            msg = (
+                f"Google Places: {'ativo' if gp_cfg.enabled else 'desativado'} (Enterprise disp.: {avail}) · "
+                f"CNPJ Local: {idx_h.get('records_count', 0)} reg. · "
+                f"Circuito: {'ABERTO' if qsnap.get('circuit_breaker', {}).get('blocked') else 'fechado'}."
+            )
+            return JsonResponse({"ok": True, "action": action, "message": msg, "quota": qsnap, "cnpj_local": idx_h, "target_tab": "config", "llm_tokens_used": 0})
+        if action == "list_opportunities":
+            dossiers = [
+                sanitize_dossier_for_client(d)
+                for d in app.spector_repository.list_opportunity_dossiers(limit=20)
+            ]
+            top_names = ", ".join(
+                f"{d.get('company_name') or d.get('legal_name')} ({d.get('opportunity_score', 0)})"
+                for d in dossiers[:5]
+            )
+            msg = f"{len(dossiers)} dossiê(s) persistido(s)." + (f" Principais: {top_names}." if top_names else "")
+            return JsonResponse({"ok": True, "action": action, "message": msg, "count": len(dossiers), "dossiers": dossiers, "target_tab": "opportunities", "llm_tokens_used": 0})
+        if action == "list_events":
+            events = [
+                _serialize_spector_event(app, d)
+                for d in app.event_runner.list_events()
+                if _is_spector_event(d)
+            ]
+            return JsonResponse({"ok": True, "action": action, "message": f"{len(events)} evento(s) autônomo(s) configurado(s).", "events": events, "target_tab": "events", "llm_tokens_used": 0})
+        if action == "create_event":
+            created = _create_or_update_spector_event(
+                app,
+                {
+                    "name": f"Auto · {intent['query'][:45]}",
+                    "query": intent["query"],
+                    "city": intent.get("city") or default_city,
+                    "state": intent.get("state") or default_state,
+                    "max_candidates": intent.get("max_candidates", 5),
+                    "schedule_time": intent.get("time") or "",
+                    "prepare_whatsapp_drafts": True,
+                },
+            )
+            when_txt = f" agendado às {intent['time']}" if intent.get("time") else " (manual)"
+            return JsonResponse(
+                {
+                    "ok": True,
+                    "action": action,
+                    "message": f"Evento '{created['name']}' criado{when_txt}. Rascunhos exigirão aprovação humana no WhatsApp.",
+                    "event": created,
+                    "target_tab": "events",
+                    "llm_tokens_used": 0,
+                },
+                status=201,
+            )
+
+        # Default: search (never auto-approves outreach)
+        run_async = bool(payload.get("run_async", True))
+        session = _bi_runtime().start_search(
+            intent["query"],
+            default_city=intent.get("city") or default_city,
+            default_state=intent.get("state") or default_state,
+            max_candidates=intent.get("max_candidates", app_cfg.default_max_candidates or 10),
+            auto_enrich=app_cfg.auto_enrich_corporate,
+            auto_quick_scan=True,
+            run_async=run_async,
+        )
+        snap = session.snapshot()
+        snap["dossiers"] = [sanitize_dossier_for_client(d) for d in snap.get("dossiers", [])]
+        msg = (
+            f"Investigação iniciada ({snap['session_id']}) para '{intent['query']}'"
+            + (f" em {intent['city']}/{intent['state']}." if intent.get("city") else ".")
+            if run_async
+            else f"Investigação concluída: {len(snap['dossiers'])} dossiê(s) gerado(s)."
+        )
+        return JsonResponse(
+            {
+                "ok": True,
+                "action": "search",
+                "message": msg,
+                "session": snap,
+                "target_tab": "discovery" if run_async else "opportunities",
+                "llm_tokens_used": 0,
+            },
+            status=202 if run_async else 200,
+        )
+    except (ValueError, ValidationError) as exc:
+        return _error(exc)
+
+
+@require_GET
 def google_places_quota(request):
     if error := _local_operator_or_rbac(request, permission="read"):
         return error
@@ -1850,14 +2749,7 @@ def google_places_quota(request):
         {
             "ok": True,
             "credential_configured": has_key,
-            "config": {
-                "enabled": gp_cfg.enabled,
-                "licensing_authorized": gp_cfg.licensing_authorized,
-                "billing_account_ref": gp_cfg.billing_account_ref,
-                "mode": gp_cfg.billing.mode,
-                "allow_paid_overage": gp_cfg.billing.allow_paid_overage,
-                "distribution_mode": gp_cfg.quotas.distribution_mode,
-            },
+            "config": _gp_config_payload(gp_cfg),
             "quota": snap,
         }
     )
@@ -1877,11 +2769,29 @@ def google_places_config(request):
         app = get_application()
         cfg_mgr = app.context.config_manager
         gp_patch: dict = {}
-        for bool_k in ("enabled", "licensing_authorized"):
+        actor = request.spector_principal.label
+        now_iso = utc_now().isoformat()
+        for bool_k in ("enabled", "licensing_authorized", "exclusive_billing_declared"):
             if bool_k in payload:
                 if not isinstance(payload[bool_k], bool):
                     raise ValueError(f"{bool_k} must be a boolean")
                 gp_patch[bool_k] = payload[bool_k]
+        if "licensing_authorized" in payload:
+            if payload["licensing_authorized"]:
+                gp_patch["licensing_authorization_mode"] = "operator_declared"
+                gp_patch["licensing_authorized_by"] = actor
+                gp_patch["licensing_authorized_at"] = now_iso
+            else:
+                gp_patch["licensing_authorization_mode"] = "none"
+                gp_patch["licensing_authorized_by"] = ""
+                gp_patch["licensing_authorized_at"] = ""
+        if "exclusive_billing_declared" in payload:
+            if payload["exclusive_billing_declared"]:
+                gp_patch["exclusive_billing_declared_by"] = actor
+                gp_patch["exclusive_billing_declared_at"] = now_iso
+            else:
+                gp_patch["exclusive_billing_declared_by"] = ""
+                gp_patch["exclusive_billing_declared_at"] = ""
         if "billing_account_ref" in payload and str(payload["billing_account_ref"]).strip():
             gp_patch["billing_account_ref"] = str(payload["billing_account_ref"]).strip()
         if "distribution_mode" in payload:
@@ -1910,20 +2820,15 @@ def google_places_config(request):
 
         if gp_patch:
             persist = cfg_mgr._repository is not None
-            cfg_mgr.update({"spector": {"google_places": gp_patch}}, persist=persist, updated_by=request.spector_principal.label)
+            cfg_mgr.update({"spector": {"google_places": gp_patch}}, persist=persist, updated_by=actor)
+            _BI_RUNTIMES.clear()
 
         gp_cfg = cfg_mgr.get().spector.google_places
         return JsonResponse(
             {
                 "ok": True,
                 "credential_configured": bool(_credentials_manager().active_key_for_provider("google_places")),
-                "config": {
-                    "enabled": gp_cfg.enabled,
-                    "licensing_authorized": gp_cfg.licensing_authorized,
-                    "billing_account_ref": gp_cfg.billing_account_ref,
-                    "distribution_mode": gp_cfg.quotas.distribution_mode,
-                    "allow_paid_overage": gp_cfg.billing.allow_paid_overage,
-                },
+                "config": _gp_config_payload(gp_cfg),
                 "quota": _quota_manager().snapshot(gp_cfg.billing_account_ref),
             }
         )
@@ -1931,6 +2836,281 @@ def google_places_config(request):
         return _error(exc)
     except RuntimeError as exc:
         return JsonResponse({"error": str(exc)}, status=409)
+
+
+@require_GET
+def bigquery_status(request):
+    if error := _local_operator_or_rbac(request, permission="read"):
+        return error
+    return JsonResponse({"ok": True, **_bigquery_status_payload()})
+
+
+@csrf_exempt
+def bigquery_config(request):
+    if error := _local_operator_or_rbac(request, permission="write"):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        payload = _body(request)
+        if payload.get("allow_paid_queries") is True:
+            raise ValueError("allow_paid_queries não pode ser ativado no modo Zero-Cost")
+
+        app = get_application()
+        cfg_mgr = app.context.config_manager
+        patch: dict = {}
+        for bool_k in ("enabled", "sandbox_only", "auto_prepare_region", "include_simples"):
+            if bool_k in payload:
+                if not isinstance(payload[bool_k], bool):
+                    raise ValueError(f"{bool_k} must be a boolean")
+                patch[bool_k] = payload[bool_k]
+        for str_k in ("project_id", "credentials_path", "dataset_project", "dataset_name"):
+            if str_k in payload:
+                if not isinstance(payload[str_k], str):
+                    raise ValueError(f"{str_k} must be a string")
+                patch[str_k] = payload[str_k].strip()
+        for int_k in ("max_bytes_per_query", "monthly_free_limit_bytes", "safety_margin_percent"):
+            if int_k in payload and payload[int_k] is not None:
+                val = int(payload[int_k])
+                if int_k == "safety_margin_percent" and not (1 <= val <= 50):
+                    raise ValueError("safety_margin_percent must be between 1 and 50")
+                if int_k != "safety_margin_percent" and val < 1_048_576:
+                    raise ValueError(f"{int_k} must be at least 1048576 bytes (1 MiB)")
+                patch[int_k] = val
+
+        if patch:
+            persist = cfg_mgr._repository is not None
+            cfg_mgr.update({"spector": {"bigquery": patch}}, persist=persist, updated_by=request.spector_principal.label)
+            _BI_RUNTIMES.clear()
+
+        return JsonResponse({"ok": True, **_bigquery_status_payload()})
+    except (ValueError, ValidationError) as exc:
+        return _error(exc)
+
+
+@csrf_exempt
+def bigquery_estimate(request):
+    if error := _local_operator_or_rbac(request, permission="read"):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        payload = _body(request)
+        uf = str(payload.get("uf") or "").strip().upper()
+        ibge = str(payload.get("municipality_ibge") or "").strip()
+        city_name = str(payload.get("municipality_name") or "").strip()
+        if not ibge and uf and city_name:
+            resolved = resolve_municipality_ibge(city_name, uf)
+            if resolved is not None:
+                ibge = resolved.ibge_code
+                city_name = resolved.canonical_name
+        competencia = str(payload.get("competencia") or "").strip() or None
+        include_simples = bool(payload.get("include_simples", False))
+        adapter = _bigquery_adapter()
+        result = adapter.estimate_regional_import(
+            uf,
+            ibge,
+            competencia=competencia,
+            include_simples=include_simples,
+        )
+        return JsonResponse(result, status=200 if result.get("ok") else 409)
+    except (ValueError, ValidationError, BigQueryError) as exc:
+        return _error(exc)
+
+
+@csrf_exempt
+def bigquery_import(request):
+    if error := _local_operator_or_rbac(request, permission="write"):
+        return error
+    if request.method != "POST":
+        return JsonResponse({"error": "Use POST"}, status=405)
+    try:
+        payload = _body(request)
+        uf = str(payload.get("uf") or "").strip().upper()
+        ibge = str(payload.get("municipality_ibge") or "").strip()
+        city_name = str(payload.get("municipality_name") or "").strip()
+        if not ibge and uf and city_name:
+            resolved = resolve_municipality_ibge(city_name, uf)
+            if resolved is not None:
+                ibge = resolved.ibge_code
+                city_name = resolved.canonical_name
+        elif ibge and not city_name:
+            resolved_by_code = resolve_by_ibge_code(ibge)
+            if resolved_by_code is not None:
+                city_name = resolved_by_code.canonical_name
+                if not uf:
+                    uf = resolved_by_code.uf
+        competencia = str(payload.get("competencia") or "").strip() or None
+        force_refresh = bool(payload.get("force_refresh", False))
+        include_simples = bool(payload.get("include_simples", False))
+        if not uf or not ibge:
+            raise ValueError("uf e municipality_ibge (ou municipality_name reconhecido no IBGE) são obrigatórios")
+
+        with _BQ_IMPORT_LOCK:
+            if _BQ_IMPORT_STATE["running"]:
+                return JsonResponse({"error": "Importação BigQuery já está em execução"}, status=409)
+            _BQ_IMPORT_STATE.update(
+                {
+                    "running": True,
+                    "stage": "starting",
+                    "uf": uf,
+                    "municipality_ibge": ibge,
+                    "municipality_name": city_name,
+                    "records_imported": 0,
+                    "estimated_bytes": None,
+                    "processed_bytes": None,
+                    "billed_bytes": None,
+                    "error": None,
+                    "updated_at": utc_now().isoformat(),
+                }
+            )
+
+        def _on_progress(evt: dict) -> None:
+            with _BQ_IMPORT_LOCK:
+                _BQ_IMPORT_STATE.update({**evt, "updated_at": utc_now().isoformat()})
+
+        try:
+            adapter = _bigquery_adapter()
+            result = adapter.import_region_to_local_index(
+                index_path=_cnpj_local_path(),
+                uf=uf,
+                municipality_ibge=ibge,
+                municipality_name=city_name,
+                competencia=competencia,
+                force_refresh=force_refresh,
+                include_simples=include_simples,
+                on_progress=_on_progress,
+            )
+            with _BQ_IMPORT_LOCK:
+                _BQ_IMPORT_STATE.update(
+                    {
+                        "running": False,
+                        "stage": result.get("status") or "done",
+                        "records_imported": int(result.get("records_imported") or 0),
+                        "estimated_bytes": result.get("estimated_bytes"),
+                        "processed_bytes": result.get("processed_bytes"),
+                        "billed_bytes": result.get("billed_bytes"),
+                        "error": result.get("reason") if not result.get("ok") else None,
+                        "updated_at": utc_now().isoformat(),
+                    }
+                )
+            if result.get("ok") and result.get("status") == "imported":
+                _BI_RUNTIMES.clear()
+            return JsonResponse(
+                {**result, "status_snapshot": _bigquery_status_payload()},
+                status=200 if result.get("ok") else 409,
+            )
+        except Exception as exc:
+            with _BQ_IMPORT_LOCK:
+                _BQ_IMPORT_STATE.update(
+                    {
+                        "running": False,
+                        "stage": "error",
+                        "error": str(exc),
+                        "updated_at": utc_now().isoformat(),
+                    }
+                )
+            raise
+    except (ValueError, ValidationError, BigQueryError) as exc:
+        return _error(exc)
+
+
+@require_GET
+def rfb_capitals_status(request):
+    if error := _local_operator_or_rbac(request, permission="read"):
+        return error
+    with _RFB_IMPORT_LOCK:
+        snap = dict(_RFB_IMPORT_STATE)
+    return JsonResponse({"ok": True, "rfb_capitals": snap, "cnpj_local": _cnpj_local_health()})
+
+
+@csrf_exempt
+@require_POST
+def rfb_capitals_import(request):
+    """Download Receita Federal Dados Abertos ZIPs filtered ONLY for Brazilian capitals."""
+    if error := _local_operator_or_rbac(request, permission="write"):
+        return error
+    try:
+        payload = _body(request) if request.body else {}
+        active_only = bool(payload.get("active_only", True))
+        competencia = str(payload.get("competencia") or "").strip() or None
+        raw_ufs = payload.get("ufs")
+        ufs = [str(u).strip().upper() for u in raw_ufs] if isinstance(raw_ufs, list) else None
+        run_sync = bool(payload.get("sync", False))
+
+        with _RFB_IMPORT_LOCK:
+            if _RFB_IMPORT_STATE["running"]:
+                return JsonResponse({"error": "Download das capitais RFB já está em andamento."}, status=409)
+            _RFB_IMPORT_STATE.update(
+                {
+                    "running": True,
+                    "stage": "starting",
+                    "competencia": competencia or "",
+                    "file": "",
+                    "current": 0,
+                    "total": 0,
+                    "records_imported": 0,
+                    "capitals_count": 0,
+                    "error": None,
+                    "updated_at": utc_now().isoformat(),
+                }
+            )
+
+        def _on_progress(evt: dict) -> None:
+            with _RFB_IMPORT_LOCK:
+                _RFB_IMPORT_STATE.update({**evt, "updated_at": utc_now().isoformat()})
+
+        def _worker() -> dict:
+            from .providers.receita_importer import download_and_import_rfb_capitals
+
+            try:
+                res = download_and_import_rfb_capitals(
+                    output_db_path=_cnpj_local_path(),
+                    competencia=competencia,
+                    ufs=ufs,
+                    active_only=active_only,
+                    on_progress=_on_progress,
+                )
+                with _RFB_IMPORT_LOCK:
+                    _RFB_IMPORT_STATE.update(
+                        {
+                            "running": False,
+                            "stage": "completed",
+                            "competencia": res.get("competencia", ""),
+                            "records_imported": res.get("records_imported", 0),
+                            "capitals_count": res.get("capitals_count", 0),
+                            "error": None,
+                            "updated_at": utc_now().isoformat(),
+                        }
+                    )
+                _BI_RUNTIMES.clear()
+                return res
+            except Exception as exc:  # noqa: BLE001
+                with _RFB_IMPORT_LOCK:
+                    _RFB_IMPORT_STATE.update(
+                        {
+                            "running": False,
+                            "stage": "error",
+                            "error": str(exc),
+                            "updated_at": utc_now().isoformat(),
+                        }
+                    )
+                if run_sync:
+                    raise
+                return {"ok": False, "error": str(exc)}
+
+        if run_sync:
+            res = _worker()
+            return JsonResponse(res, status=200)
+
+        threading.Thread(target=_worker, name="oros-rfb-capitals", daemon=True).start()
+        with _RFB_IMPORT_LOCK:
+            snap = dict(_RFB_IMPORT_STATE)
+        return JsonResponse({"ok": True, "status": "started", "rfb_capitals": snap}, status=202)
+    except (ValueError, ValidationError) as exc:
+        with _RFB_IMPORT_LOCK:
+            _RFB_IMPORT_STATE["running"] = False
+        return _error(exc)
 
 
 @require_GET

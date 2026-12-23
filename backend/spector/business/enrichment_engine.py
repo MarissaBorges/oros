@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable
 from urllib.parse import urlsplit
@@ -15,13 +16,6 @@ from pydantic import Field
 
 from backend.contracts.common import BaseContract
 from backend.research_runtime.connectors import SearchConnector
-from backend.spector.enrichment import (
-    _BLOCKED_WEB_DOMAINS,
-    _DIRECTORY_DOMAINS,
-    _RE_PHONE_BR,
-    extract_cnpjs_from_text,
-    is_social_or_directory_url,
-)
 from backend.spector.security import UnsafeURLError, sanitize_untrusted_text, validate_public_url
 
 from .entity_resolution import EntityCandidate, ResolvedEntity
@@ -32,7 +26,13 @@ from .evidence import (
     record_unavailable,
 )
 from .normalization import (
+    _BLOCKED_WEB_DOMAINS,
+    _DIRECTORY_DOMAINS,
+    _RE_PHONE_BR,
+    classify_digital_url,
+    extract_cnpjs_from_text,
     is_corporate_domain,
+    is_social_or_directory_url,
     normalize_address,
     normalize_category,
     normalize_company_name,
@@ -77,6 +77,105 @@ _CAPTCHA_MARKERS = (
     "attention required! | cloudflare",
     "captcha",
 )
+_INTERACTIVE_CAPTCHA_TEXT_MARKERS = (
+    "verify you are human",
+    "verifique se você é humano",
+    "attention required! | cloudflare",
+    "i am not a robot",
+    "não sou um robô",
+    "complete the captcha",
+    "captcha",
+)
+_ANTI_BOT_TITLE_MARKERS = (
+    "um momento",
+    "just a moment",
+    "checking your browser",
+    "attention required",
+)
+_ANTI_BOT_TEXT_MARKERS = (
+    "executando verificação de segurança",
+    "proteção contra bots maliciosos",
+    "verificando se você é humano",
+    "aguarde enquanto verificamos",
+    "checking if the site connection is secure",
+)
+_ACCESS_DENIED_TEXT_MARKERS = (
+    "access denied",
+    "403 forbidden",
+    "request blocked",
+    "acesso negado",
+)
+_SOCIAL_LOGIN_WALL_MARKERS = (
+    "log in to instagram",
+    "entrar • instagram",
+    "entrar no instagram",
+    "log into facebook",
+    "entre no facebook",
+    "create new account",
+    "faça login para continuar",
+)
+
+
+def classify_page_access(html: str, *, status_code: int | None = None) -> tuple[str, str]:
+    """Classify page access state without false positives from <script> config keys.
+
+    Returns (state, reason) where state is one of:
+    'ok', 'access_denied', 'captcha_interactive', 'anti_bot_challenge'.
+    """
+    sample = (html or "")[:60_000]
+    raw_low = sample.casefold()
+
+    # Extract <title> and visible text (scripts/styles stripped) to ignore JS config keys like PUBLIC_RECAPTCHA_KEY.
+    title_low = ""
+    visible_low = ""
+    if sample.strip():
+        soup = BeautifulSoup(sample, "html.parser")
+        if soup.title and soup.title.string:
+            title_low = " ".join(soup.title.string.split()).casefold()
+        for tag in soup(["script", "style", "noscript"]):
+            tag.decompose()
+        visible_low = " ".join(soup.get_text(" ", strip=True).split()).casefold()
+    visible_len = len(visible_low)
+
+    if status_code in (401, 403, 429):
+        if any(m in visible_low or m in title_low for m in _INTERACTIVE_CAPTCHA_TEXT_MARKERS) or any(
+            m in raw_low for m in ("cf-turnstile", "g-recaptcha", "h-captcha", "hcaptcha")
+        ):
+            return "captcha_interactive", f"http_{status_code}_captcha"
+        if any(m in title_low for m in _ANTI_BOT_TITLE_MARKERS) or any(
+            m in visible_low for m in _ANTI_BOT_TEXT_MARKERS
+        ):
+            return "anti_bot_challenge", f"http_{status_code}_anti_bot"
+        return "access_denied", f"http_{status_code}"
+
+    # Short interstitial anti-bot challenge (Cloudflare / security check)
+    if any(m in title_low for m in _ANTI_BOT_TITLE_MARKERS) or any(
+        m in visible_low for m in _ANTI_BOT_TEXT_MARKERS
+    ):
+        return "anti_bot_challenge", "cloudflare_or_security_check"
+    if visible_len < 800 and any(m in raw_low for m in ("cf-browser-verification", "challenge-platform")):
+        return "anti_bot_challenge", "challenge_platform_interstitial"
+
+    # Interactive CAPTCHA only on short interstitials or visible text/title (never <script> JSON on full HTTP 200 pages)
+    if visible_len < 800 and (
+        any(m in visible_low or m in title_low for m in _INTERACTIVE_CAPTCHA_TEXT_MARKERS)
+        or any(m in raw_low for m in ("cf-turnstile", "g-recaptcha", "h-captcha", "hcaptcha"))
+    ):
+        return "captcha_interactive", "interactive_captcha_detected"
+
+    if status_code == 503 and visible_len < 600:
+        return "access_denied", "http_503"
+    if visible_len < 600 and any(m in visible_low or m in title_low for m in _ACCESS_DENIED_TEXT_MARKERS):
+        return "access_denied", "explicit_access_denied"
+    if visible_len < 450 and any(m in visible_low or m in title_low for m in _SOCIAL_LOGIN_WALL_MARKERS):
+        return "access_denied", "login_wall_required"
+
+    return "ok", ""
+
+
+def _is_captcha_or_block(html: str, status_code: int | None = None) -> bool:
+    state, _ = classify_page_access(html, status_code=status_code)
+    return state in {"access_denied", "captcha_interactive", "anti_bot_challenge"}
 _MAX_HTML_BYTES = 1_048_576
 
 
@@ -152,15 +251,6 @@ def _classify_social_link(url: str) -> str | None:
     if "youtube.com" in lower or "youtu.be" in lower:
         return "youtube"
     return None
-
-
-def _is_captcha_or_block(html: str, status_code: int | None = None) -> bool:
-    if status_code in (403, 429):
-        lower = html.casefold()
-        if any(marker in lower for marker in _CAPTCHA_MARKERS):
-            return True
-    lower = html[:20_000].casefold()
-    return any(marker in lower for marker in _CAPTCHA_MARKERS)
 
 
 def extract_structured_page_data(
@@ -391,6 +481,7 @@ class WebEnrichmentEngine:
         allow_playwright_fallback: bool = False,
         resolve_dns: bool = False,
         timeout: float = 6.0,
+        entity_budget_seconds: float = 12.0,
     ) -> None:
         self.search_connector = search_connector
         self.search_fn = search_fn
@@ -399,20 +490,38 @@ class WebEnrichmentEngine:
         self.allow_playwright_fallback = allow_playwright_fallback
         self.resolve_dns = resolve_dns
         self.timeout = timeout
+        self.entity_budget_seconds = max(1.0, float(entity_budget_seconds))
+        self._search_cache: dict[tuple[str, int], list[dict[str, Any]]] = {}
+        self._search_cache_lock = threading.Lock()
 
     def _run_search(self, query: str, limit: int = 5) -> tuple[list[dict[str, Any]], bool, str]:
+        cache_key = (query.strip().casefold(), int(limit))
+        with self._search_cache_lock:
+            cached = self._search_cache.get(cache_key)
+            if cached is not None:
+                return list(cached), False, ""
+
+        items: list[dict[str, Any]] = []
         if self.search_fn is not None:
             try:
-                return list(self.search_fn(query, limit) or []), False, ""
+                items = list(self.search_fn(query, limit) or [])
             except Exception as exc:
                 return [], True, f"{type(exc).__name__}: {exc}"
-        if self.search_connector is not None:
+        elif self.search_connector is not None:
             try:
                 results = self.search_connector.search(query, limit=limit)
-                return [r.to_dict() for r in results], False, ""
+                items = [r.to_dict() for r in results]
             except Exception as exc:
                 return [], True, f"{type(exc).__name__}: {exc}"
-        return [], True, "no_search_provider"
+        else:
+            return [], True, "no_search_provider"
+
+        if items:
+            with self._search_cache_lock:
+                if len(self._search_cache) >= 256:
+                    self._search_cache.pop(next(iter(self._search_cache)))
+                self._search_cache[cache_key] = list(items)
+        return items, False, ""
 
     def _fetch_page(self, url: str) -> tuple[str | None, int | None, str | None, bool]:
         """Fetch URL safely with SSRF validation (including redirect hops) and byte cap."""
@@ -470,18 +579,19 @@ class WebEnrichmentEngine:
     ) -> WebEnrichmentResult:
         """Enrich one entity via rule-generated queries and structured web extraction."""
         if isinstance(entity, ResolvedEntity):
+            source_attrs = existing_attributes if existing_attributes is not None else entity.field_attributes
             candidate = entity.members[0].model_copy(
                 update={
                     "name": entity.canonical_name,
-                    "website": entity.field_attributes.get("website", FieldAttribute(field="website")).value or entity.members[0].website,
-                    "address": entity.field_attributes.get("address", FieldAttribute(field="address")).value or entity.members[0].address,
-                    "city": entity.field_attributes.get("city", FieldAttribute(field="city")).value or entity.members[0].city,
-                    "state": entity.field_attributes.get("state", FieldAttribute(field="state")).value or entity.members[0].state,
-                    "phone": entity.field_attributes.get("phone", FieldAttribute(field="phone")).value or entity.members[0].phone,
-                    "cnpj": entity.field_attributes.get("cnpj", FieldAttribute(field="cnpj")).value or entity.members[0].cnpj,
+                    "website": source_attrs.get("website", FieldAttribute(field="website")).value or entity.members[0].website,
+                    "address": source_attrs.get("address", FieldAttribute(field="address")).value or entity.members[0].address,
+                    "city": source_attrs.get("city", FieldAttribute(field="city")).value or entity.members[0].city,
+                    "state": source_attrs.get("state", FieldAttribute(field="state")).value or entity.members[0].state,
+                    "phone": source_attrs.get("phone", FieldAttribute(field="phone")).value or entity.members[0].phone,
+                    "cnpj": source_attrs.get("cnpj", FieldAttribute(field="cnpj")).value or entity.members[0].cnpj,
                 }
             )
-            attrs: dict[str, FieldAttribute] = dict(entity.field_attributes)
+            attrs: dict[str, FieldAttribute] = dict(source_attrs)
             entity_id = entity.entity_id
         else:
             candidate = entity
@@ -496,14 +606,18 @@ class WebEnrichmentEngine:
         any_search_ok = False
         used_pw = False
 
-        if candidate.website and is_corporate_domain(candidate.website):
+        if candidate.website and classify_digital_url(candidate.website).is_own_institutional_site:
             try:
                 safe_cand_url = validate_public_url(candidate.website, resolve_dns=self.resolve_dns)
                 candidate_urls.append(safe_cand_url)
             except (UnsafeURLError, ValueError):
                 pass
 
+        deadline = time.monotonic() + self.entity_budget_seconds
         for q in queries:
+            if time.monotonic() >= deadline:
+                errors.append("entity_budget_exhausted")
+                break
             checked_queries.append(q)
             items, unavail, err = self._run_search(q, limit=5)
             if unavail:
@@ -519,12 +633,10 @@ class WebEnrichmentEngine:
                     safe_url = validate_public_url(raw_url, resolve_dns=self.resolve_dns)
                 except (UnsafeURLError, ValueError):
                     continue
-                host = normalize_domain(safe_url) or ""
-                if any(host == b or host.endswith("." + b) for b in _BLOCKED_WEB_DOMAINS):
-                    continue
-                if is_social_or_directory_url(safe_url):
-                    if not any(m in safe_url.lower() for m in _DIRECTORY_DOMAINS):
-                        s_key = _classify_social_link(safe_url)
+                url_cls = classify_digital_url(safe_url)
+                if not url_cls.is_own_institutional_site:
+                    if url_cls.category == "social_network":
+                        s_key = url_cls.platform or _classify_social_link(safe_url)
                         if s_key and s_key not in social_hits:
                             social_hits[s_key] = safe_url
                     continue
@@ -539,6 +651,9 @@ class WebEnrichmentEngine:
         saw_fetch_failure = False
 
         for url in candidate_urls[:4]:
+            if time.monotonic() >= deadline:
+                errors.append("entity_budget_exhausted")
+                break
             html, status_code, fetch_err, pw_flag = self._fetch_page(url)
             used_pw = used_pw or pw_flag
             if fetch_err or html is None or (status_code is not None and status_code >= 500):
