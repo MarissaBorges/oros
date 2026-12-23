@@ -40,6 +40,7 @@ class PresentationWindow:
         self._blackout_profile: tempfile.TemporaryDirectory | None = None
         self._env: dict[str, str] | None = None
         self._guards: list[subprocess.Popen] = []
+        self._disabled_monitors: list[str] = []
         self.execution_id: str | None = None
         self._shutdown = False
         self._cancelled: set[str] = set()
@@ -75,6 +76,17 @@ class PresentationWindow:
             return []
 
     @classmethod
+    def _set_dpms(cls, env: dict[str, str], monitor: str, action: str) -> bool:
+        if action not in {"enable", "disable"} or not monitor.replace("-", "").replace("_", "").isalnum():
+            return False
+        try:
+            cls._hyprctl(env, "eval", f'hl.dispatch(hl.dsp.dpms({{ action = "{action}", monitor = "{monitor}" }}))')
+            return True
+        except (OSError, subprocess.SubprocessError) as exc:
+            _LOG.warning("dpms %s failed for monitor %s: %s", action, monitor, exc)
+            return False
+
+    @classmethod
     def _position(cls, env: dict[str, str], process: subprocess.Popen, monitor: str, fullscreen: bool) -> bool:
         if not monitor.replace("-", "").replace("_", "").isalnum():
             return False
@@ -83,16 +95,23 @@ class PresentationWindow:
                 return False
             try:
                 clients = json.loads(cls._hyprctl(env, "-j", "clients"))
-                client = next((item for item in clients if item.get("pid") and os.getpgid(item["pid"]) == process.pid), None)
+                client = next(
+                    (
+                        item for item in clients
+                        if item.get("pid") and (item["pid"] == process.pid or os.getpgid(item["pid"]) == process.pid)
+                    ),
+                    None,
+                )
                 if client:
                     selector = f'pid:{client["pid"]}'
                     cls._hyprctl(env, "eval", f'hl.dispatch(hl.dsp.window.move({{ window = "{selector}", monitor = "{monitor}", follow = true }}))')
                     if fullscreen:
                         cls._hyprctl(env, "eval", f'hl.dispatch(hl.dsp.window.fullscreen({{ window = "{selector}", mode = "fullscreen", action = "set" }}))')
                     return True
-            except (OSError, subprocess.SubprocessError, ValueError, ProcessLookupError):
-                pass
+            except (OSError, subprocess.SubprocessError, ValueError, ProcessLookupError) as exc:
+                _LOG.debug("presentation window positioning retry failed: %s", exc)
             time.sleep(0.2)
+        _LOG.warning("presentation window could not be positioned on monitor %s (pid=%s)", monitor, process.pid)
         return False
 
     def open(self, execution_id: str) -> bool:
@@ -108,6 +127,7 @@ class PresentationWindow:
             env = hyprland_env()
             chrome = shutil.which("google-chrome-stable") or shutil.which("google-chrome")
             if not env or not chrome:
+                _LOG.warning("presentation window skipped: hyprland_env=%s chrome=%s", bool(env), bool(chrome))
                 return False
             try:
                 monitors = json.loads(self._hyprctl(env, "-j", "monitors"))
@@ -122,24 +142,12 @@ class PresentationWindow:
                 self._env = env
                 self.execution_id = execution_id
                 secondary = [m for m in monitors if m.get("name") != primary["name"] and m.get("dpmsStatus", True)]
+                self._disabled_monitors = []
                 if prefs.get("eventSuspendSecondary") and secondary:
-                    blackout = secondary[0]
-                    self._blackout_profile = tempfile.TemporaryDirectory(prefix="oros-blackout-")
-                    blackout_html = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><style>*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#000}</style><body></body>"
-                    self._blackout_process = subprocess.Popen(
-                        [chrome, f"--app=data:text/html;charset=utf-8,{quote(blackout_html)}", "--start-fullscreen", "--ozone-platform=wayland",
-                         f"--user-data-dir={self._blackout_profile.name}", "--no-first-run", "--no-default-browser-check",
-                         f"--window-position={blackout['x']},{blackout['y']}"],
-                        env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    )
-                    self._guards.append(subprocess.Popen(
-                        [sys.executable, "-m", "backend.events.presentation_guard", str(os.getpid()), str(self._blackout_process.pid), str(self._blackout_process.pid)],
-                        cwd=Path(__file__).resolve().parents[2], env=env, start_new_session=True,
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    ))
-                    if not self._position(env, self._blackout_process, blackout["name"], True):
-                        self.close()
-                        return False
+                    for mon in secondary:
+                        mon_name = mon.get("name")
+                        if mon_name and self._set_dpms(env, mon_name, "disable"):
+                            self._disabled_monitors.append(mon_name)
                 self._profile = tempfile.TemporaryDirectory(prefix="oros-presentation-")
                 origin = os.getenv("OROS_PRESENTATION_ORIGIN", "http://127.0.0.1:8000").rstrip("/")
                 parsed = urlsplit(origin)
@@ -154,8 +162,15 @@ class PresentationWindow:
                 )
                 process = self._process
                 self._guards.append(subprocess.Popen(
-                    [sys.executable, "-m", "backend.events.presentation_guard", str(os.getpid()), str(process.pid),
-                     *([str(process.pid), str(self._blackout_process.pid)] if self._blackout_process else [str(process.pid)])],
+                    [
+                        sys.executable,
+                        "-m",
+                        "backend.events.presentation_guard",
+                        str(os.getpid()),
+                        str(process.pid),
+                        str(process.pid),
+                        *[f"dpms:{name}" for name in self._disabled_monitors],
+                    ],
                     cwd=Path(__file__).resolve().parents[2], env=env, start_new_session=True,
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 ))
@@ -165,7 +180,8 @@ class PresentationWindow:
                 self.execution_id = execution_id
                 threading.Thread(target=self._watch, args=(process,), daemon=True).start()
                 return True
-            except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
+            except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError) as exc:
+                _LOG.warning("presentation window open failed: %s", exc)
                 self.close()
                 return False
 
@@ -203,6 +219,10 @@ class PresentationWindow:
                         pass
                     except subprocess.TimeoutExpired:
                         _LOG.error("presentation Chrome process did not exit after SIGKILL: pid=%s", process.pid)
+        if self._env and self._disabled_monitors:
+            for mon_name in self._disabled_monitors:
+                self._set_dpms(self._env, mon_name, "enable")
+        self._disabled_monitors = []
         self._blackout_process = None
         self._process = None
         self.execution_id = None

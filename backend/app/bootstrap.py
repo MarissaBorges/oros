@@ -752,6 +752,8 @@ def create_application(
         register_gmail_writes(execution_gateway, credential_manager)
         from backend.integrations.google_flows import register_workspace_tools
         register_workspace_tools(tool_registry, execution_gateway, credential_manager)
+    from backend.integrations.music_mpris import register_music_controls
+    register_music_controls(execution_gateway)
     def _gateway_get_current_time(_args: dict[str, Any]) -> dict[str, Any]:
         from backend.orchestrator import GetCurrentTimeTool
 
@@ -1163,6 +1165,7 @@ def create_application(
         event_runner=event_runner,
         recover_on_start=recover_on_start,
     )
+    event_runner.app = app
 
     def _on_task_finished(ev: Any) -> None:
         if ev.task_id:

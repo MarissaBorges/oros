@@ -1,11 +1,83 @@
 import { apiGet, apiPost } from "./api-client.js";
 import { mountEventIntro } from "./event-intro.js";
-import { EventSceneManager } from "./event-scene-manager.js";
+import { EventSceneManager, CINEMATIC_MODULE_IDS } from "./event-scene-manager.js";
+import { createWelcomeHorizonScene } from "./scenes/welcome-horizon.js";
+import { createWeatherAtmosphereScene } from "./scenes/weather-atmosphere.js";
+import { createNewsEditorialScene } from "./scenes/news-editorial.js";
+import { createTechnologyRadarScene } from "./scenes/technology-radar.js";
+import { createEmailRelayScene } from "./scenes/email-relay.js";
+import { createCalendarChronosScene } from "./scenes/calendar-chronos.js";
+import { createDailyTasksBlueprintScene } from "./scenes/daily-tasks-blueprint.js";
+import { createWeeklyFocusPathfinderScene } from "./scenes/weekly-focus-pathfinder.js";
+import { createProgressPulseScene } from "./scenes/progress-pulse.js";
+import { createMotivationAdaptiveScene } from "./scenes/motivation-adaptive.js";
+import { createMusicHarmonicScene } from "./scenes/music-harmonic.js";
+import { createCortexLivingMindScene } from "./scenes/cortex-living-mind.js";
+import { createSpectorOpportunityScene } from "./scenes/spector-opportunity.js";
+import { openEventBuilder } from "./event-builder.js";
 
 const terminal = new Set(["completed", "partial", "failed", "cancelled"]);
 const labels = { welcome: "Boas-vindas", news: "Notícias", technology: "Tecnologia" };
 
 // Presentation state is separate from backend collection state.
+export class NarrationSync {
+  constructor({ onNewsletterPresented } = {}) {
+    this.state = "idle";
+    this.sceneState = "collected";
+    this.activeSegmentId = null;
+    this.completedSegments = new Set();
+    this._onNewsletterPresented = onNewsletterPresented;
+  }
+  markAvailable() { if (this.sceneState === "collected") this.sceneState = "available"; }
+  markDisplayed() { if (this.sceneState === "collected" || this.sceneState === "available") this.sceneState = "displayed"; }
+  handleEvent(event) {
+    if (!event || !event.type) return false;
+    switch (event.type) {
+      case "narration_started":
+        this.state = "speaking";
+        this.sceneState = "narration_started";
+        return true;
+      case "segment_started":
+        if (!event.segment_id || this.completedSegments.has(event.segment_id)) return false;
+        this.activeSegmentId = event.segment_id;
+        this.state = "speaking";
+        this.sceneState = "narration_started";
+        return true;
+      case "segment_ended":
+        if (!event.segment_id || this.completedSegments.has(event.segment_id)) return false;
+        this.completedSegments.add(event.segment_id);
+        if (this.activeSegmentId === event.segment_id) this.activeSegmentId = null;
+        return true;
+      case "paused":
+        if (this.state === "speaking") { this.state = "paused"; return true; }
+        return false;
+      case "resumed":
+        if (this.state === "paused") { this.state = "speaking"; return true; }
+        return false;
+      case "interrupted":
+      case "synthesis_failed":
+        this.state = event.type;
+        this.sceneState = "scene_interrupted";
+        this.activeSegmentId = null;
+        return true;
+      case "ended":
+        if (this.state === "idle" && this.sceneState === "collected") return false;
+        this.state = "ended";
+        if (this.sceneState !== "scene_interrupted") {
+          this.sceneState = "narration_completed";
+          this.sceneState = "scene_completed";
+          if (event.message_id && typeof this._onNewsletterPresented === "function") {
+            this._onNewsletterPresented(event.message_id);
+          }
+        }
+        this.activeSegmentId = null;
+        return true;
+      default:
+        return false;
+    }
+  }
+}
+
 export class PresentationController {
   constructor() { this.payload = null; this.index = 0; this.paused = false; this.ended = false; }
   apply(payload) {
@@ -78,7 +150,7 @@ function genericScene(host, scene) {
   }
 }
 
-export function renderEventScene(host, scene, availability) {
+export function renderEventScene(host, scene, availability = scene.availability) {
   if (availability === "empty") { add(host, "h2", labels[scene.module_id] || scene.module_id); add(host, "p", "Nenhum dado cadastrado."); }
   else if (availability === "not_configured") { add(host, "h2", scene.module_id); add(host, "p", "Fonte não configurada."); }
   else if (scene.status !== "completed") genericScene(host, scene);
@@ -118,9 +190,6 @@ export class SceneIndicator {
 export function mountEventPresentation() {
   const dedicated = new URLSearchParams(window.location?.search || "").get("event_presentation") === "1";
   document.documentElement?.classList?.toggle("event-presentation-window", dedicated);
-  const launcher = add(document.body, "button", "Eventos", "evt-launcher");
-  launcher.type = "button";
-  launcher.hidden = dedicated;
   const root = document.createElement("section");
   root.className = `evt-presentation${dedicated ? " evt-presentation-dedicated" : ""}`;
   root.hidden = true;
@@ -129,11 +198,87 @@ export function mountEventPresentation() {
   root.setAttribute("aria-label", "Apresentação de evento");
   document.body.appendChild(root);
   const state = new PresentationController();
-  const sceneManager = new EventSceneManager({ "*": sceneModule((scene, context) => context.availability) });
+  const baseRenderer = sceneModule((scene, context) => context.availability);
+  const sceneManager = new EventSceneManager({
+    ...Object.fromEntries(CINEMATIC_MODULE_IDS.map((id) => [id, baseRenderer])),
+    welcome: createWelcomeHorizonScene(),
+    weather: createWeatherAtmosphereScene(),
+    news: createNewsEditorialScene(),
+    technology: createTechnologyRadarScene(),
+    email: createEmailRelayScene(),
+    calendar: createCalendarChronosScene(),
+    daily_tasks: createDailyTasksBlueprintScene(),
+    weekly_focus: createWeeklyFocusPathfinderScene(),
+    progress: createProgressPulseScene(),
+    motivation: createMotivationAdaptiveScene(),
+    music: createMusicHarmonicScene(),
+    cortex: createCortexLivingMindScene(),
+    spector_prospecting: createSpectorOpportunityScene(),
+    "*": baseRenderer,
+  });
+  const themeObserver = typeof MutationObserver === "function" && typeof document !== "undefined" && document.documentElement
+    ? new MutationObserver(() => {
+        if (!root.hidden && typeof getComputedStyle === "function") {
+          sceneManager.updateTheme(getComputedStyle(document.documentElement));
+        }
+      })
+    : null;
+  if (themeObserver) themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style"] });
   let stream = null;
   let opening = false;
   let error = "";
   let intro = null;
+  let modulesList = null;
+  let previousBodyOverflow = "";
+
+  function lockBackground() {
+    if (dedicated || !document.body?.style) return;
+    previousBodyOverflow = document.body.style.overflow || "";
+    document.body.style.overflow = "hidden";
+  }
+  function unlockBackground() {
+    if (dedicated || !document.body?.style) return;
+    document.body.style.overflow = previousBodyOverflow;
+  }
+  async function loadModules() {
+    if (modulesList) return modulesList;
+    try {
+      const data = await apiGet("/api/events/modules");
+      if (Array.isArray(data?.modules)) {
+        modulesList = data.modules.map((item) => ({ id: item.id, desc: item.description || item.desc || item.id }));
+        return modulesList;
+      }
+      if (data?.modules && typeof data.modules === "object") {
+        modulesList = Object.entries(data.modules).map(([id, desc]) => ({ id, desc }));
+        return modulesList;
+      }
+    } catch {}
+    modulesList = [
+      { id: "welcome", desc: "Boas-vindas" },
+      { id: "weather", desc: "Clima" },
+      { id: "news", desc: "Notícias" },
+      { id: "technology", desc: "Tecnologia" },
+      { id: "email", desc: "E-mail" },
+      { id: "calendar", desc: "Agenda" },
+      { id: "daily_tasks", desc: "Tarefas diárias" },
+      { id: "weekly_focus", desc: "Foco semanal" },
+      { id: "progress", desc: "Progresso" },
+      { id: "motivation", desc: "Motivação" },
+      { id: "music", desc: "Música" },
+      { id: "cortex", desc: "Cortex" },
+      { id: "spector_prospecting", desc: "Spector" },
+    ];
+    return modulesList;
+  }
+  async function runModule(moduleId) {
+    try {
+      const res = await apiPost(`/api/events/modules/${encodeURIComponent(moduleId)}/run`, {});
+      const payload = res.presentation;
+      if (payload?.schema_version !== 1) throw new Error("Versão de apresentação não suportada.");
+      state.payload = null; state.index = 0; state.paused = false; state.ended = false;
+      state.apply(payload); error = ""; root.hidden = false; lockBackground(); draw();
+    } catch (exc) { error = exc.message; root.hidden = false; lockBackground(); draw(); }
+  }
 
   async function refresh() {
     if (!state.payload || state.ended) return;
@@ -166,8 +311,8 @@ export function mountEventPresentation() {
       const payload = (await apiGet(`/api/events/executions/${encodeURIComponent(executionId)}`)).presentation;
       if (payload?.schema_version !== 1) throw new Error("Versão de apresentação não suportada.");
       state.payload = null; state.index = 0; state.paused = false; state.ended = false;
-      state.apply(payload); error = ""; root.hidden = false; draw(); connect(); intro?.reveal();
-    } catch (exc) { intro?.destroy(); intro = null; error = exc.message; root.hidden = false; draw(); }
+      state.apply(payload); error = ""; root.hidden = false; lockBackground(); draw(); connect(); intro?.reveal();
+    } catch (exc) { intro?.destroy(); intro = null; error = exc.message; root.hidden = false; lockBackground(); draw(); }
     finally { opening = false; }
   }
   async function run(eventId) {
@@ -186,48 +331,45 @@ export function mountEventPresentation() {
       await open(id);
     } catch (exc) { error = exc.message; root.hidden = false; draw(); }
   }
-  function close() { intro?.destroy(); intro = null; sceneManager.resume(); sceneManager.exit(); state.end(); state.payload = null; stream?.close(); stream = null; root.hidden = true; root.replaceChildren(); if (dedicated) apiPost("/api/events/presentation/close").catch(() => {}); else launcher.focus(); }
+  function close() { intro?.destroy(); intro = null; sceneManager.resume(); sceneManager.exit(); state.end(); state.payload = null; stream?.close(); stream = null; root.hidden = true; root.replaceChildren(); unlockBackground(); if (dedicated) apiPost("/api/events/presentation/close").catch(() => {}); }
   function draw() {
     const sceneHost = root.querySelector(".evt-scene");
     const sceneIndicatorHost = root.querySelector(".evt-scene-indicator");
     root.replaceChildren();
-    const head = root.appendChild(document.createElement("header"));
-    add(head, "span", state.payload?.event_id || "Eventos", "evt-kicker");
-    const exit = add(head, "button", "Fechar"); exit.type = "button"; exit.onclick = close;
-    if (error) add(root, "p", error, "evt-error");
     if (!state.payload) {
-      const form = root.appendChild(document.createElement("form"));
-      const input = form.appendChild(document.createElement("input")); input.required = true; input.placeholder = "ID da execução"; input.setAttribute("aria-label", "ID da execução");
-      add(form, "button", "Abrir").type = "submit";
-      form.onsubmit = (event) => { event.preventDefault(); open(input.value.trim()); };
-      for (const [id, title] of [["cheguei", "Cheguei"], ["bom_dia", "Bom dia"]]) {
-        const button = add(root, "button", `Executar ${title}`); button.type = "button"; button.onclick = () => run(id);
+      const head = root.appendChild(document.createElement("header"));
+      head.style.cssText = "padding: 24px 32px; display: flex; justify-content: space-between; align-items: center;";
+      add(head, "span", "Eventos", "evt-kicker");
+      const exit = add(head, "button", "Fechar"); exit.type = "button"; exit.onclick = close;
+      if (error) {
+        const err = add(root, "p", error, "evt-error");
+        err.style.padding = "0 32px";
       }
       return;
     }
     const payload = state.payload;
-    add(root, "p", `Coleta: ${payload.status} · Reprodução: ${state.paused ? "pausada" : "ativa"}`, "evt-status");
-    add(root, "p", `Cena ${state.index + 1} de ${payload.scenes.length}`, "evt-progress");
-    const track = sceneIndicatorHost || document.createElement("nav"); track.className = "evt-scene-indicator"; track.setAttribute("aria-label", "Progresso da apresentação"); root.appendChild(track);
+    const frame = document.createElement("div"); frame.className = "evt-scene-frame"; root.appendChild(frame);
+    const body = sceneHost || document.createElement("article"); body.className = "evt-scene"; frame.appendChild(body);
+    const track = sceneIndicatorHost || document.createElement("nav"); track.className = "evt-scene-indicator"; track.setAttribute("aria-label", "Progresso da apresentação"); frame.appendChild(track);
     const indicator = new SceneIndicator(track); indicator.update(payload.scenes, state.index);
     const scene = state.scene;
-    const body = sceneHost || document.createElement("article"); body.className = "evt-scene"; root.appendChild(body);
     if (scene) {
-      const availability = payload.modules?.find((module) => module.module_id === scene.module_id)?.availability;
+      const availability = scene.availability ?? payload.modules?.find((module) => module.module_id === scene.module_id)?.availability;
       sceneManager.show(body, scene, { availability, theme: typeof getComputedStyle === "function" ? getComputedStyle(document.documentElement) : null });
     }
-    const controls = root.appendChild(document.createElement("nav"));
-    const previous = add(controls, "button", "Anterior"); previous.disabled = state.paused || state.index === 0; previous.onclick = () => { state.move(-1); draw(); };
-    const pause = add(controls, "button", state.paused ? "Retomar" : "Pausar"); pause.onclick = () => { state.togglePause(); if (state.paused) sceneManager.pause(); else sceneManager.resume(); draw(); };
-    const next = add(controls, "button", "Próxima"); next.disabled = state.paused || state.index >= payload.scenes.length - 1; next.onclick = () => { state.move(1); draw(); };
-    if (!terminal.has(payload.status)) {
-      const cancel = add(controls, "button", "Cancelar coleta");
-      cancel.onclick = async () => { try { await apiPost(`/api/events/executions/${encodeURIComponent(payload.execution_id)}/cancel`); await refresh(); } catch (exc) { error = exc.message; draw(); } };
-    }
   }
-  launcher.onclick = () => { if (root.hidden) { root.hidden = false; draw(); root.querySelector("input, button")?.focus(); } else close(); };
-  const onKey = (event) => { if (root.hidden) return; if (event.key === "Escape") close(); else if (state.payload && event.key === "ArrowLeft") { state.move(-1); draw(); } else if (state.payload && event.key === "ArrowRight") { state.move(1); draw(); } };
+  const onKey = (event) => {
+    if (root.hidden) return;
+    if (event.key === "Escape") close();
+    else if (state.payload && event.key === "ArrowLeft") { state.move(-1); draw(); }
+    else if (state.payload && event.key === "ArrowRight") { state.move(1); draw(); }
+    else if (state.payload && event.code === "Space" && event.target?.tagName !== "BUTTON" && event.target?.tagName !== "INPUT") {
+      event.preventDefault();
+      state.togglePause();
+      if (state.paused) sceneManager.pause(); else sceneManager.resume();
+    }
+  };
   window.addEventListener("keydown", onKey);
   if (dedicated) queueMicrotask(() => { const id = new URLSearchParams(window.location.search).get("execution_id"); if (id) open(id); });
-  return { open, close, state, destroy() { sceneManager.destroy(); close(); document.documentElement?.classList?.remove("event-presentation-window"); window.removeEventListener("keydown", onKey); launcher.remove(); root.remove(); } };
+  return { open, run, runModule, loadModules, close, state, sceneManager, destroy() { themeObserver?.disconnect(); sceneManager.destroy(); close(); document.documentElement?.classList?.remove("event-presentation-window"); window.removeEventListener("keydown", onKey); root.remove(); } };
 }

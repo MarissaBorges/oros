@@ -100,6 +100,26 @@ class RssSource:
                 continue
             if not now - timedelta(days=14) <= published <= now + timedelta(days=1):
                 continue
-            description = " ".join(unescape(re.sub(r"<[^>]+>", " ", item.findtext("description") or "")).split())[:500]
-            result.append({"title": title, "url": link, "snippet": description, "published_at": published.isoformat(), "collected_at": now.isoformat(), "feed": key})
+            raw_desc = " ".join(unescape(re.sub(r"<[^>]+>", " ", item.findtext("description") or "")).split())
+            from backend.integrations.newsletters import _trim_at_sentence
+            description = _trim_at_sentence(raw_desc, 320) or ""
+            image_url = None
+            enclosure = item.find("enclosure")
+            for candidate in (
+                enclosure if enclosure is not None and (enclosure.get("type") or "").startswith("image/") else None,
+                item.find("{http://search.yahoo.com/mrss/}content"),
+                item.find("{http://search.yahoo.com/mrss/}thumbnail"),
+            ):
+                if candidate is None:
+                    continue
+                raw_image = candidate.get("url")
+                if raw_image:
+                    try:
+                        image_url = validate_public_http_url(raw_image)
+                    except ValueError:
+                        image_url = None
+                    if image_url:
+                        break
+            category = next((value.text.strip() for value in item.findall("category") if value.text and value.text.strip()), None)
+            result.append({"title": title, "url": link, "original_url": link, "snippet": description, "category": category, "published_at": published.isoformat(), "collected_at": now.isoformat(), "feed": key, "source_type": "rss", **({"image_url": image_url} if image_url else {})})
         return result

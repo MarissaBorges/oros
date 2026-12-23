@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import signal
+import subprocess
 import sys
 import time
 
@@ -23,14 +24,35 @@ def stop_group(pid: int) -> None:
         pass
 
 
+def enable_dpms(monitor: str) -> None:
+    if not monitor or not monitor.replace("-", "").replace("_", "").isalnum():
+        return
+    try:
+        subprocess.run(
+            ["hyprctl", "eval", f'hl.dispatch(hl.dsp.dpms({{ action = "enable", monitor = "{monitor}" }}))'],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=4,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def main() -> None:
-    parent, watched, *cleanup = map(int, sys.argv[1:])
-    if not cleanup:
-        cleanup = [watched]
+    parent = int(sys.argv[1])
+    watched = int(sys.argv[2])
+    raw_cleanup = sys.argv[3:]
+    pids = [int(item) for item in raw_cleanup if not item.startswith("dpms:")]
+    monitors = [item[5:] for item in raw_cleanup if item.startswith("dpms:")]
+    if not pids:
+        pids = [watched]
     while alive(parent) and alive(watched):
         time.sleep(0.25)
-    for pid in cleanup:
+    for pid in pids:
         stop_group(pid)
+    for monitor in monitors:
+        enable_dpms(monitor)
 
 
 if __name__ == "__main__":

@@ -2203,6 +2203,192 @@ def event_modules(request):
 
 
 @csrf_exempt
+def event_module_run(request, module_id: str):
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use POST."}, status=405)
+    from backend.app.bootstrap import get_application
+
+    try:
+        body = json.loads(request.body) if request.body else {}
+    except (ValueError, TypeError):
+        return JsonResponse({"ok": False, "error": "Invalid JSON body."}, status=400)
+    if not isinstance(body, dict):
+        return JsonResponse({"ok": False, "error": "JSON object expected."}, status=400)
+    config = body.get("config") or {}
+    if not isinstance(config, dict) or "project_repos" in config:
+        return JsonResponse({"ok": False, "error": "Unsupported module config."}, status=400)
+    try:
+        payload = get_application().event_runner.run_single_module(module_id, config)
+    except ValueError as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse({"ok": True, "presentation": payload.model_dump(mode="json")})
+
+
+def event_music_status(request):
+    if request.method != "GET":
+        return JsonResponse({"ok": False, "error": "Use GET."}, status=405)
+    from backend.integrations.music_mpris import MprisMediaBridge
+
+    player = request.GET.get("player") or None
+    return JsonResponse({"ok": True, "music": MprisMediaBridge().snapshot(selected_player=player)})
+
+
+def event_music_stream(request):
+    """Demand-driven SSE stream for MPRIS metadata (<= 1 Hz) and PipeWire 6-band spectrum (<= 30 Hz)."""
+    if request.method != "GET":
+        return JsonResponse({"ok": False, "error": "Use GET."}, status=405)
+    from backend.contracts.common import make_id
+    from backend.integrations.music_mpris import MprisMediaBridge, MusicStreamSession
+
+    player = request.GET.get("player") or None
+    once = request.GET.get("once") in {"1", "true", "yes"}
+    bridge = MprisMediaBridge()
+    snap = bridge.snapshot(selected_player=player)
+    selected_id = snap.get("selected_player") or player
+    session = MusicStreamSession(bridge=bridge, allow_global_monitor=False)
+    sub_id = make_id("msub")
+    queue = session.subscribe(sub_id, player_id=selected_id)
+
+    def _generator():
+        try:
+            isolation = session.isolation_status
+            yield f"data: {json.dumps({'type': 'music.snapshot', 'isolation': isolation, 'music': snap}, ensure_ascii=False)}\n\n"
+            if once:
+                return
+            while True:
+                time.sleep(0.033)
+                while queue:
+                    item = queue.popleft()
+                    if item.get("type") == "music.spectrum":
+                        yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
+                meta = session.poll_metadata(selected_player=selected_id)
+                if meta is not None:
+                    yield f"data: {json.dumps(meta, ensure_ascii=False)}\n\n"
+        finally:
+            session.unsubscribe(sub_id)
+
+    response = StreamingHttpResponse(_generator(), content_type="text/event-stream")
+    response["Cache-Control"] = "no-cache"
+    response["X-Accel-Buffering"] = "no"
+    return response
+
+
+@csrf_exempt
+def event_music_control(request):
+    """Execute authorized MPRIS playback actions strictly through ExecutionGateway."""
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use POST."}, status=405)
+    from backend.app.bootstrap import get_application
+
+    try:
+        body = json.loads(request.body) if request.body else {}
+    except (ValueError, TypeError):
+        return JsonResponse({"ok": False, "error": "Invalid JSON body."}, status=400)
+    if not isinstance(body, dict):
+        return JsonResponse({"ok": False, "error": "JSON object expected."}, status=400)
+    player_id = body.get("player_id")
+    action = body.get("action")
+    position_us = body.get("position_us")
+    allowed_actions = {"play", "pause", "play_pause", "next", "previous", "seek"}
+    if not isinstance(player_id, str) or not player_id or action not in allowed_actions:
+        return JsonResponse({"ok": False, "error": "Valid player_id and action are required."}, status=400)
+    payload = {"position_us": int(position_us)} if action == "seek" and position_us is not None else {}
+
+    gateway = getattr(get_application(), "execution_gateway", None)
+    if gateway is None:
+        return JsonResponse({"ok": False, "error": "ExecutionGateway unavailable."}, status=503)
+    try:
+        result = gateway.execute(
+            "music_control",
+            {"player_id": player_id, "action": action, "payload": json.dumps(payload)},
+            specialist="media",
+        )
+    except PermissionError as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=403)
+    except Exception as exc:
+        return JsonResponse({"ok": False, "error": type(exc).__name__}, status=400)
+    ok = bool(getattr(result, "success", getattr(result, "allowed", False)))
+    return JsonResponse({"ok": ok, "action": action, "player_id": player_id}, status=200 if ok else 403)
+
+
+def event_cortex_snapshot(request):
+    if request.method != "GET":
+        return JsonResponse({"ok": False, "error": "Use GET."}, status=405)
+    from backend.app.bootstrap import get_application
+    from backend.observability.cortex_projection import CortexProjectionService
+
+    app = get_application()
+    return JsonResponse({"ok": True, "cortex": CortexProjectionService(app.context, app=app).snapshot()})
+
+
+@csrf_exempt
+def event_newsletter_confirm(request):
+    if request.method != "POST":
+        return JsonResponse({"ok": False, "error": "Use POST."}, status=405)
+    from backend.app.bootstrap import get_application
+    from backend.user_prefs import load_user_preferences
+
+    try:
+        body = json.loads(request.body) if request.body else {}
+    except (ValueError, TypeError):
+        return JsonResponse({"ok": False, "error": "Invalid JSON body."}, status=400)
+    if not isinstance(body, dict):
+        return JsonResponse({"ok": False, "error": "JSON object expected."}, status=400)
+    execution_id = body.get("execution_id")
+    message_id = body.get("message_id")
+    item_id = body.get("item_id") or ""
+    state = body.get("state") or "presented"
+    evidence = body.get("evidence")
+    if not isinstance(execution_id, str) or not execution_id or not isinstance(message_id, str) or not message_id:
+        return JsonResponse({"ok": False, "error": "execution_id and message_id are required."}, status=400)
+    if not isinstance(item_id, str) or state not in {"presented", "interrupted"}:
+        return JsonResponse({"ok": False, "error": "Invalid item_id or state."}, status=400)
+    if evidence is not None and (not isinstance(evidence, str) or len(evidence) > 120):
+        return JsonResponse({"ok": False, "error": "Invalid evidence value."}, status=400)
+
+    runner = get_application().event_runner
+    payload = runner.get_execution(execution_id)
+    if payload is None:
+        return JsonResponse({"ok": False, "error": "Execution not found."}, status=404)
+
+    matched = None
+    sibling_item_ids = []
+    for scene in payload.scenes:
+        if scene.module_id not in {"news", "technology", "email"}:
+            continue
+        for item in (scene.data.get("items") or scene.data.get("messages") or []):
+            if not isinstance(item, dict):
+                continue
+            item_mid = item.get("message_id") or item.get("newsletter_id") or item.get("id")
+            if item_mid == message_id or item.get("id") == message_id:
+                cand_iid = str(item.get("id") or "")
+                if cand_iid and cand_iid != message_id and cand_iid not in sibling_item_ids:
+                    sibling_item_ids.append(cand_iid)
+                if item_id:
+                    if cand_iid == item_id:
+                        matched = item
+                elif matched is None:
+                    matched = item
+    if matched is None:
+        return JsonResponse({"ok": False, "error": "Newsletter item not found in execution."}, status=403)
+
+    prefs = load_user_preferences()
+    user_id = str(prefs.get("googleAccount") or prefs.get("operatorName") or "")
+    outcome = runner.confirm_newsletter_presented(
+        message_id,
+        item_id=item_id,
+        execution_id=execution_id,
+        user_id=user_id,
+        state=state,
+        evidence=evidence,
+        source=matched.get("source"),
+        subject=matched.get("title") or matched.get("subject"),
+        expected_item_ids=sibling_item_ids,
+    )
+    return JsonResponse({"ok": True, "execution_id": execution_id, **outcome})
+
+
+@csrf_exempt
 def event_execute(request, event_id: str):
     if request.method != "POST":
         return JsonResponse({"ok": False, "error": "Use POST."}, status=405)

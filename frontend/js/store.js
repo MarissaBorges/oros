@@ -653,6 +653,7 @@ class OrosStore {
       eventSuspendSecondary: Boolean(p.eventSuspendSecondary),
       eventDisplayMonitor: p.eventDisplayMonitor,
       sttModel: p.sttModel || "base",
+      operatorName: String(this.state.dashboardConfig?.operatorName || "").trim().slice(0, 80),
     };
   }
 
@@ -685,6 +686,7 @@ class OrosStore {
     } catch {
       // keep local prefs when offline
     }
+    if (String(this.state.dashboardConfig?.operatorName || "").trim()) this._schedulePrefsSync();
   }
 
   _mergeBackendPrefs(remote) {
@@ -704,6 +706,9 @@ class OrosStore {
     if (typeof remote.eventSuspendSecondary === "boolean") patch.eventSuspendSecondary = remote.eventSuspendSecondary;
     if (typeof remote.eventDisplayMonitor === "string") patch.eventDisplayMonitor = remote.eventDisplayMonitor;
     if (typeof remote.sttModel === "string") patch.sttModel = remote.sttModel;
+    if (typeof remote.operatorName === "string" && !String(this.state.dashboardConfig?.operatorName || "").trim()) {
+      this.state.dashboardConfig = { ...this.state.dashboardConfig, operatorName: remote.operatorName };
+    }
     if (typeof remote.asrEngine === "string") patch.asrEngine = remote.asrEngine;
     if (typeof remote.voice === "string") patch.ttsVoice = remote.voice;
     if (typeof remote.rate === "string" && /^[+-]?\d+%$/.test(remote.rate)) {
@@ -718,6 +723,7 @@ class OrosStore {
   updateDashboardConfig(patch) {
     this.state.dashboardConfig = { ...this.state.dashboardConfig, ...patch };
     this.notify("dashboard");
+    if (Object.prototype.hasOwnProperty.call(patch, "operatorName")) this._schedulePrefsSync();
   }
 
   resetPrefs() {

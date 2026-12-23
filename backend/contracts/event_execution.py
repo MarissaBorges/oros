@@ -9,6 +9,11 @@ from pydantic import Field, model_validator
 
 from .common import BaseContract, utc_now
 
+ModuleAvailability = Literal[
+    "available", "not_configured", "unauthorized", "unavailable", "empty", "stale", "failed", "rate_limited",
+]
+DataCompleteness = Literal["complete", "partial"]
+
 
 class EventModule(BaseContract):
     id: str = Field(min_length=1, max_length=80, pattern=r"^[a-z][a-z0-9_]*$")
@@ -63,7 +68,9 @@ class EventDefinition(BaseContract):
 class ModuleResult(BaseContract):
     module_id: str
     status: Literal["pending", "running", "completed", "unavailable", "failed", "cancelled", "skipped", "indeterminate"]
-    availability: Literal["available", "not_configured", "unauthorized", "unavailable", "empty", "stale", "failed"] | None = None
+    availability: ModuleAvailability | None = None
+    data_completeness: DataCompleteness = "complete"
+    data_schema_version: int = Field(default=1, ge=1)
     data: dict[str, Any] = Field(default_factory=dict)
     narration: list[dict[str, str]] = Field(default_factory=list)
     sources: list[dict[str, Any]] = Field(default_factory=list)
@@ -81,6 +88,9 @@ class PresentationScene(BaseContract):
     type: str
     module_id: str
     status: str
+    availability: ModuleAvailability | None = None
+    data_completeness: DataCompleteness = "complete"
+    data_schema_version: int = Field(default=1, ge=1)
     data: dict[str, Any] = Field(default_factory=dict)
     narration: list[dict[str, str]] = Field(default_factory=list)
     semantic_markers: list[dict[str, Any]] = Field(default_factory=list)

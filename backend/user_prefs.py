@@ -52,16 +52,24 @@ DEFAULT_USER_PREFS: dict[str, Any] = {
     "doNotDisturb": False,
     "weatherLatitude": "",
     "weatherLongitude": "",
+    "weatherCity": "",
+    "weatherCountry": "",
+    "weatherTimezone": "auto",
+    "weatherUnits": "metric",
     "googleAccount": "",
     "theNewsSender": "",
     "techDropsSender": "",
+    "aiDropsSender": "",
     "technologyPublicSource": "off",
-    "newsPublicSource": "bbc_news",
+    "newsPublicSource": "agencia_brasil",
     "newsWeightPreferences": 30,
     "newsWeightContext": 25,
     "newsWeightFreshness": 20,
     "newsWeightSource": 15,
     "newsWeightNovelty": 10,
+    "operatorName": "",
+    "newsletterRules": [],
+    "excludePresentedNewslettersFromRelay": False,
 }
 
 _PREFS_LOCK = threading.Lock()
@@ -107,6 +115,39 @@ def _sanitize_updates(raw: dict[str, Any]) -> dict[str, Any]:
             if value in {"stream", "lattice", "flux", "harmonic"}:
                 clean[key] = value
             continue
+        if key == "operatorName":
+            clean[key] = str(value or "").strip()[:80]
+            continue
+        if key == "newsletterRules":
+            if isinstance(value, list):
+                rules = []
+                allowed = {"senders", "labels", "categories", "destinations", "exclude_from_relay"}
+                for rule in value[:100]:
+                    if not isinstance(rule, dict) or set(rule) - allowed:
+                        continue
+                    normalized = {}
+                    valid = True
+                    for field in ("senders", "labels", "categories", "destinations"):
+                        values = rule.get(field, [])
+                        if not isinstance(values, list) or any(not isinstance(item, str) or not item.strip() or len(item) > 160 for item in values[:30]):
+                            valid = False
+                            break
+                        normalized[field] = [item.strip()[:160] for item in values[:30]]
+                    if not valid:
+                        continue
+                    if any(item.casefold() not in {"news", "technology", "email"} for item in normalized["destinations"]):
+                        continue
+                    excluded = rule.get("exclude_from_relay", False)
+                    if type(excluded) is not bool:
+                        continue
+                    normalized["exclude_from_relay"] = excluded
+                    rules.append(normalized)
+                clean[key] = rules
+            continue
+        if key == "excludePresentedNewslettersFromRelay":
+            if type(value) is bool:
+                clean[key] = value
+            continue
         default_val = DEFAULT_USER_PREFS[key]
         if key in {"weatherLatitude", "weatherLongitude"}:
             if value == "":
@@ -119,6 +160,18 @@ def _sanitize_updates(raw: dict[str, Any]) -> dict[str, Any]:
                     clean[key] = str(coordinate)
             except (TypeError, ValueError):
                 pass
+            continue
+        if key == "weatherUnits":
+            if value in {"metric", "imperial"}:
+                clean[key] = value
+            continue
+        if key == "weatherTimezone":
+            if isinstance(value, str) and len(value) <= 80:
+                clean[key] = value or "auto"
+            continue
+        if key in {"weatherCity", "weatherCountry"}:
+            if isinstance(value, str) and len(value) <= (100 if key == "weatherCity" else 80):
+                clean[key] = value.strip()
             continue
         if isinstance(default_val, bool):
             clean[key] = bool(value)

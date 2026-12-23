@@ -1902,6 +1902,34 @@ body > .focus-ring-wrap.is-floating {
 .intel-key-form { display: flex; align-items: stretch; gap: 8px; margin-top: auto; }
 .intel-key-form .field { flex: 1; min-width: 0; }
 .intel-key-form .btn { flex: 0 0 auto; }
+.google-workspace-config { display: grid; gap: 14px; margin-bottom: 12px; }
+.google-workspace-form { display: grid; gap: 12px; }
+.google-workspace-field { display: grid; gap: 6px; color: var(--text-soft); font-size: var(--text-xs); font-weight: 600; }
+.google-workspace-scopes { min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-low); }
+.google-workspace-scopes legend { padding: 0 5px; color: var(--text-soft); font-size: var(--text-xs); font-weight: 600; }
+.google-workspace-scope-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.google-workspace-scope { display: flex; align-items: flex-start; gap: 9px; min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); cursor: pointer; }
+.google-workspace-scope input { flex: 0 0 auto; margin: 2px 0 0; accent-color: var(--accent); }
+.google-workspace-scope span { display: grid; gap: 2px; min-width: 0; }
+.google-workspace-scope strong { color: var(--text); font-size: var(--text-xs); }
+.google-workspace-scope small { color: var(--text-soft); font-size: var(--text-2xs); line-height: 1.4; }
+.google-workspace-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.google-workspace-status { margin: 0; padding: 0; color: var(--text-soft); font: var(--text-xs)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.google-workspace-status:empty { display: none; }
+.integration-settings-card { display: grid; gap: 12px; margin-top: 12px; }
+.integration-settings-feedback { margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-soft); font-size: var(--text-xs); }
+.integration-settings-feedback[data-state="saving"] { border-color: var(--accent); color: var(--text); }
+.integration-settings-feedback[data-state="success"] { border-color: color-mix(in oklch, var(--state-success) 45%, var(--border)); color: var(--state-success); }
+.integration-settings-feedback[data-state="error"] { border-color: color-mix(in oklch, var(--state-danger) 48%, var(--border)); color: var(--state-danger); }
+.integration-settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.integration-setting-field { display: grid; align-content: start; gap: 6px; min-width: 0; color: var(--text-soft); font-size: var(--text-xs); font-weight: 600; }
+.integration-settings-actions { display: flex; justify-content: flex-start; }
+.integration-provider-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.integration-provider-heading { grid-column: 1 / -1; margin: 0; color: var(--text); font-size: var(--text-sm); }
+.integration-provider-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; align-items: center; gap: 6px 10px; min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-low); }
+.integration-provider-item strong { min-width: 0; color: var(--text); font-size: var(--text-xs); }
+.integration-provider-item .badge { justify-self: end; }
+.integration-provider-item p { grid-column: 1 / -1; margin: 0; color: var(--text-soft); font-size: var(--text-2xs); line-height: 1.45; overflow-wrap: anywhere; }
 @media (max-width: 700px) {
   .intel-voice-route-controls { grid-template-columns: 1fr; }
   .intel-voice-route-head { flex-wrap: wrap; }
@@ -1909,6 +1937,8 @@ body > .focus-ring-wrap.is-floating {
   .intel-key-form .field { flex-basis: 100%; }
   .intel-custom-fields, .intel-edit-form { grid-template-columns: 1fr; }
   .intel-catalog-head { flex-wrap: wrap; }
+  .google-workspace-scope-grid { grid-template-columns: 1fr; }
+  .integration-settings-grid, .integration-provider-list { grid-template-columns: 1fr; }
 }
 
 .studio-card {
