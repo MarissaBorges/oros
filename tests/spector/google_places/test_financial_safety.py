@@ -83,7 +83,11 @@ def test_automatic_free_fallback_when_no_key_or_disabled(tmp_path: Path) -> None
     )
 
     provider = GooglePlacesProvider(
-        config=GooglePlacesConfig(enabled=True, licensing_authorized=True),
+        config=GooglePlacesConfig(
+            enabled=True,
+            licensing_authorized=True,
+            exclusive_billing_declared=True,
+        ),
         quota_manager=qm,
         api_key_provider=lambda: None,  # missing API key
         fallback_fn=lambda q, lim: [fallback_cand],

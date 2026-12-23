@@ -447,3 +447,28 @@ def test_bridge_inbound_batcher_debounce_presence_and_serialization():
     """
     res = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, timeout=30)
     assert res.returncode == 0, res.stderr + res.stdout
+
+
+def test_ai_reply_includes_synnet_portfolio_capabilities_and_out_of_scope_even_without_db_services(spector_env):
+    t_day = datetime(2026, 12, 14, 14, 0, tzinfo=timezone.utc)
+    seeded = _seed_sent_conversation(spector_env, phone="64981105555", company_name="Clínica Repertório", at=t_day)
+    # Remove DB services so knowledge relies on ServiceCatalogRegistry + out_of_scope
+    with spector_env["repo"].db.transaction() as conn:
+        conn.execute("UPDATE spector_service SET status = 'archived'")
+
+    spy = SpySpectorInference(reply_text='{"reply": "Não fazemos gestão de tráfego pago, mas estruturamos sua landing page e CRM.", "handoff": false, "summary": ""}')
+    spector_env["conversations"].inference = spy
+    res = spector_env["dispatcher"].receive_inbound(
+        "whatsapp",
+        {"external_message_id": "msg-scope-1", "sender": "+5564981105555", "content": "Vocês fazem tráfego pago e servidor físico?"},
+        as_of=t_day + timedelta(minutes=2),
+        auto_reply=True,
+    )
+    assert res["auto_reply"]["action"] == "ai_replied"
+    sys_prompt = spy.calls[0]["messages"][0].content
+    assert "portfolio_capabilities" in sys_prompt
+    assert "out_of_scope" in sys_prompt
+    assert "Escopo e limites" in sys_prompt
+    assert "Business Intelligence e Dashboards Executivos" in sys_prompt
+    assert "Gestão de tráfego pago" in sys_prompt
+    assert "gerente ou CEO" in sys_prompt

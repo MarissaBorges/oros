@@ -71,7 +71,12 @@ def test_catalog_expiration_and_google_limit_change_fail_closed(tmp_path: Path) 
         def send(self, req, *, api_key, field_mask_header, _gateway_token=None):
             return {"places": []}
 
-    cfg = GooglePlacesConfig(enabled=True, licensing_authorized=True, billing_account_ref="acct-drift")
+    cfg = GooglePlacesConfig(
+        enabled=True,
+        licensing_authorized=True,
+        exclusive_billing_declared=True,
+        billing_account_ref="acct-drift",
+    )
     gw = ZeroCostGateway(
         config=cfg,
         quota_manager=qm,

@@ -47,7 +47,12 @@ def test_quota_router_skips_redundant_details_and_downgrades_when_exhausted(tmp_
             }
 
     provider = GooglePlacesProvider(
-        config=GooglePlacesConfig(enabled=True, licensing_authorized=True, billing_account_ref="acct-router"),
+        config=GooglePlacesConfig(
+            enabled=True,
+            licensing_authorized=True,
+            exclusive_billing_declared=True,
+            billing_account_ref="acct-router",
+        ),
         quota_manager=qm,
         api_key_provider=lambda: "AIza-sim-key",
         transport=MockTransport(),

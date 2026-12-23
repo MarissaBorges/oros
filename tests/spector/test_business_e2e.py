@@ -316,7 +316,11 @@ def test_case_08_and_09_google_no_key_and_quota_exhausted_fallback(tmp_path: Pat
 
     # No key -> blocked with fallback
     gp_no_key = GooglePlacesProvider(
-        config=GooglePlacesConfig(enabled=True, licensing_authorized=True),
+        config=GooglePlacesConfig(
+            enabled=True,
+            licensing_authorized=True,
+            exclusive_billing_declared=True,
+        ),
         quota_manager=qm,
         api_key_provider=lambda: None,
         transport=GooglePlacesTransport(http_client=mock_http),
@@ -340,7 +344,11 @@ def test_case_08_and_09_google_no_key_and_quota_exhausted_fallback(tmp_path: Pat
             ("default-zero-cost", "E967-44BC-B44D", period, 1000, 950, 0, 950, 0, "2026-12-14T00:00:00Z"),
         )
     gp_exhausted = GooglePlacesProvider(
-        config=GooglePlacesConfig(enabled=True, licensing_authorized=True),
+        config=GooglePlacesConfig(
+            enabled=True,
+            licensing_authorized=True,
+            exclusive_billing_declared=True,
+        ),
         quota_manager=qm,
         api_key_provider=lambda: "AIzaSyTestFakeKey123456789012345",
         transport=GooglePlacesTransport(http_client=mock_http),

@@ -75,12 +75,9 @@ def test_secondary_blackout_is_visual_and_uses_a_separate_chrome_profile(monkeyp
     monkeypatch.setattr(window_module.PresentationWindow, "_position", positioned)
     browser = Mock(pid=32001)
     browser.poll.return_value = None
-    blackout = Mock(pid=32002)
-    blackout.poll.return_value = None
-    guards = [Mock(pid=32003), Mock(pid=32004)]
-    for guard in guards:
-        guard.poll.return_value = None
-    popen = Mock(side_effect=[blackout, guards[0], browser, guards[1]])
+    guard = Mock(pid=32003)
+    guard.poll.return_value = None
+    popen = Mock(side_effect=[browser, guard])
     monkeypatch.setattr(window_module.subprocess, "Popen", popen)
     monkeypatch.setattr(window_module.threading, "Thread", lambda **_: Mock())
     killpg = Mock()
@@ -88,23 +85,10 @@ def test_secondary_blackout_is_visual_and_uses_a_separate_chrome_profile(monkeyp
 
     manager = window_module.PresentationWindow()
     assert manager.open("exe_blackout") is True
-    positioned.assert_has_calls([
-        (({"XDG_RUNTIME_DIR": "/tmp"}, blackout, "HDMI-A-1", True),),
-        (({"XDG_RUNTIME_DIR": "/tmp"}, browser, "DP-1", True),),
-    ])
-    blackout_args = popen.call_args_list[0].args[0]
-    browser_args = popen.call_args_list[2].args[0]
-    assert browser_args != blackout_args
-    assert "--start-fullscreen" in blackout_args
-    assert "--window-position=1920,0" in blackout_args
-    assert "background:#000" in unquote(next(arg for arg in blackout_args if arg.startswith("--app=data:")))
-    blackout_profile = next(arg for arg in blackout_args if arg.startswith("--user-data-dir="))
-    browser_profile = next(arg for arg in browser_args if arg.startswith("--user-data-dir="))
-    assert blackout_profile.startswith("--user-data-dir=/tmp/oros-blackout-")
-    assert browser_profile.startswith("--user-data-dir=/tmp/oros-presentation-")
-    assert blackout_profile != browser_profile
-    assert len([call for call in popen.call_args_list if "--app=" in call.args[0][1]]) == 2
-    assert not hasattr(window_module.PresentationWindow, "_dpms")
-    assert all("dpms" not in " ".join(map(str, args)).lower() for args in commands)
+    positioned.assert_called_once_with({"XDG_RUNTIME_DIR": "/tmp"}, browser, "DP-1", True)
+    assert any('action = "disable", monitor = "HDMI-A-1"' in " ".join(map(str, args)) for args in commands)
+    guard_args = popen.call_args_list[1].args[0]
+    assert "dpms:HDMI-A-1" in guard_args
     manager.close()
-    assert killpg.call_count == 2
+    assert any('action = "enable", monitor = "HDMI-A-1"' in " ".join(map(str, args)) for args in commands)
+    assert killpg.call_count == 1

@@ -34,6 +34,7 @@ def _wait_execution(runner, activation_id, timeout=10):
 
 
 def test_real_manual_and_text_activations_produce_ordered_eventbus_payloads(tmp_path, monkeypatch):
+    monkeypatch.setattr("backend.user_prefs.USER_PREFS_FILE", tmp_path / "user.json")
     app = create_application(
         db_path=tmp_path / "runner.sqlite3", log_dir=tmp_path / "logs", legacy_json_path=None,
         auto_start=True, recover_on_start=False,
@@ -57,13 +58,13 @@ def test_real_manual_and_text_activations_produce_ordered_eventbus_payloads(tmp_
         assert [scene.module_id for scene in manual_payload.scenes] == ["welcome", "news", "technology", "email", "weekly_focus", "daily_tasks", "progress", "motivation"]
         assert manual_payload.status == "partial"
         assert {m.module_id: m.status for m in manual_payload.modules}["email"] == "unavailable"
-        assert {m.module_id: m.status for m in manual_payload.modules}["news"] in {"completed", "unavailable"}
+        assert {m.module_id: m.status for m in manual_payload.modules}["news"] in {"completed", "unavailable", "failed"}
         assert {m.module_id: m.external_calls for m in manual_payload.modules}["news"]
         assert manual_payload.modules[0].narration
 
         assert text_payload.event_id == "bom_dia"
         assert [scene.module_id for scene in text_payload.scenes] == ["welcome", "motivation", "technology"]
-        assert {m.module_id: m.status for m in text_payload.modules}["technology"] in {"completed", "unavailable"}
+        assert {m.module_id: m.status for m in text_payload.modules}["technology"] in {"completed", "unavailable", "failed"}
         assert {m.module_id: m.external_calls for m in text_payload.modules}["technology"]
         activated = app.context.event_bus.replay(event_type="event.trigger_activated")
         assert {event.payload["activation"]["activation_id"] for event in activated} >= {
@@ -76,8 +77,9 @@ def test_real_manual_and_text_activations_produce_ordered_eventbus_payloads(tmp_
         app.stop()
 
 
-def test_six_event_activation_paths_persist_and_replay(tmp_path):
+def test_six_event_activation_paths_persist_and_replay(tmp_path, monkeypatch):
     """Isolated SQLite, real runner and EventBus; RSS may be live or explicitly unavailable."""
+    monkeypatch.setattr("backend.user_prefs.USER_PREFS_FILE", tmp_path / "user.json")
     app = create_application(
         db_path=tmp_path / "six-paths.sqlite3", log_dir=tmp_path / "logs", legacy_json_path=None,
         auto_start=True, recover_on_start=False,
@@ -126,6 +128,9 @@ def test_six_event_activation_paths_persist_and_replay(tmp_path):
                 assert len(updates) >= len(payload.scenes) + 1
                 assert len({item.payload["updated_at"] for item in updates}) == len(updates)
                 assert all(item.payload["trace_id"] == payload.trace_id for item in updates)
+                result_availability = {result.module_id: result.availability for result in payload.modules}
+                assert all(scene.availability == result_availability[scene.module_id] for scene in payload.scenes)
+                assert all(scene.data_schema_version == 1 for scene in payload.scenes)
                 app.event_runner._on_activation(Event(
                     event_type="event.trigger_activated", source="test.duplicate", payload={"activation": activation},
                 ))

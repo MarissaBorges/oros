@@ -92,7 +92,12 @@ def test_blocks_every_finite_sku_after_internal_limit_and_persists_across_restar
         def send(self, req, *, api_key, field_mask_header, _gateway_token=None):
             return {"places": []}
 
-    cfg = GooglePlacesConfig(enabled=True, licensing_authorized=True, billing_account_ref="acct-main")
+    cfg = GooglePlacesConfig(
+        enabled=True,
+        licensing_authorized=True,
+        exclusive_billing_declared=True,
+        billing_account_ref="acct-main",
+    )
     gw = ZeroCostGateway(
         config=cfg,
         quota_manager=qm2,
@@ -121,7 +126,12 @@ def test_timeout_marks_uncertain_and_retries_pagination_consume_new_units(tmp_pa
                 raise TimeoutError("Read timed out after request dispatch")
             return {"places": [], "nextPageToken": "page_2"}
 
-    cfg = GooglePlacesConfig(enabled=True, licensing_authorized=True, billing_account_ref="acct-retry")
+    cfg = GooglePlacesConfig(
+        enabled=True,
+        licensing_authorized=True,
+        exclusive_billing_declared=True,
+        billing_account_ref="acct-retry",
+    )
     transport = FlakyTransport()
     gw = ZeroCostGateway(
         config=cfg,
