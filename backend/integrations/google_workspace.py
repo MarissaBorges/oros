@@ -26,11 +26,14 @@ GMAIL_READ = "https://www.googleapis.com/auth/gmail.readonly"
 GMAIL_MODIFY = "https://www.googleapis.com/auth/gmail.modify"
 GMAIL_SEND = "https://www.googleapis.com/auth/gmail.send"
 CALENDAR_READ = "https://www.googleapis.com/auth/calendar.readonly"
-SCOPES = (GMAIL_READ, GMAIL_MODIFY, GMAIL_SEND, CALENDAR_READ)
+CALENDAR_WRITE = "https://www.googleapis.com/auth/calendar.events"
+SCOPES = (GMAIL_READ, CALENDAR_READ)
+SERVICE_SCOPES = {"gmail": (GMAIL_READ,), "gmail_write": (GMAIL_MODIFY, GMAIL_SEND), "calendar": (CALENDAR_READ,), "calendar_write": (CALENDAR_WRITE,)}
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 _SEND_CAPABILITY = object()
+_CALENDAR_WRITE_CAPABILITY = object()
 
 
 class _AccountLock:
@@ -146,13 +149,16 @@ class GoogleWorkspace:
             return "unavailable"
         return "available" if self.token_store.get() else "unauthorized"
 
-    def authorization_url(self, redirect_uri: str, *, state: str | None = None) -> str:
+    def authorization_url(self, redirect_uri: str, *, state: str | None = None, services: tuple[str, ...] | list[str] = ("gmail", "calendar")) -> str:
         if not self.enabled:
             raise GoogleWorkspaceError("credentials_missing")
         self._state = state or secrets.token_urlsafe(32)
+        if not services or any(item not in SERVICE_SCOPES for item in services) or "calendar_write" in services and "calendar" not in services or "gmail_write" in services and "gmail" not in services:
+            raise GoogleWorkspaceError("invalid_service_selection")
+        self._requested_scopes = tuple(dict.fromkeys(scope for item in services for scope in SERVICE_SCOPES[item]))
         self._pkce_verifier = secrets.token_urlsafe(64)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(self._pkce_verifier.encode()).digest()).decode().rstrip("=")
-        return AUTH_URL + "?" + urlencode({"client_id": self.client_id, "redirect_uri": redirect_uri, "response_type": "code", "scope": " ".join(SCOPES), "access_type": "offline", "prompt": "consent", "state": self._state, "code_challenge": challenge, "code_challenge_method": "S256"})
+        return AUTH_URL + "?" + urlencode({"client_id": self.client_id, "redirect_uri": redirect_uri, "response_type": "code", "scope": " ".join(self._requested_scopes), "access_type": "offline", "include_granted_scopes": "true", "prompt": "consent", "state": self._state, "code_challenge": challenge, "code_challenge_method": "S256"})
 
     def exchange(self, code: str, state: str, redirect_uri: str) -> None:
         if not self.enabled:
@@ -160,20 +166,33 @@ class GoogleWorkspace:
         if not self._state or not secrets.compare_digest(state, self._state):
             raise GoogleWorkspaceError("oauth_state_invalid")
         data = self._post(TOKEN_URL, {"code": code, "client_id": self.client_id, "client_secret": self.client_secret, "redirect_uri": redirect_uri, "grant_type": "authorization_code", "code_verifier": self._pkce_verifier})
+        previous = (self.token_store.get() or {}) if hasattr(self.token_store, 'get') else {}
+        if not data.get('refresh_token') and previous.get('refresh_token'):
+            data['refresh_token'] = previous['refresh_token']
         if "refresh_token" not in data:
             raise GoogleWorkspaceError("refresh_token_missing")
         granted = set((data.get("scope") or "").split())
-        required = set(SCOPES)
+        required = set(getattr(self, "_requested_scopes", SCOPES))
         if not required.issubset(granted):
             raise GoogleWorkspaceError("insufficient_scopes")
         data["expires_at"] = time.time() + int(data.get("expires_in", 3600))
         if self.expected_account:
-            profile_url = 'https://gmail.googleapis.com/gmail/v1/users/me/profile'
-            if self.usage is not None: self.usage.reserve(profile_url)
-            response = self.client.get(profile_url, headers={'Authorization':f'Bearer {data["access_token"]}'})
-            try:
-                identity = response.json().get('emailAddress', '') if response.status_code == 200 else ''
-            except (ValueError,AttributeError): identity = ''
+            if GMAIL_READ in granted:
+                profile_url = 'https://gmail.googleapis.com/gmail/v1/users/me/profile'
+                if self.usage is not None: self.usage.reserve(profile_url)
+                response = self.client.get(profile_url, headers={'Authorization':f'Bearer {data["access_token"]}'})
+                try: identity = response.json().get('emailAddress', '') if response.status_code == 200 else ''
+                except (ValueError,AttributeError): identity = ''
+            elif CALENDAR_READ in granted or CALENDAR_WRITE in granted:
+                profile_url = 'https://www.googleapis.com/calendar/v3/users/me/calendarList'
+                if self.usage is not None: self.usage.reserve(profile_url)
+                response = self.client.get(profile_url, params={'maxResults':250}, headers={'Authorization':f'Bearer {data["access_token"]}'})
+                try:
+                    calendars=response.json().get('items',[]) if response.status_code==200 else []
+                    identity=next((item.get('id','') for item in calendars if item.get('primary') is True),'')
+                except (ValueError,AttributeError): identity=''
+            else:
+                identity=''
             if not isinstance(identity,str) or identity.casefold() != self.expected_account.casefold():
                 try: self._post(REVOKE_URL, {'token':data['refresh_token']})
                 except (GoogleWorkspaceError,httpx.HTTPError): pass
@@ -215,13 +234,13 @@ class GoogleWorkspace:
                     raise GoogleWorkspaceError('revocation_unconfirmed') from None
             self.token_store.clear()
 
-    def request(self, method: str, url: str, *, json: dict[str, Any] | None = None, params: dict[str, Any] | None = None, _send_capability: object = None) -> Any:
+    def request(self, method: str, url: str, *, json: dict[str, Any] | None = None, params: dict[str, Any] | None = None, _send_capability: object = None, _calendar_write_capability: object = None) -> Any:
         endpoint = urlsplit(url)
         if endpoint.scheme != 'https' or endpoint.hostname not in ('gmail.googleapis.com','www.googleapis.com') or endpoint.username or endpoint.password or not endpoint.path.startswith(('/gmail/v1/','/calendar/v3/')):
             raise GoogleWorkspaceError('invalid_google_endpoint')
         if endpoint.path.startswith('/gmail/') and method.upper() != 'GET' and _send_capability is not _SEND_CAPABILITY:
             raise PermissionError('Gmail writes require ExecutionGateway')
-        if endpoint.path.startswith('/calendar/') and method.upper() != 'GET' and not (method.upper()=='POST' and endpoint.path=='/calendar/v3/freeBusy'):
+        if endpoint.path.startswith('/calendar/') and method.upper() != 'GET' and not (method.upper()=='POST' and endpoint.path=='/calendar/v3/freeBusy') and not (_calendar_write_capability is _CALENDAR_WRITE_CAPABILITY and endpoint.path.startswith('/calendar/v3/calendars/') and '/events' in endpoint.path and method.upper() in ('POST','PATCH','DELETE')):
             raise PermissionError('Calendar is read-only')
         if self.usage is not None:
             self.usage.reserve(url.split('?')[0])
@@ -352,6 +371,24 @@ class CalendarAdapter:
     def calendars(self, **params: Any) -> dict[str, Any]: return self.google.request("GET", f"{self.BASE}/users/me/calendarList", params=params)
     def events(self, calendar_id: str = "primary", **params: Any) -> dict[str, Any]: return self.google.request("GET", f"{self.BASE}/calendars/{calendar_id}/events", params={"singleEvents": True, "orderBy": "startTime", **params})
     def freebusy(self, time_min: str, time_max: str, calendars: list[str] | None = None) -> dict[str, Any]: return self.google.request("POST", f"{self.BASE}/freeBusy", json={"timeMin": time_min, "timeMax": time_max, "items": [{"id": value} for value in (calendars or ["primary"])]})
+
+    def create_event(self, event: dict[str, Any], calendar_id: str = 'primary') -> dict[str, Any]:
+        from urllib.parse import quote
+        return self.google.request('POST', f'{self.BASE}/calendars/{quote(calendar_id,safe="")}/events', json=event, _calendar_write_capability=_CALENDAR_WRITE_CAPABILITY)
+
+    def update_event(self, event_id: str, event: dict[str, Any], calendar_id: str = 'primary') -> dict[str, Any]:
+        from urllib.parse import quote
+        current=self.google.request('GET', f'{self.BASE}/calendars/{quote(calendar_id,safe="")}/events/{quote(event_id,safe="")}')
+        if current.get('recurrence'):
+            raise PermissionError('Recurring series mutation requires an explicit series operation')
+        return self.google.request('PATCH', f'{self.BASE}/calendars/{quote(calendar_id,safe="")}/events/{quote(event_id,safe="")}', json=event, _calendar_write_capability=_CALENDAR_WRITE_CAPABILITY)
+
+    def delete_event(self, event_id: str, calendar_id: str = 'primary') -> dict[str, Any]:
+        from urllib.parse import quote
+        current=self.google.request('GET', f'{self.BASE}/calendars/{quote(calendar_id,safe="")}/events/{quote(event_id,safe="")}')
+        if current.get('recurrence'):
+            raise PermissionError('Recurring series mutation requires an explicit series operation')
+        return self.google.request('DELETE', f'{self.BASE}/calendars/{quote(calendar_id,safe="")}/events/{quote(event_id,safe="")}', _calendar_write_capability=_CALENDAR_WRITE_CAPABILITY)
 
     def all_events(self, calendar_id: str = 'primary', **params: Any) -> dict[str, Any]:
         result = {'items': []}

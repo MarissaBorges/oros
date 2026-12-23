@@ -21,7 +21,7 @@ class TechnologySources:
         if source not in ('hacker_news','github_releases'): return []
         with self.lock:
             if source in self.cache and time.monotonic()-self.cache[source][0]<900: return self.cache[source][1]
-            if source in self.last_attempt and time.monotonic()-self.last_attempt[source]<900: return []
+            if source in self.last_attempt and time.monotonic()-self.last_attempt[source]<60: return []
             self.last_attempt[source]=time.monotonic()
             try:
                 results=[]

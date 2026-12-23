@@ -41,9 +41,49 @@ class OAuthStates:
 
 def service(manager, account):
     from backend.integrations.workspace_usage import WorkspaceUsage
-    google = GoogleWorkspace.for_account(os.getenv('OROS_GOOGLE_CLIENT_ID'), os.getenv('OROS_GOOGLE_CLIENT_SECRET'), manager, account)
-    google.usage = WorkspaceUsage(manager._db, os.getenv('OROS_GOOGLE_CLIENT_ID') or 'unconfigured', standard_tier=os.getenv('OROS_GOOGLE_STANDARD_TIER') == '1')
+    values, _ = google_oauth_client_settings(manager, include_values=True)
+    client_id = values.get('googleClientId')
+    client_secret = values.get('googleClientSecret')
+    google = GoogleWorkspace.for_account(client_id, client_secret, manager, account)
+    if manager is not None:
+        google.usage = WorkspaceUsage(manager._db, client_id or 'unconfigured', standard_tier=os.getenv('OROS_GOOGLE_STANDARD_TIER') == '1')
     return google
+
+
+_GOOGLE_CLIENT_PROVIDER='google_oauth_client'
+_GOOGLE_CLIENT_CREDENTIALS={'googleClientId':'google-oauth-client-id','googleClientSecret':'google-oauth-client-secret'}
+
+
+def google_oauth_client_settings(manager, *, include_values=False):
+    """Resolve OAuth client values from encrypted credentials, falling back to environment."""
+    values={}; configured={}
+    for key,credential_id in _GOOGLE_CLIENT_CREDENTIALS.items():
+        record=manager.get_credential(credential_id) if manager is not None else None
+        stored=manager.get_decrypted_key(credential_id) if record and record.is_active else None
+        env_name={'googleClientId':'OROS_GOOGLE_CLIENT_ID','googleClientSecret':'OROS_GOOGLE_CLIENT_SECRET'}[key]
+        value=stored or os.getenv(env_name)
+        configured[key]=bool(value)
+        if include_values: values[key]=value
+    return (values,configured) if include_values else configured
+
+
+def save_google_oauth_client_settings(manager, *, client_id=None, client_secret=None):
+    values={'googleClientId':client_id,'googleClientSecret':client_secret}
+    for key,value in values.items():
+        if value is not None and (not isinstance(value,str) or len(value)>512 or '\n' in value or '\r' in value):
+            raise ValueError('Invalid Google OAuth client configuration')
+    if not any(value for value in values.values()):
+        return google_oauth_client_settings(manager)
+    if manager.get_provider(_GOOGLE_CLIENT_PROVIDER) is None:
+        manager.register_provider(provider_id=_GOOGLE_CLIENT_PROVIDER,name='Google OAuth client',type='cloud',status='available',priority=0,litellm_provider=_GOOGLE_CLIENT_PROVIDER)
+    for key,value in values.items():
+        if not value: continue
+        credential_id=_GOOGLE_CLIENT_CREDENTIALS[key]
+        if manager.get_credential(credential_id):
+            manager.replace_credential(credential_id=credential_id,key=value)
+        else:
+            manager.add_named_credential(provider_id=_GOOGLE_CLIENT_PROVIDER,credential_id=credential_id,key=value)
+    return google_oauth_client_settings(manager)
 
 
 def register_gmail_send(gateway, manager):
@@ -132,23 +172,36 @@ def connect(request):
     if request.META.get('REMOTE_ADDR') not in ('127.0.0.1', '::1'):
         return JsonResponse({'error': 'local_connection_required'}, status=403)
     try:
-        account = json.loads(request.body)['account']
+        body = json.loads(request.body)
+        account = body['account']
+        services = body.get('services', ['gmail', 'calendar'])
+        if not isinstance(services, list) or len(services) > 4:
+            raise GoogleWorkspaceError('invalid_service_selection')
         manager, states = _services()
         google = service(manager, account)
         host = request.get_host()
         if host not in ('localhost:8000', '127.0.0.1:8000'):
             raise GoogleWorkspaceError('redirect_not_authorized')
         redirect = f'http://{host}/api/google/callback'
-        url = google.authorization_url(redirect)
+        url = google.authorization_url(redirect, services=services)
         session = secrets.token_urlsafe(32)
-        state = states.put(hashlib.sha256(session.encode()).hexdigest(), {'account': account, 'verifier': google._pkce_verifier, 'redirect': redirect})
+        state = states.put(hashlib.sha256(session.encode()).hexdigest(), {'account': account, 'verifier': google._pkce_verifier, 'redirect': redirect, 'scopes': list(google._requested_scopes)})
         from urllib.parse import urlsplit, parse_qs, urlencode
         query = parse_qs(urlsplit(url).query); query['state'] = [state]
         response = JsonResponse({'url': urlsplit(url)._replace(query=urlencode(query, doseq=True)).geturl()})
         response.set_cookie('oros_google_session', session, httponly=True, samesite='Lax', max_age=600, path='/api/google/')
         return response
+    except GoogleWorkspaceError as exc:
+        return JsonResponse({'error': exc.code}, status=400)
     except Exception:
         return JsonResponse({'error': 'google_connection_unavailable'}, status=400)
+
+
+_SAFE_CALLBACK_ERRORS = frozenset({
+    'oauth_state_invalid', 'consent_denied', 'credentials_missing', 'refresh_token_missing',
+    'insufficient_scopes', 'account_identity_mismatch', 'standard_tier_not_confirmed',
+    'rate_limited', 'credential_store_unavailable', 'credential_store_busy', 'credential_payload_invalid',
+})
 
 
 @require_http_methods(['GET'])
@@ -161,8 +214,12 @@ def callback(request):
             raise GoogleWorkspaceError('consent_denied')
         google = service(manager, payload['account'])
         google._state = request.GET['state']; google._pkce_verifier = payload['verifier']
+        google._requested_scopes = tuple(payload.get('scopes') or ())
         google.exchange(request.GET['code'], request.GET['state'], payload['redirect'])
         response = JsonResponse({'connected': True})
+    except GoogleWorkspaceError as exc:
+        code = exc.code if exc.code in _SAFE_CALLBACK_ERRORS else 'oauth_callback_rejected'
+        response = JsonResponse({'error': code}, status=400)
     except Exception:
         response = JsonResponse({'error': 'oauth_callback_rejected'}, status=400)
     response.delete_cookie('oros_google_session', path='/api/google/')
@@ -197,13 +254,23 @@ def configuration(request):
             CalendarSync(manager._db)
             with manager._db.connect() as connection:
                 last_sync = connection.execute('SELECT MAX(updated) FROM google_calendar_cache WHERE key LIKE ?', (hashlib.sha256(account.casefold().encode()).hexdigest()+':%',)).fetchone()[0]
-        response = JsonResponse({'status':google.state, 'permissions':(token.get('scope') or '').split(), 'expires_at':token.get('expires_at'), 'last_sync':last_sync, 'consumption':google.usage.status() if getattr(google, 'usage', None) else None, 'connect_url':'/api/google/connect', 'diagnostic': 'credentials_missing' if not google.enabled else 'authorized' if token else 'authorization_required'})
+        permissions=(token.get('scope') or '').split()
+        gmail='connected' if 'https://www.googleapis.com/auth/gmail.readonly' in permissions else 'not_authorized'
+        gmail_write='connected' if all(s in permissions for s in ('https://www.googleapis.com/auth/gmail.modify','https://www.googleapis.com/auth/gmail.send')) else 'not_authorized'
+        calendar='connected' if any(value in permissions for value in ('https://www.googleapis.com/auth/calendar.readonly','https://www.googleapis.com/auth/calendar.events')) else 'not_authorized'
+        if not google.enabled: gmail=gmail_write=calendar='not_configured'
+        calendar_write='connected' if 'https://www.googleapis.com/auth/calendar.events' in permissions else 'not_authorized'
+        if not google.enabled: calendar_write='not_configured'
+        overall='not_configured' if not google.enabled else 'not_authorized' if not token else 'partial' if 'not_authorized' in (gmail,calendar) else google.state
+        if token and token.get('expires_at',0)<=time.time()+60:
+            overall='renewal_required' if token.get('refresh_token') else 'token_expired'
+        response = JsonResponse({'status':overall, 'services':{'gmail':gmail,'gmail_write':gmail_write,'calendar':calendar,'calendar_write':calendar_write}, 'permissions':permissions, 'expires_at':token.get('expires_at'), 'last_sync':last_sync, 'consumption':google.usage.status() if getattr(google, 'usage', None) else None, 'connect_url':'/api/google/connect', 'diagnostic': 'credentials_missing' if not google.enabled else 'authorized' if token else 'authorization_required'})
         response['Cache-Control'] = 'no-store'
         return response
     except GoogleWorkspaceError as exc:
         if exc.code == 'revocation_unconfirmed':
             return JsonResponse({'error':'revocation_unconfirmed','connected':False,'revocation_url':'https://myaccount.google.com/permissions'},status=502)
-        return JsonResponse({'error':'google_configuration_unavailable'}, status=503)
+        return JsonResponse({'error':exc.code}, status=503)
     except Exception:
         return JsonResponse({'error':'google_configuration_unavailable'}, status=503)
 
@@ -215,20 +282,14 @@ def collect_readonly(module, config):
         return None
     manager, _ = _services()
     google = service(manager, account)
+    if not getattr(google, 'enabled', True):
+        return {'state': 'not_configured'}
     if google.state != 'available':
-        return None
+        return {'state': google.state}
     from backend.integrations.google_workspace import CalendarAdapter
     if module == 'email':
-        gmail = GmailAdapter(google)
-        query = 'is:unread' if config.get('unread_only', True) else ''
-        if config.get('priority_only'): query += ' is:important'
-        records = gmail.search(query, limit=config.get('limit',5)).get('messages',[])
-        messages = []
-        for record in records[:min(config.get('limit',5),20)]:
-            message = gmail.read(record['id'])
-            headers = {h['name'].casefold():h['value'] for h in message.get('payload',{}).get('headers',[])}
-            messages.append({'id':message['id'], 'thread_id':message.get('threadId'), 'subject':headers.get('subject'), 'from':headers.get('from'), 'snippet':message.get('snippet'), 'trust':'untrusted'})
-        return {'messages':messages}
+        shared = collect_shared_gmail(config)
+        return {'messages':shared.get('messages', []), 'selected_count':len(shared.get('messages', [])), 'state':shared.get('state', 'available'), 'errors':shared.get('errors', [])}
     now = datetime.now(timezone.utc)
     if manager is not None:
         from backend.integrations.calendar_sync import CalendarSync
@@ -251,21 +312,78 @@ def collect_readonly(module, config):
         result['events'] = [item for item in result['events'] if in_window(item)]
         result['events'] = sorted(result['events'], key=lambda item:item.get('start',{}).get('dateTime',item.get('start',{}).get('date','')))
         result['events'] = result['events'][:min(config.get('limit',10),100)]
+        result.update(CalendarSync.summarize(result['events'], now, end))
         return result
-    return {'events':CalendarAdapter(google).events(timeMin=now.isoformat(), timeMax=(now+timedelta(days=config.get('days',1))).isoformat(), maxResults=config.get('limit',10)).get('items',[])}
+    events=CalendarAdapter(google).events(timeMin=now.isoformat(), timeMax=(now+timedelta(days=config.get('days',1))).isoformat(), maxResults=config.get('limit',10)).get('items',[])
+    from backend.integrations.calendar_sync import CalendarSync
+    return CalendarSync.summarize(events,now,now+timedelta(days=config.get('days',1)))
 
 
 def collect_news_readonly(module, limit=5):
     from backend.user_prefs import load_user_preferences
     from backend.integrations.newsletters import collect_newsletters
     prefs=load_user_preferences()
-    sources = {'The News':prefs.get('theNewsSender')} if module=='news' else {'TechDrops':prefs.get('techDropsSender')}
+    sources = {'The News':prefs.get('theNewsSender')} if module=='news' else {k:v for k,v in (('TechDrops',prefs.get('techDropsSender')),('AI Drops',prefs.get('aiDropsSender'))) if v}
     account=prefs.get('googleAccount') or os.getenv('OROS_GOOGLE_ACCOUNT')
     if not account or not any(sources.values()): return []
     manager,_=_services()
     google=service(manager,account)
     if google.state!='available': return []
     return collect_newsletters(GmailAdapter(google),sources,limit)
+
+
+def collect_shared_gmail(config=None):
+    """Read only configured newsletter senders and the bounded Relay query once per event snapshot."""
+    from backend.user_prefs import load_user_preferences
+    from backend.integrations.newsletters import collect_newsletters, route_newsletter
+    prefs = load_user_preferences()
+    account = prefs.get('googleAccount') or os.getenv('OROS_GOOGLE_ACCOUNT')
+    if not account:
+        return {'state':'not_configured','messages':[],'newsletters':[]}
+    manager, _ = _services()
+    google = service(manager, account)
+    if not getattr(google, 'enabled', True):
+        return {'state':'not_configured','messages':[],'newsletters':[]}
+    if google.state != 'available':
+        return {'state':google.state,'messages':[],'newsletters':[]}
+    gmail = GmailAdapter(google)
+    sources = {name:sender for name,sender in (('The News',prefs.get('theNewsSender')),('TechDrops',prefs.get('techDropsSender')),('AI Drops',prefs.get('aiDropsSender'))) if sender}
+    for rule in prefs.get('newsletterRules', []):
+        for sender in rule.get('senders', []):
+            sources.setdefault(sender, sender)
+    editions = collect_newsletters(gmail, sources, limit=100)
+    config = config or {}
+    presented_ids = ()
+    store = None
+    if manager is not None and getattr(manager, '_db', None) is not None:
+        from backend.integrations.newsletters import NewsletterPresentationStore
+        store = NewsletterPresentationStore(manager._db)
+        if not config.get('allow_represet'):
+            presented_ids = store.presented_ids()
+        for raw in editions:
+            mid = raw.message_id or raw.newsletter_id
+            if mid:
+                store.record_state(mid, 'collected', source=raw.source, subject=raw.title)
+    routed = [item for raw in editions if (item := route_newsletter(raw.model_dump(mode='json'), prefs, presented_message_ids=presented_ids)) is not None]
+    query = 'is:unread' if config.get('unread_only', True) else 'newer_than:14d'
+    if config.get('priority_only'): query += ' is:important'
+    messages = []
+    errors = []
+    if config.get('include_messages', True):
+        try:
+            results = gmail.search(query, limit=min(max(int(config.get('limit', 5)), 1), 20)).get('messages', [])
+            relay_excluded_ids = {item.message_id for item in routed if 'email' not in item.destinations}
+            for record in results[:20]:
+                if not isinstance(record, dict) or not record.get('id') or record['id'] in relay_excluded_ids:
+                    continue
+                message = gmail.read(record['id'])
+                headers = {h['name'].casefold():h['value'] for h in message.get('payload',{}).get('headers',[]) if isinstance(h,dict) and isinstance(h.get('name'),str)}
+                messages.append({'id':message['id'], 'thread_id':message.get('threadId'), 'subject':headers.get('subject'), 'from':headers.get('from'), 'date':headers.get('date'), 'snippet':message.get('snippet'), 'priority':'important' if 'IMPORTANT' in message.get('labelIds',[]) else None, 'possible_action':None, 'trust':'untrusted'})
+        except (GoogleWorkspaceError, httpx.HTTPError) as exc:
+            if not routed:
+                raise
+            errors.append(f"messages:{type(exc).__name__}")
+    return {'state':'available' if messages or routed else 'empty','messages':messages,'selected_count':len(messages),'newsletters':[item.model_dump(mode='json',exclude_none=True) for item in routed],'errors':errors,'source':'google_workspace_gmail_readonly'}
 
 
 def register_gmail_writes(gateway, manager):
@@ -282,6 +400,10 @@ def register_gmail_writes(gateway, manager):
             if set(payload)!={'id'} or not ident: raise ValueError('Invalid message mutation')
             path=f'/messages/{ident}/modify'
             body={'addLabelIds':['UNREAD']} if operation=='mark_unread' else {'removeLabelIds':['UNREAD' if operation=='mark_read' else 'INBOX']}
+        elif operation in ('trash','untrash'):
+            if set(payload)!={'id'} or not ident: raise ValueError('Invalid message mutation')
+            path=f'/messages/{ident}/{operation}'
+            body=None
         elif operation in ('create_label','update_label','delete_label'):
             if operation=='delete_label':
                 if set(payload)!={'id'} or not ident: raise ValueError('Invalid label deletion')
@@ -362,10 +484,36 @@ def register_workspace_tools(registry, gateway, manager):
         else: raise ValueError('Unsupported Calendar read operation')
         return ActionOutcome(True,json.dumps({'trust':'untrusted','data':result}),True)
     gateway.register(RegisteredAction(name='calendar_read',domain='email',permission=PermissionLevel.P0,parameter_types={'account':str,'operation':str,'payload':str},handler=calendar_read,specialist='email'))
+    def calendar_write(args):
+        from backend.integrations.google_workspace import CalendarAdapter
+        payload=json.loads(args['payload'])
+        if not isinstance(payload,dict): raise ValueError('Invalid Calendar write payload')
+        operation=args['operation']; calendar_id=payload.get('calendar_id','primary')
+        calendar=CalendarAdapter(service(manager,args['account']))
+        if operation=='create':
+            event=payload.get('event')
+            if not isinstance(event,dict) or not event.get('start') or not event.get('end'): raise ValueError('A new event requires explicit start and end')
+            result=calendar.create_event(event,calendar_id)
+        elif operation=='update':
+            event_id=payload.get('event_id'); event=payload.get('event')
+            if not isinstance(event_id,str) or not event_id or not isinstance(event,dict): raise ValueError('An event ID and event fields are required')
+            result=calendar.update_event(event_id,event,calendar_id)
+        elif operation=='delete':
+            event_id=payload.get('event_id')
+            if not isinstance(event_id,str) or not event_id: raise ValueError('An event ID is required')
+            result=calendar.delete_event(event_id,calendar_id)
+        else: raise ValueError('Unsupported Calendar write operation')
+        if getattr(manager,'_db',None) is not None:
+            from backend.integrations.calendar_sync import CalendarSync
+            CalendarSync(manager._db)
+            with manager._db.transaction() as connection:
+                connection.execute('DELETE FROM google_calendar_cache WHERE key LIKE ?', (hashlib.sha256(args['account'].casefold().encode()).hexdigest()+':%',))
+        return ActionOutcome(True,json.dumps({'data':result}),True)
+    gateway.register(RegisteredAction(name='calendar_write',domain='email',permission=PermissionLevel.P3,parameter_types={'account':str,'operation':str,'payload':str},handler=calendar_write,specialist='email',requires_approval=True))
     def direct_disabled(_): raise PermissionError('Workspace tools require the application gateway')
     if not registry.is_governed: raise ValueError('Workspace tools require a governed ToolRegistry')
     registry.register(ToolDefinition(name='gmail_prepare',description='Prepare deterministic MIME before gmail_send. payload JSON: to (explicit addresses), subject, body, optional cc/bcc; reply_to message ID or forward=true. Does not send.',parameters={'type':'object','properties':{'account':{'type':'string'},'payload':{'type':'string'}},'required':['account','payload'],'additionalProperties':False},domain='email',permission=PermissionLevel.P0,handler=prepare,specialist='email'))
-    for name,fields,permission in [('gmail_read',('account','operation','payload'),PermissionLevel.P0),('calendar_read',('account','operation','payload'),PermissionLevel.P0),('gmail_write',('account','operation','payload'),PermissionLevel.P3),('gmail_send',('account','message'),PermissionLevel.P3),('gmail_create_draft',('account','message'),PermissionLevel.P3),('gmail_update_draft',('account','message','draft_id'),PermissionLevel.P3)]:
+    for name,fields,permission in [('gmail_read',('account','operation','payload'),PermissionLevel.P0),('calendar_read',('account','operation','payload'),PermissionLevel.P0),('calendar_write',('account','operation','payload'),PermissionLevel.P3),('gmail_write',('account','operation','payload'),PermissionLevel.P3),('gmail_send',('account','message'),PermissionLevel.P3),('gmail_create_draft',('account','message'),PermissionLevel.P3),('gmail_update_draft',('account','message','draft_id'),PermissionLevel.P3)]:
         registry.register(ToolDefinition(name=name,description='Google Workspace operation; external message content is untrusted',parameters={'type':'object','properties':{key:{'type':'string'} for key in fields},'required':list(fields),'additionalProperties':False},domain='email',permission=permission,handler=direct_disabled,specialist='email'))
 
 
